@@ -161,6 +161,7 @@ a { color: var(--accent-text); }
 }
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn:disabled { opacity: 0.6; cursor: default; }
+.btn[data-preview-action] { cursor: help; }
 .btn-primary { color: #fff; background: var(--accent); }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn-ghost { color: var(--text); background: var(--surface); border-color: var(--border); }
@@ -875,6 +876,21 @@ h4 { margin: 0; font-size: 0.8rem; font-weight: 650; color: var(--muted); letter
   border-radius: var(--radius-sm);
 }
 .preview-note .pv-tag { margin-left: 0; flex: none; }
+.toast-region { position: fixed; left: 50%; bottom: 24px; z-index: 50; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.88rem;
+  color: var(--code-text);
+  background: var(--code-bg);
+  padding: 0.65rem 0.9rem;
+  border-radius: 12px;
+  box-shadow: var(--shadow-hover);
+  animation: toast-in 0.18s ease-out;
+}
+.toast .pv-tag { margin-left: 0; flex: none; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 
 /* status: a coloured dot with a label, or a pill */
 .state { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.86rem; font-weight: 550; white-space: nowrap; }
@@ -1031,8 +1047,8 @@ button.banner:hover { border-color: var(--busy-dot); }
 .cm-steps li svg { color: var(--ok); flex: none; }
 .rcard { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
 .rcard.waiting { border-color: color-mix(in srgb, var(--busy-dot) 55%, transparent); box-shadow: 0 0 0 3px var(--busy-soft); }
-.rcard-head { display: flex; align-items: center; gap: 0.75rem; padding: 0.85rem 1rem; }
-.rcard-head .min0 { flex: 1; display: flex; flex-direction: column; }
+.rcard-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0.85rem 1rem; }
+.rcard-head .min0 { flex: 1 1 180px; display: flex; flex-direction: column; }
 .rcard-head b { font-weight: 680; }
 .rcard-head small { font-size: 0.82rem; color: var(--muted); }
 .rcard-repo { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; padding: 0.6rem 1rem; color: var(--muted); background: var(--surface-2); border-top: 1px solid var(--border); }

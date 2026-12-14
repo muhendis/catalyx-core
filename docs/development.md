@@ -114,7 +114,7 @@ Two things the tests rely on:
 | Nothing from the internet: the font is bundled into the build (the Vodafone typeface when installed, else Inter from `@fontsource-variable/inter`), icons are inline SVG ([`icons.tsx`](../web/src/icons.tsx)), no CDNs or external images | The page works on clusters without internet access |
 | The Vodafone logo is never redrawn; the Catalyx mark is our own. The official logo file goes in as an asset when we have it | Brand rules |
 | The landing page fits one screen on a desktop (no scrolling); smaller screens flow naturally | The first screen says everything: what Catalyx does and where to sign in |
-| A screen without a backend is a preview: its sample data lives in [`web/src/preview/data.ts`](../web/src/preview/data.ts), it shows `PreviewNote`, its actions are `PreviewButton`s (disabled), and the top bar tags it *Preview*. When a screen gets its backend, drop all three and add the view to `LIVE` in `App.tsx` | Sample rows must never pass for real deployments (D38) |
+| A screen without a backend is a preview: its sample data lives in [`web/src/preview/data.ts`](../web/src/preview/data.ts), it shows `PreviewNote`, its actions are `PreviewButton`s (a click only shows a note that nothing changed), and the top bar tags it *Preview*. When a screen gets its backend, drop all three and add the view to `LIVE` in `App.tsx` | Sample rows must never pass for real deployments (D38) |
 | Keep the `data-testid` attributes when changing the markup | The browser tests find elements by them |
 | Showing or hiding something by role is display only | The API checks every role again |
 

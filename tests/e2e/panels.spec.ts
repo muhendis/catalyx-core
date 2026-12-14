@@ -40,6 +40,11 @@ test("developer lands on Home, has the Developer Panel and the developer preview
   await expect(page.getByTestId("core-result-status")).toHaveText("HTTP 200");
 
   await expectPreviews(page, [...SHARED, ["nav-workspace", "workspaces"], ["nav-deploys", "deploys"]]);
+
+  // A preview action responds, but only says that nothing changed.
+  await page.getByTestId("nav-workspace").click();
+  await page.getByRole("button", { name: "New workspace" }).click();
+  await expect(page.getByTestId("preview-toast")).toContainText("nothing changed");
 });
 
 test("admin has the Admin Panel and the platform previews", async ({ page }) => {

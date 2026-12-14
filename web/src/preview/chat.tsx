@@ -111,9 +111,12 @@ export function Chats(props: {
 }) {
   const all = [...props.drafts, ...CHATS];
   const chat = all.find((c) => c.id === props.selected) ?? all[0];
-  const end = useRef<HTMLDivElement>(null);
+  // Show the latest message: scroll the conversation itself, never the window (on small screens the
+  // conversation grows with the page and this does nothing).
+  const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    const el = body.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [chat.id]);
 
   return (
@@ -147,11 +150,10 @@ export function Chats(props: {
           <StatePill tone={chat.tone}>{chat.state}</StatePill>
         </header>
         <PreviewNote>Sample conversation. Chat is not connected yet, so the agents do not act.</PreviewNote>
-        <div className="conv-body">
+        <div className="conv-body" ref={body}>
           {chat.messages.map((m, i) => (
             <MessageView key={i} m={m} onApprovals={props.onApprovals} />
           ))}
-          <div ref={end} />
         </div>
         <div className="conv-input" aria-disabled="true">
           <span>Reply to Catalyx… (available once chat is connected)</span>

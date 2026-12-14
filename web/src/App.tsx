@@ -46,7 +46,7 @@ import {
   TagIcon,
   UsersIcon,
 } from "./icons";
-import { Avatar, Card, Centered, Endpoint, PageHead, ResultView, Skeleton, Stat, Status } from "./ui";
+import { Avatar, Card, Centered, Endpoint, PageHead, PreviewToast, ResultView, Skeleton, Stat, Status } from "./ui";
 import { Chats, Home, draftChat } from "./preview/chat";
 import { CHATS, type Chat } from "./preview/data";
 import { HardwareLayer, PlatformAgents, SoftwareLayer } from "./preview/platform";
@@ -553,6 +553,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           {isAdmin && view === "software" && <SoftwareLayer />}
           {isAdmin && view === "hardware" && <HardwareLayer />}
         </div>
+        <PreviewToast />
       </main>
     </div>
   );

@@ -30,7 +30,7 @@ for changes that wait for approval. A **New task** button in the sidebar always 
 | Someone without a role | A "No access" page that says which role to ask for, and no menu | — |
 
 **Preview screens** show how deploying by chat will work, with sample data: a *Preview* tag in the top bar,
-a note on every screen, and their actions disabled. A task typed on Home opens a draft chat that says nothing
+a note on every screen, and actions that only say nothing changed. A task typed on Home opens a draft chat that says nothing
 was started. Nothing on them reads or changes the cluster ([D38](decisions.md)); the backend comes next.
 
 Before signing in, a one-screen landing page leads with the **AI for AI** motto (a link opens the manifesto: six

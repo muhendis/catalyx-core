@@ -1,5 +1,5 @@
 // Small building blocks shared by the real panels and the preview screens.
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ApiResult } from "./api";
 
 export function PageHead({ title, text, actions }: { title: string; text: string; actions?: ReactNode }) {
@@ -141,11 +141,53 @@ export function PreviewNote({ children }: { children?: ReactNode }) {
   );
 }
 
-/** A button on a preview screen: shown so the flow is clear, disabled until the backend exists. */
+const PREVIEW_EVENT = "catalyx-preview-action";
+
+/**
+ * A button on a preview screen. It looks and responds like a real button, so the flow can be tried, but it
+ * changes nothing: a click only shows a note (PreviewToast) that the screen is not connected yet.
+ */
 export function PreviewButton({ children, primary }: { children: ReactNode; primary?: boolean }) {
   return (
-    <button className={`btn ${primary ? "btn-primary" : "btn-ghost"} btn-sm`} disabled title="Available once this screen is connected">
+    <button
+      type="button"
+      className={`btn ${primary ? "btn-primary" : "btn-ghost"} btn-sm`}
+      aria-disabled="true"
+      data-preview-action=""
+      title="Preview: available once this screen is connected"
+      onClick={(e) => window.dispatchEvent(new CustomEvent(PREVIEW_EVENT, { detail: e.currentTarget.textContent?.trim() ?? "" }))}
+    >
       {children}
     </button>
+  );
+}
+
+/** Shows, for a few seconds, that a preview action was not carried out. Mounted once by the app shell. */
+export function PreviewToast() {
+  const [label, setLabel] = useState<string | null>(null);
+  useEffect(() => {
+    let timer: number | undefined;
+    const show = (e: Event) => {
+      setLabel((e as CustomEvent<string>).detail || "This action");
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setLabel(null), 2800);
+    };
+    window.addEventListener(PREVIEW_EVENT, show);
+    return () => {
+      window.removeEventListener(PREVIEW_EVENT, show);
+      window.clearTimeout(timer);
+    };
+  }, []);
+  return (
+    <div className="toast-region" role="status" aria-live="polite">
+      {label && (
+        <div className="toast" data-testid="preview-toast">
+          <span className="pv-tag">Preview</span>
+          <span>
+            <b>{label}</b> is not connected yet, so nothing changed.
+          </span>
+        </div>
+      )}
+    </div>
   );
 }
