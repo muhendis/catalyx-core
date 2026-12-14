@@ -21,21 +21,14 @@ helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/cataly
 | K3s (laptop) | `values-k3s.yaml` | HTTPRoutes on Gateway `catalyx-gateway` (kgateway, edge JWT check) |
 | OpenShift | `values-openshift.yaml` | Routes, edge TLS on the router certificate |
 
-## Laptop and server
+## Runs everywhere
 
-The same chart and templates run in both places; only the environment file differs.
+The same chart, templates and defaults run on a laptop and on servers: K3s, Kubernetes, OpenShift.
 
-| | Laptop (K3s, single node) | Server (Kubernetes / OpenShift) |
-|---|---|---|
-| Way in | Gateway API + kgateway, local CA | Gateway API, or OpenShift Routes on the router certificate |
-| Storage | Postgres PVC on the cluster's default StorageClass (`local-path`) | Postgres PVC on the cluster's default StorageClass (CSI: ODF/Ceph, vSphere, cloud disks) or `postgres.storage.className` |
-| Images | Dev registry `localhost:5000` | Registry or mirror + `imagePullSecrets` |
-| Scale | 1 replica each | `replicas`, `resources`, scheduling keys; PDBs and spread come with replicas > 1 |
-| Security | Non-root, no fixed UID | Same spec passes OpenShift restricted-v2 |
-
-Persistent data lives only in PVCs: Postgres is the only component that keeps state (Keycloak keeps
-everything in Postgres; API and web are stateless). The chart names no StorageClass, hostPath or local
-directory, so it uses whatever storage the cluster provides. The PVC is kept on `helm uninstall`.
+- Persistent data lives only in a PVC (Postgres). Keycloak keeps everything in Postgres; API and web are stateless.
+- The PVC uses the cluster's default StorageClass. No hostPath, no local directories, no StorageClass in the chart.
+- The PVC is kept on `helm uninstall` and scale-down.
+- Pods run non-root without a fixed UID, so the same spec passes OpenShift restricted-v2.
 
 ## Settings
 
