@@ -1,0 +1,46 @@
+{{- /*
+helm test catalyx -n <namespace>
+In-cluster checks that work the same on every platform (bash /dev/tcp, no extra image):
+Keycloak serves the realm with the expected issuer, the API is up and rejects a missing token.
+*/ -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: catalyx-smoke-test
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  {{- include "catalyx.podSecurity" . | nindent 2 }}
+  containers:
+    - name: smoke
+      image: {{ include "catalyx.keycloakImage" . }}
+      {{- include "catalyx.containerSecurity" . | nindent 6 }}
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          set -u
+          get() { # host port path -> response
+            exec 3<>"/dev/tcp/$1/$2" || return 1
+            printf 'GET %s HTTP/1.0\r\nHost: %s\r\n\r\n' "$3" "$1" >&3
+            cat <&3; exec 3>&-
+          }
+          fail=0
+          check() { if [[ "$2" == *"$3"* ]]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+
+          r="$(get catalyx-keycloak 8080 /realms/catalyx/.well-known/openid-configuration)"
+          check "keycloak realm, issuer {{ include "catalyx.issuer" . }}" "$r" '"issuer":"{{ include "catalyx.issuer" . }}"'
+          {{- if .Values.api.enabled }}
+          r="$(get catalyx-api 8080 /api/core/status)"
+          check "api rejects a missing token (401)" "$r" " 401 "
+          {{- end }}
+          {{- if .Values.web.enabled }}
+          r="$(get catalyx-web 8080 /config.json)"
+          check "web serves config.json" "$r" '"clientId": "catalyx-web"'
+          {{- end }}
+          exit $fail
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 64Mi }

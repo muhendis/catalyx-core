@@ -21,7 +21,7 @@ helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/cataly
 | K3s (laptop) | `values-k3s.yaml` | HTTPRoutes on Gateway `catalyx-gateway` (kgateway, edge JWT check) |
 | OpenShift | `values-openshift.yaml` | Routes, edge TLS on the router certificate |
 
-Passwords are generated on install; `helm status catalyx -n ai-platfom-poc` shows how to read them.
+Check an install with `helm test catalyx -n ai-platfom-poc`. Passwords are generated on install; `helm status catalyx -n ai-platfom-poc` shows how to read them.
 
 ## K3s on this laptop
 

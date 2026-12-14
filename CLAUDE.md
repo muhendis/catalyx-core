@@ -29,10 +29,13 @@ helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/cataly
 
 That is the only install command; there are no `--set` flags. K3s on this laptop: `make up`
 (platform, registry, build, deploy, test). A new environment = a new `values-<env>.yaml`.
+`values.schema.json` rejects typos, placeholder hosts and malformed image refs at install time;
+`catalyx.validate` (in `_helpers.tpl`) requires exactly one of `httpRoute`/`route`.
+After install: `helm test catalyx -n ai-platfom-poc` (in-cluster smoke: issuer, API 401, web config).
 
 Compile without a local Rust toolchain (there is none here):
 `docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v <cache>:/cargo -v $PWD/api:/src -w /src rust:1-slim-trixie cargo build`.
-Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set global.hosts.app=a --set global.hosts.identity=b`.
+Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx -f charts/catalyx/values-k3s.yaml`.
 
 ## Invariants — keep these true
 

@@ -16,7 +16,7 @@ spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
       containers:
         - name: kcadm
-          image: quay.io/keycloak/keycloak:26.8.2
+          image: {{ include "catalyx.keycloakImage" . }}
           {{- include "catalyx.containerSecurity" . | nindent 10 }}
           env:
             - { name: HOME, value: /tmp }

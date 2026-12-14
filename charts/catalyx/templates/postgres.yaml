@@ -22,11 +22,12 @@ spec:
     metadata:
       labels: {{- include "catalyx.select" "postgres" | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
       # No securityContext: the official image drops from root to its postgres
       # user on Kubernetes and runs as the assigned UID on OpenShift.
       containers:
         - name: postgres
-          image: docker.io/library/postgres:17
+          image: docker.io/library/postgres:17.12
           ports:
             - containerPort: 5432
           env:

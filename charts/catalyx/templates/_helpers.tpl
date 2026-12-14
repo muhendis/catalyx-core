@@ -12,7 +12,7 @@ app.kubernetes.io/name: catalyx-{{ . }}
 {{- end -}}
 
 {{- define "catalyx.issuer" -}}
-https://{{ required "hosts.identity is required" .Values.hosts.identity }}/realms/catalyx
+https://{{ .Values.hosts.identity }}/realms/catalyx
 {{- end -}}
 
 {{/* In-cluster JWKS: never through the public hostname. */}}
@@ -20,8 +20,15 @@ https://{{ required "hosts.identity is required" .Values.hosts.identity }}/realm
 http://catalyx-keycloak.{{ .Release.Namespace }}.svc.cluster.local:8080/realms/catalyx/protocol/openid-connect/certs
 {{- end -}}
 
-{{/* Non-root without a fixed UID: accepted by OpenShift restricted-v2 and plain Kubernetes. */}}
+{{- define "catalyx.keycloakImage" -}}quay.io/keycloak/keycloak:26.8.2{{- end -}}
+
+{{/*
+Pod-level settings shared by every pod. Non-root without a fixed UID, so OpenShift
+restricted-v2 and plain Kubernetes accept the same spec. No pod talks to the
+Kubernetes API, so no service account token is mounted.
+*/}}
 {{- define "catalyx.podSecurity" -}}
+automountServiceAccountToken: false
 securityContext:
   runAsNonRoot: true
   seccompProfile: { type: RuntimeDefault }
@@ -34,4 +41,14 @@ imagePullSecrets: {{- toYaml . | nindent 2 }}
 securityContext:
   allowPrivilegeEscalation: false
   capabilities: { drop: [ALL] }
+{{- end -}}
+
+{{/* Checks the schema cannot express. */}}
+{{- define "catalyx.validate" -}}
+{{- if eq .Values.httpRoute.enabled .Values.route.enabled -}}
+{{- fail "enable exactly one of httpRoute.enabled (Gateway API) and route.enabled (OpenShift)" -}}
+{{- end -}}
+{{- if and .Values.httpRoute.jwt (not .Values.httpRoute.enabled) -}}
+{{- fail "httpRoute.jwt needs httpRoute.enabled" -}}
+{{- end -}}
 {{- end -}}

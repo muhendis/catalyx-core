@@ -1,0 +1,47 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["environment", "hosts", "httpRoute", "route", "api", "web"],
+  "definitions": {
+    "host": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "image"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "type": "string", "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+(:[\\w.-]+)?(@sha256:[a-f0-9]{64})?$" }
+      }
+    }
+  },
+  "properties": {
+    "global": { "type": "object" },
+    "environment": { "type": "string", "minLength": 1 },
+    "hosts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app", "identity"],
+      "properties": {
+        "app": { "$ref": "#/definitions/host" },
+        "identity": { "$ref": "#/definitions/host" }
+      }
+    },
+    "httpRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" }, "jwt": { "type": "boolean" } }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "api": { "$ref": "#/definitions/component" },
+    "web": { "$ref": "#/definitions/component" },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } }
+    }
+  }
+}

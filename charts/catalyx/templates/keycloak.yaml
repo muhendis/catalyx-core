@@ -27,7 +27,7 @@ spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
       containers:
         - name: keycloak
-          image: quay.io/keycloak/keycloak:26.8.2
+          image: {{ include "catalyx.keycloakImage" . }}
           args: ["start", "--import-realm"]   # skips the realm if it already exists
           {{- include "catalyx.containerSecurity" . | nindent 10 }}
           ports:

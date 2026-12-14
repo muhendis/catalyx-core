@@ -1,3 +1,4 @@
+{{- include "catalyx.validate" . -}}
 {{- /* Read by the tests (tests/lib.sh). */ -}}
 apiVersion: v1
 kind: ConfigMap
