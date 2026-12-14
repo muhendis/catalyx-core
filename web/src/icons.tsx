@@ -151,6 +151,35 @@ export const MoonIcon = (p: P) => (
   </Icon>
 );
 
+export const ArrowRightIcon = (p: P) => (
+  <Icon {...p}>
+    <line x1="5" y1="12" x2="19" y2="12" />
+    <polyline points="12 5 19 12 12 19" />
+  </Icon>
+);
+export const UsersIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+  </Icon>
+);
+export const HistoryIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <polyline points="3 3 3 8 8 8" />
+    <polyline points="12 7 12 12 15 14" />
+  </Icon>
+);
+export const HexIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M12 2 21 7v10l-9 5-9-5V7z" />
+    <path d="M12 22V12" />
+    <path d="m21 7-9 5-9-5" />
+  </Icon>
+);
+
 /** The Catalyx mark: a dark tile with an open ring around a red core. Not the Vodafone logo. */
 export function Logo({ size = 32 }: { size?: number }) {
   return (

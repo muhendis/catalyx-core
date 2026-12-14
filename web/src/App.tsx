@@ -15,12 +15,15 @@ import { callApi, type ApiResult } from "./api";
 import { useTheme } from "./theme";
 import {
   ActivityIcon,
+  ArrowRightIcon,
   BotIcon,
   BoxIcon,
   CheckIcon,
   CodeIcon,
   CommitIcon,
   ExternalIcon,
+  HexIcon,
+  HistoryIcon,
   KeyIcon,
   LayersIcon,
   LockIcon,
@@ -35,6 +38,7 @@ import {
   ShieldIcon,
   SunIcon,
   TagIcon,
+  UsersIcon,
 } from "./icons";
 
 type View = "developer" | "admin";
@@ -71,12 +75,12 @@ export function App() {
   if (error || !cfg || !mgr) {
     return (
       <Centered>
-        <div className="auth-card">
+        <div className="panel-card">
           <Logo size={44} />
           <h1>Something went wrong</h1>
           <p className="error" data-testid="app-error">{error ?? "Configuration missing"}</p>
-          <button className="btn btn-primary btn-block" onClick={() => window.location.assign("/")}>
-            Retry
+          <button className="btn btn-primary" onClick={() => window.location.assign("/")}>
+            Try again
           </button>
         </div>
       </Centered>
@@ -88,69 +92,135 @@ export function App() {
   return <Shell cfg={cfg} mgr={mgr} user={user} />;
 }
 
-/** What developers do on Catalyx. Shown on the sign-in page. */
+// ------------------------------------------------------------------ landing
+
+/** What developers deploy on Catalyx. */
 const CAPABILITIES = [
-  { icon: <BoxIcon />, title: "Models", text: "Host and serve models behind a secure, versioned endpoint." },
-  { icon: <BotIcon />, title: "Agents", text: "Deploy AI agents that use your models, tools and data." },
-  { icon: <PlugIcon />, title: "MCP servers", text: "Publish tools and data to agents over the Model Context Protocol." },
-  { icon: <ServerIcon />, title: "REST APIs", text: "Ship services with sign-in and role checks built in." },
+  { icon: <BoxIcon />, title: "Models", text: "Serve open and in-house models behind a secure, versioned endpoint, sized to the GPUs they need." },
+  { icon: <BotIcon />, title: "Agents", text: "Run AI agents that call your models, tools and data, with the same sign-in and permissions." },
+  { icon: <PlugIcon />, title: "MCP servers", text: "Publish tools and data sources to agents over the Model Context Protocol." },
+  { icon: <ServerIcon />, title: "REST APIs", text: "Ship services with token checks and roles built in, from a commit to a running endpoint." },
+];
+
+/** What every deployment gets from the platform. */
+const FOUNDATIONS = [
+  { icon: <KeyIcon />, title: "One company sign-in", text: "Keycloak with OpenID Connect; tokens stay in the browser's memory." },
+  { icon: <UsersIcon />, title: "Roles per person", text: "Admins grant each permission, such as hosting a model, to the people who need it." },
+  { icon: <HistoryIcon />, title: "Every change on record", text: "Who granted what and when is kept for 90 days." },
+  { icon: <HexIcon />, title: "Kubernetes and OpenShift", text: "One Helm chart, standard objects, namespace rights only." },
+];
+
+/** The product preview on the landing page: sample deployments, not live data. */
+const PREVIEW = [
+  { icon: <BoxIcon />, name: "assistant-8b", kind: "Model", meta: "2 replicas · 1 GPU each", state: "Running" },
+  { icon: <BotIcon />, name: "support-agent", kind: "Agent", meta: "assistant-8b · 4 tools", state: "Running" },
+  { icon: <PlugIcon />, name: "crm-tools", kind: "MCP server", meta: "6 tools · read only", state: "Deploying" },
+  { icon: <ServerIcon />, name: "pricing-api", kind: "REST API", meta: "v1.4 · 2 replicas", state: "Running" },
 ];
 
 function Landing({ onSignIn }: { onSignIn: () => void }) {
   return (
     <div className="landing">
-      <section className="landing-hero">
-        <div className="landing-brand">
-          <Logo size={36} />
+      <header className="lp-nav">
+        <div className="lp-brand">
+          <Logo size={32} />
           <span>Catalyx</span>
         </div>
+        <ThemeToggle />
+      </header>
 
-        <div className="landing-copy">
-          <p className="eyebrow">AI platform</p>
+      <section className="lp-hero">
+        <div className="lp-copy">
           <h1>Build, deploy and run AI services in one place.</h1>
-          <p className="lead">
-            Catalyx is where developers take models, agents, MCP servers and REST APIs from code to a running
-            deployment, on Kubernetes and OpenShift, with sign-in and permissions built in.
+          <p className="lp-lead">
+            Catalyx takes models, agents, MCP servers and REST APIs from a commit to a running deployment on
+            Kubernetes and OpenShift, with sign-in and permissions built in.
           </p>
+          <div className="lp-cta">
+            <button className="btn btn-light btn-lg" data-testid="sign-in" onClick={onSignIn}>
+              Sign in
+              <ArrowRightIcon width={18} height={18} />
+            </button>
+            <span className="lp-cta-note">
+              <LockIcon width={14} height={14} /> Company account, via Keycloak
+            </span>
+          </div>
         </div>
 
-        <ul className="capabilities">
-          {CAPABILITIES.map((c) => (
-            <li key={c.title}>
-              <span className="cap-icon">{c.icon}</span>
-              <div>
+        <figure className="preview" aria-label="Preview of the deployments view">
+          <div className="pv-bar">
+            <span className="pv-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="pv-title">Deployments</span>
+            <span className="pv-tag">Preview</span>
+          </div>
+          <div className="pv-body">
+            <div className="pv-head">
+              <span>Name</span>
+              <span>Type</span>
+              <span>Status</span>
+            </div>
+            {PREVIEW.map((d) => (
+              <div className="pv-row" key={d.name}>
+                <span className="pv-name">
+                  <span className="pv-icon">{d.icon}</span>
+                  <span>
+                    <b>{d.name}</b>
+                    <small>{d.meta}</small>
+                  </span>
+                </span>
+                <span className="pv-kind">{d.kind}</span>
+                <span className={`pv-state${d.state === "Running" ? " ok" : " busy"}`}>
+                  <i />
+                  {d.state}
+                </span>
+              </div>
+            ))}
+          </div>
+          <figcaption>Sample deployments. Model, agent, MCP and API deployments roll out in stages.</figcaption>
+        </figure>
+      </section>
+
+      <section className="lp-band">
+        <div className="lp-inner">
+          <h2>What you deploy</h2>
+          <div className="lp-grid">
+            {CAPABILITIES.map((c) => (
+              <article key={c.title} className="lp-item">
+                <span className="lp-icon">{c.icon}</span>
                 <h3>{c.title}</h3>
                 <p>{c.text}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-
-        <ul className="trust">
-          <li>Single sign-on</li>
-          <li>Role-based access</li>
-          <li>Audit trail</li>
-          <li>Kubernetes &amp; OpenShift</li>
-        </ul>
+              </article>
+            ))}
+          </div>
+        </div>
       </section>
 
-      <section className="landing-auth">
-        <div className="landing-tools">
-          <ThemeToggle />
+      <section className="lp-band lp-band-alt">
+        <div className="lp-inner">
+          <h2>What every deployment gets</h2>
+          <div className="lp-grid">
+            {FOUNDATIONS.map((c) => (
+              <article key={c.title} className="lp-item">
+                <span className="lp-icon lp-icon-quiet">{c.icon}</span>
+                <h3>{c.title}</h3>
+                <p>{c.text}</p>
+              </article>
+            ))}
+          </div>
         </div>
-        <div className="auth-card">
-          <Logo size={48} />
-          <h2>Sign in to Catalyx</h2>
-          <p className="muted">Use your company account. What you can open depends on the roles your admin gives you.</p>
-          <button className="btn btn-primary btn-block btn-lg" data-testid="sign-in" onClick={onSignIn}>
-            Sign in
-          </button>
-          <p className="auth-foot">
-            <LockIcon width={14} height={14} /> Secured by Keycloak · OpenID Connect
-          </p>
-        </div>
-        <p className="landing-note">Model, agent, MCP and API deployments roll out in stages.</p>
       </section>
+
+      <footer className="lp-footer">
+        <div className="lp-brand">
+          <Logo size={24} />
+          <span>Catalyx</span>
+        </div>
+        <span>AI platform for developers</span>
+      </footer>
     </div>
   );
 }
@@ -171,18 +241,20 @@ function ThemeToggle() {
   );
 }
 
+// ------------------------------------------------------------------ signed in
+
+function greeting(): string {
+  const h = new Date().getHours();
+  return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
 function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user: User }) {
   const roles = useMemo(() => rolesFromToken(user.access_token, cfg.roleClient), [user, cfg]);
   const isDev = roles.includes(ROLE_DEVELOPER);
   const isAdmin = roles.includes(ROLE_ADMIN);
   const [view, setView] = useState<View | null>(isDev ? "developer" : isAdmin ? "admin" : null);
   const username = user.profile.preferred_username ?? user.profile.sub;
-
-  const titles: Record<View, [string, string]> = {
-    developer: ["Developer", `Welcome back, ${username}`],
-    admin: ["Admin", "Deployment health and access management"],
-  };
-  const [title, subtitle] = view ? titles[view] : ["Catalyx", "Your workspace"];
+  const section = view === "developer" ? "Developer" : view === "admin" ? "Admin" : "Home";
 
   return (
     <div className="shell">
@@ -190,7 +262,6 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
         <div className="sidebar-brand">
           <Logo size={30} />
           <span className="brand">Catalyx</span>
-          <span className="brand-tag">Core</span>
         </div>
 
         <nav aria-label="Main">
@@ -205,7 +276,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
               Admin
             </NavItem>
           )}
-          <div className="nav-label">Platform</div>
+          <div className="nav-label">Deploy</div>
           <NavItem testId="nav-models" icon={<BoxIcon />} disabled>
             Models
           </NavItem>
@@ -247,9 +318,10 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
 
       <main className="main">
         <header className="topbar">
-          <div>
-            <h1 className="page-title">{title}</h1>
-            <p className="page-subtitle">{subtitle}</p>
+          <div className="crumbs">
+            <span>Catalyx</span>
+            <span aria-hidden="true">/</span>
+            <b>{section}</b>
           </div>
           <div className="topbar-actions">
             <span className="env-badge" data-testid="environment" title="Environment">
@@ -266,7 +338,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           {view === null && (
             <section className="empty" data-testid="no-access">
               <div className="empty-icon">
-                <LockIcon width={28} height={28} />
+                <LockIcon width={26} height={26} />
               </div>
               <h2>No access</h2>
               <p className="muted">
@@ -277,6 +349,15 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           )}
         </div>
       </main>
+    </div>
+  );
+}
+
+function PageHead({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="page-head">
+      <h1>{title}</h1>
+      <p>{text}</p>
     </div>
   );
 }
@@ -296,13 +377,15 @@ function DeveloperPanel({ user, username, roles }: { user: User; username: strin
 
   return (
     <section className="stack" data-testid="developer-panel">
+      <PageHead title={`${greeting()}, ${username}`} text="Your access on Catalyx, and a live check of the API with your token." />
+
       <AccessGrid roles={roles} />
 
       <div className="grid-2">
         <Card title="Account" icon={<KeyIcon />}>
           <div className="account-head">
             <Avatar name={username} large />
-            <div>
+            <div className="min0">
               <div className="account-name">{username}</div>
               <div className="muted small">{user.profile.email ?? "No email"}</div>
             </div>
@@ -320,7 +403,7 @@ function DeveloperPanel({ user, username, roles }: { user: User; username: strin
         </Card>
 
         <Card
-          title="Core API check"
+          title="API check"
           icon={<ActivityIcon />}
           actions={
             <button className="btn btn-primary" data-testid="run-core-check" onClick={run} disabled={busy}>
@@ -330,9 +413,7 @@ function DeveloperPanel({ user, username, roles }: { user: User; username: strin
           }
         >
           <Endpoint method="GET" path="/api/core/status" />
-          <p className="muted small">
-            Calls the API with your token. The API checks the signature, issuer, audience, expiry and your role.
-          </p>
+          <p className="muted small">The API checks the token's signature, issuer, audience and expiry, then your role.</p>
           {result ? (
             <ResultView testId="core-result" result={result} />
           ) : (
@@ -361,22 +442,34 @@ function AdminPanel({ user, cfg }: { user: User; cfg: RuntimeConfig }) {
   }, [load]);
 
   const body = result?.status === 200 ? (result.body as AdminStatus) : null;
+  const healthy = body ? body.core.api === "ok" && body.core.keycloak_jwks === "ok" : null;
 
   return (
     <section className="stack" data-testid="admin-panel">
+      <PageHead
+        title="Admin"
+        text={
+          healthy === null
+            ? "Deployment health and access management."
+            : healthy
+              ? "All systems healthy. Manage who may do what below."
+              : "Something needs attention: see the health cards."
+        }
+      />
+
       <div className="stats">
         <Stat icon={<ActivityIcon />} label="Core API" value={body ? <Status value={body.core.api} /> : <Skeleton />} />
         <Stat
           icon={<KeyIcon />}
           label="Keycloak keys"
           value={body ? <Status value={body.core.keycloak_jwks} /> : <Skeleton />}
-          hint={body ? `${body.core.keycloak_jwks_keys ?? 0} signing keys loaded` : undefined}
+          hint={body ? `${body.core.keycloak_jwks_keys ?? 0} signing ${body.core.keycloak_jwks_keys === 1 ? "key" : "keys"} loaded` : undefined}
         />
-        <Stat icon={<TagIcon />} label="Version" value={body ? <span className="stat-text">{body.version}</span> : <Skeleton />} />
+        <Stat icon={<TagIcon />} label="Version" value={body ? <span className="stat-big">{body.version}</span> : <Skeleton />} />
         <Stat
           icon={<CommitIcon />}
           label="Commit"
-          value={body ? <code className="stat-text">{body.commit.slice(0, 12)}</code> : <Skeleton />}
+          value={body ? <code className="stat-big mono">{body.commit.slice(0, 12)}</code> : <Skeleton />}
         />
       </div>
 
@@ -410,17 +503,17 @@ function AdminPanel({ user, cfg }: { user: User; cfg: RuntimeConfig }) {
 
         <Card title="Access management" icon={<ShieldIcon />}>
           <p className="muted small">
-            Permissions are client roles of <code>catalyx-api</code> in Keycloak. As a member of{" "}
-            <code>catalyx-admins</code>, grant or revoke them in the realm's admin console with your Catalyx account.
+            Permissions are client roles of <code>catalyx-api</code> in Keycloak. Members of <code>catalyx-admins</code>{" "}
+            grant them in the realm's admin console with their own Catalyx account.
           </p>
           <ol className="steps">
             <li>
-              <b>Users</b> → the user → <b>Role mapping</b>
+              <b>Users</b>, the user, <b>Role mapping</b>
             </li>
             <li>
-              <b>Assign role</b> → filter by clients → <code>catalyx-api</code>
+              <b>Assign role</b>, filter by clients, <code>catalyx-api</code>
             </li>
-            <li>Choose the role. It applies at the user's next token refresh, within 5 minutes</li>
+            <li>Pick the role. It applies at the user's next token refresh, within 5 minutes</li>
           </ol>
           <ul className="role-list">
             {ROLES.map((r) => (
@@ -467,15 +560,16 @@ function AccessGrid({ roles }: { roles: string[] }) {
         const granted = roles.includes(r.id);
         return (
           <div key={r.id} className={`access-tile${granted ? " granted" : ""}`}>
-            <div className="access-icon">{ROLE_ICONS[r.id]}</div>
-            <div className="access-body">
-              <div className="access-label">{r.label}</div>
-              <div className="muted small">{r.description}</div>
+            <div className="access-top">
+              <span className="access-icon">{ROLE_ICONS[r.id]}</span>
+              <span className={`access-state${granted ? " on" : ""}`}>
+                {granted ? <CheckIcon width={13} height={13} /> : <MinusIcon width={13} height={13} />}
+                {granted ? "Granted" : "Not granted"}
+              </span>
             </div>
-            <span className={`access-state${granted ? " on" : ""}`}>
-              {granted ? <CheckIcon width={14} height={14} /> : <MinusIcon width={14} height={14} />}
-              {granted ? "Granted" : "Not granted"}
-            </span>
+            <div className="access-label">{r.label}</div>
+            <div className="muted small">{r.description}</div>
+            <code className="access-role">{r.id}</code>
           </div>
         );
       })}
@@ -587,10 +681,5 @@ function NavItem(props: {
 }
 
 function Centered({ children }: { children: ReactNode }) {
-  return (
-    <div className="centered">
-      <div className="backdrop" aria-hidden="true" />
-      {children}
-    </div>
-  );
+  return <div className="centered">{children}</div>;
 }
