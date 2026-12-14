@@ -4,7 +4,7 @@
 #   helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/catalyx/values-<env>.yaml
 #   helm test catalyx -n ai-platfom-poc
 
-# Shown in the Admin Panel.
+# Shown in the Admin Panel; "" = the app host.
 environment: ""
 
 # Public DNS names. TLS ends at the Gateway or the OpenShift router.
@@ -12,20 +12,15 @@ hosts:
   app: ""                    # web UI and /api
   identity: ""               # Keycloak
 
-# ---------------------------------------------------------------- exposure (exactly one)
+# ---------------------------------------------------------------- exposure
 
-# Gateway API HTTPRoutes, attached to an existing Gateway (platform, not this chart).
-httpRoute:
-  enabled: false
-  gateway:
-    name: catalyx-gateway
-    namespace: ""            # "" = the release namespace
-    sectionName: https       # the HTTPS listener
-
-# OpenShift Routes, edge TLS on the router certificate.
-route:
-  enabled: false
-  annotations: {}            # e.g. haproxy.router.openshift.io/timeout: 60s
+# Standard Kubernetes Ingress, the same on every cluster: the cluster's ingress controller
+# serves it, and on OpenShift the router turns it into an edge Route.
+ingress:
+  className: ""              # "" = the cluster's default IngressClass
+  tlsSecret: ""              # "" = the controller's default certificate (wildcard, router cert)
+  annotations:
+    route.openshift.io/termination: edge   # OpenShift; other controllers ignore it
 
 # ---------------------------------------------------------------- components
 # image:     point it at a mirror when the cluster cannot reach the public registries.
@@ -33,7 +28,7 @@ route:
 
 api:
   enabled: true
-  image: localhost:5000/catalyx-core/api:latest
+  image: localhost:5000/catalyx-core/api@sha256:7d388ee2f30861e47c0a9aa8aac35d2911d3cf8eabf4a8e51946c579fad29776
   replicas: 1
   resources:
     requests: { cpu: 50m, memory: 32Mi }
@@ -41,7 +36,7 @@ api:
 
 web:
   enabled: true
-  image: localhost:5000/catalyx-core/web:latest
+  image: localhost:5000/catalyx-core/web@sha256:04dd51c5500e69ff49ca38033e075202390758a6d3accbbc1b24a2c21ee57664
   replicas: 1
   resources:
     requests: { cpu: 25m, memory: 32Mi }

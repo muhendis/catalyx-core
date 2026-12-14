@@ -40,5 +40,5 @@ metadata:
 data:
   OIDC_ISSUER: {{ include "catalyx.issuer" . | quote }}
   OIDC_JWKS_URL: {{ include "catalyx.jwksUrl" . | quote }}
-  CATALYX_ENV: {{ .Values.environment | quote }}
+  CATALYX_ENV: {{ include "catalyx.environment" . | quote }}
 {{- end }}

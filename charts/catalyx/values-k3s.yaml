@@ -1,17 +1,6 @@
-# K3s on the dev laptop (192.168.1.107). Images: scripts/build.sh updates the digests.
-environment: k3s
-
+# K3s on the dev laptop (192.168.1.107). Only what differs from values.yaml.
 hosts:
   app: catalyx.192.168.1.107.sslip.io
   identity: id.192.168.1.107.sslip.io
 
-httpRoute:
-  enabled: true
-
 testUsers: true              # tests/acceptance and tests/e2e
-
-api:
-  image: localhost:5000/catalyx-core/api@sha256:7d388ee2f30861e47c0a9aa8aac35d2911d3cf8eabf4a8e51946c579fad29776
-
-web:
-  image: localhost:5000/catalyx-core/web@sha256:04dd51c5500e69ff49ca38033e075202390758a6d3accbbc1b24a2c21ee57664

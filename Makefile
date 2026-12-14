@@ -7,7 +7,7 @@ export KUBECONFIG ?= $(HOME)/.kube/config
 
 up: platform registry build deploy test
 
-platform:   ## Gateway API CRDs, kgateway, Gateway + TLS (once per cluster)
+platform:   ## Traefik ingress controller + wildcard TLS (once per cluster)
 	scripts/infra-k3s.sh
 registry:   ## Local registry on 127.0.0.1:5000
 	scripts/registry-local.sh

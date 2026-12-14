@@ -6,7 +6,7 @@ metadata:
   name: catalyx-info
   labels: {{- include "catalyx.labels" . | nindent 4 }}
 data:
-  environment: {{ .Values.environment | quote }}
+  environment: {{ include "catalyx.environment" . | quote }}
   appUrl: https://{{ .Values.hosts.app }}
   identityUrl: https://{{ .Values.hosts.identity }}
   secretName: {{ include "catalyx.secretName" . | quote }}

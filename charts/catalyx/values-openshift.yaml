@@ -1,22 +1,13 @@
-# OpenShift, project ai-platfom-poc.
+# OpenShift, project ai-platfom-poc. Only what differs from values.yaml.
 # <apps-domain>: oc get ingresses.config cluster -o jsonpath='{.spec.domain}'
-environment: openshift
-
 hosts:
   app: catalyx-ai-platfom-poc.<apps-domain>
   identity: id-ai-platfom-poc.<apps-domain>
 
-route:
-  enabled: true
+testUsers: true              # POC: tests/acceptance and tests/e2e
 
-testUsers: true              # POC: tests/acceptance/identity.sh
-
-# Off until the images are on Docker Hub.
+# Until the api/web images are on a registry OpenShift can pull from (Docker Hub, D11).
 api:
   enabled: false
 web:
   enabled: false
-
-# Optional, see values.yaml for the rest:
-# imagePullSecrets: [{ name: dockerhub-pull }]
-# postgres: { image: docker.io/library/postgres:17.12, storage: { size: 2Gi, className: "" } }

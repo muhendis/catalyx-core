@@ -5,8 +5,6 @@
   "required": [
     "environment",
     "hosts",
-    "httpRoute",
-    "route",
     "api",
     "web",
     "keycloak",
@@ -15,7 +13,8 @@
     "passwords",
     "externalDatabase",
     "backup",
-    "metrics"
+    "metrics",
+    "ingress"
   ],
   "definitions": {
     "host": {
@@ -111,8 +110,7 @@
       "type": "object"
     },
     "environment": {
-      "type": "string",
-      "minLength": 1
+      "type": "string"
     },
     "hosts": {
       "type": "object",
@@ -127,49 +125,6 @@
         },
         "identity": {
           "$ref": "#/definitions/host"
-        }
-      }
-    },
-    "httpRoute": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "gateway": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "name",
-            "namespace",
-            "sectionName"
-          ],
-          "properties": {
-            "name": {
-              "type": "string",
-              "minLength": 1
-            },
-            "namespace": {
-              "$ref": "#/definitions/name"
-            },
-            "sectionName": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        }
-      }
-    },
-    "route": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "annotations": {
-          "$ref": "#/definitions/stringMap"
         }
       }
     },
@@ -478,6 +433,26 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "className",
+        "tlsSecret",
+        "annotations"
+      ],
+      "properties": {
+        "className": {
+          "$ref": "#/definitions/name"
+        },
+        "tlsSecret": {
+          "$ref": "#/definitions/name"
+        },
+        "annotations": {
+          "$ref": "#/definitions/stringMap"
         }
       }
     }

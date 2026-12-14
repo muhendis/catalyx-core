@@ -5,8 +5,7 @@ Latest stable on 2026-12-14. Infrastructure pins live in `scripts/infra-k3s.sh`;
 | Component | Version | Where |
 |---|---|---|
 | K3s (laptop) | v1.35.11+k3s1 | installed |
-| Gateway API CRDs | v1.7.0 standard channel | `scripts/infra-k3s.sh` |
-| kgateway (+ CRDs chart) | v2.5.2 (built against Gateway API v1.7.0) | `scripts/infra-k3s.sh` |
+| Traefik (official chart, K3s ingress controller) | chart 43.3.0, Traefik v3.8.2 | `scripts/infra-k3s.sh` |
 | Keycloak | 26.8.2 (`quay.io/keycloak/keycloak`) | `values.yaml` `keycloak.image` |
 | PostgreSQL | 17.12 (`docker.io/library/postgres`) | `values.yaml` `postgres.image` |
 | Rust toolchain | 1.100 (`rust:1-slim-trixie`) | `api/Dockerfile` |

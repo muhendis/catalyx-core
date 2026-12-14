@@ -15,7 +15,7 @@ agreed with the owner, including the ones that look odd.
 | `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes |
 | `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` panels |
 | `charts/catalyx/` | The chart: `values.yaml` (defaults), `values-k3s.yaml`, `values-openshift.yaml`, one template per component, `files/realm-catalyx.json` (Keycloak realm) |
-| `scripts/infra-k3s.sh` | K3s platform only: Gateway API CRDs, kgateway, Gateway `catalyx-gateway` + wildcard TLS |
+| `scripts/infra-k3s.sh` | K3s platform only: Traefik (default IngressClass, HTTP→HTTPS) + wildcard TLS as its default certificate |
 | `scripts/build.sh` | Build + push api/web, write the digests into `values-k3s.yaml` (or `VALUES=...`) |
 | `scripts/registry-local.sh` | Dev registry on 127.0.0.1:5000 |
 | `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/identity.sh`, `e2e/` (Playwright in a container) |
@@ -28,9 +28,10 @@ helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/cataly
 ```
 
 That is the only install command; there are no `--set` flags. K3s on this laptop: `make up`
-(platform, registry, build, deploy, test). A new environment = a new `values-<env>.yaml`.
-`values.schema.json` rejects typos, placeholder hosts and malformed image refs at install time;
-`catalyx.validate` (in `_helpers.tpl`) requires exactly one of `httpRoute`/`route`.
+(platform, registry, build, deploy, test). **One `values.yaml` for every cluster** (K3s, Kubernetes,
+OpenShift); `values-<env>.yaml` holds only the hostnames and what that environment is for (`testUsers`).
+A new environment = a new `values-<env>.yaml` with its hosts. `values.schema.json` rejects typos,
+placeholder hosts and malformed image refs at install time.
 After install: `helm test catalyx -n ai-platfom-poc` (in-cluster smoke: issuer, API 401, web config).
 
 Compile without a local Rust toolchain (there is none here):
@@ -62,15 +63,18 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx -f charts/catal
   Database connection comes from `include "catalyx.db"` (in-chart Postgres or `externalDatabase`).
 - **Backup PVC is bound by the Postgres pod** (it mounts `/backup`); the backup CronJob has pod affinity to it.
   A standalone PVC on a `WaitForFirstConsumer` StorageClass would hang `helm --wait` and Argo CD health.
-- **The Gateway and its TLS are platform, not app.** The chart only attaches HTTPRoutes to an existing Gateway
-  (`httpRoute.gateway`, default `catalyx-gateway`/listener `https` in the release namespace).
+- **Exposure = standard Kubernetes Ingress, the same everywhere** (`templates/ingress.yaml`): the cluster's default
+  IngressClass serves it; on OpenShift the router turns it into an edge Route (`tls: [{}]` + annotation
+  `route.openshift.io/termination: edge`, ignored elsewhere). No HTTPRoute/Route/vendor CRDs (D32).
+- **The ingress controller and its default TLS certificate are platform, not app** (K3s: `scripts/infra-k3s.sh`;
+  OpenShift: the router). `ingress.tlsSecret` only when a cluster has no default certificate.
 - **Token and role checks live in Rust, everywhere.** The API validates signature/iss/aud/exp and enforces roles.
-  The chart uses only standard Gateway API (or OpenShift Routes); no vendor CRDs (D30).
+  The chart uses only standard Kubernetes objects; no vendor CRDs (D30, D32).
 - **Roles are client roles of `catalyx-api`** (`catalyx-developer`, `catalyx-admin`), read from
   `resource_access.catalyx-api.roles`; clients add `aud=catalyx-api` via an audience mapper.
 - **Issuer = public identity URL; JWKS from the in-cluster Service** `catalyx-keycloak:8080`.
 - **API health on port 8081**, not in the Service, never routed.
-- **Rust error bodies carry `"source":"catalyx-api"`**; tests use it to tell a Rust 401/403 from kgateway's.
+- **Rust error bodies carry `"source":"catalyx-api"`**; tests use it to tell a Rust 401/403 from the ingress controller's.
 
 ## Environment facts (dev laptop)
 
@@ -78,7 +82,7 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx -f charts/catal
   (K3s's own kubeconfig is root-only). OpenShift uses a separate `~/.kube/openshift`.
 - K3s pulls `localhost:5000/...` directly from the dev registry container `catalyx-registry`.
 - Hosts on K3s: `catalyx.<laptop-ip>.sslip.io`, `id.<laptop-ip>.sslip.io`. If the IP changes, edit
-  `values-k3s.yaml` and rerun `make platform deploy`. CA for browsers/tests: Secret `catalyx-gateway-tls` key `ca.crt`.
+  `values-k3s.yaml` and rerun `make platform deploy`. CA for browsers/tests: Secret `catalyx-ingress-tls` key `ca.crt`.
 - An older project's namespaces, webhooks, CRDs and RBAC were removed on 2026-12-14. The RuntimeClasses
   (crun, nvidia, wasm*) are created by K3s itself.
 

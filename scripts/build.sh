@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Build + push the api and web images (linux/amd64) and write the pushed
-# digests into an environment values file.
+# digests into charts/catalyx/values.yaml (shared by every environment).
 #
-#   scripts/build.sh                                   # localhost:5000, values-k3s.yaml
-#   REGISTRY=docker.io/<account> VALUES=charts/catalyx/values-openshift.yaml scripts/build.sh
+#   scripts/build.sh                                   # dev registry localhost:5000
+#   REGISTRY=docker.io/<account> scripts/build.sh      # a registry every cluster can pull from
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REGISTRY="${REGISTRY:-localhost:5000/catalyx-core}"
-VALUES="${VALUES:-$ROOT/charts/catalyx/values-k3s.yaml}"
+VALUES="${VALUES:-$ROOT/charts/catalyx/values.yaml}"
 
 COMMIT="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
 git -C "$ROOT" diff --quiet HEAD -- api web || COMMIT="$COMMIT-dirty"

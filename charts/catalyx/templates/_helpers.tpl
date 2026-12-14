@@ -28,6 +28,10 @@ annotations: {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- end -}}
 
+{{- define "catalyx.environment" -}}
+{{- .Values.environment | default .Values.hosts.app -}}
+{{- end -}}
+
 {{- define "catalyx.issuer" -}}
 https://{{ .Values.hosts.identity }}/realms/catalyx
 {{- end -}}
@@ -94,8 +98,8 @@ topologySpreadConstraints:
 
 {{/* Checks the schema cannot express. */}}
 {{- define "catalyx.validate" -}}
-{{- if eq .Values.httpRoute.enabled .Values.route.enabled -}}
-{{- fail "enable exactly one of httpRoute.enabled (Gateway API) and route.enabled (OpenShift)" -}}
+{{- if not (and .Values.hosts.app .Values.hosts.identity) -}}
+{{- fail "set hosts.app and hosts.identity (values-<env>.yaml)" -}}
 {{- end -}}
 {{- if and (not .Values.postgres.enabled) (not .Values.externalDatabase.host) -}}
 {{- fail "postgres.enabled is false: set externalDatabase.host" -}}

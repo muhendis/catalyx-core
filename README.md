@@ -4,7 +4,7 @@ Developer and Admin panels with Keycloak sign-in and a Rust API, as one Helm
 chart that runs unchanged on a laptop (K3s) and on servers (Kubernetes, OpenShift).
 
 ```text
-browser ──HTTPS──► Gateway (HTTPRoute) | OpenShift Route
+browser ──HTTPS──► Ingress (any ingress controller; OpenShift router)
                      ├─ app host  /     → web (React, nginx)
                      ├─ app host  /api  → api (Rust, validates token + role)
                      └─ identity host   → Keycloak ──► PostgreSQL
@@ -16,10 +16,14 @@ browser ──HTTPS──► Gateway (HTTPRoute) | OpenShift Route
 helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/catalyx/values-<env>.yaml
 ```
 
-| Environment | File | Way in |
+One `values.yaml` for every cluster. An environment file holds only its hostnames and, on test
+clusters, `testUsers: true`:
+
+| Environment | File | Ingress served by |
 | --- | --- | --- |
-| K3s (laptop) | `values-k3s.yaml` | HTTPRoutes on Gateway `catalyx-gateway` (kgateway as the Gateway API implementation) |
-| OpenShift | `values-openshift.yaml` | Routes, edge TLS on the router certificate |
+| K3s (laptop) | `values-k3s.yaml` | Traefik, wildcard certificate from a local CA |
+| OpenShift | `values-openshift.yaml` | The router: edge Route on the router certificate |
+| Any Kubernetes | `values-<env>.yaml` | The cluster's default IngressClass and its default certificate |
 
 ## Runs everywhere
 
@@ -38,7 +42,7 @@ anything is applied. An environment file sets only what differs.
 
 | Area | Keys |
 |---|---|
-| Names and exposure | `hosts`, `httpRoute` (Gateway ref) or `route` (annotations) |
+| Names and exposure | `hosts`; `ingress` (`className`, `tlsSecret`, `annotations`) |
 | Components | `api`, `web`, `keycloak`, `postgres`: `image`, `replicas`, `resources`; `postgres.storage` (size, class: set once) |
 | Images | `imagePullPolicy`, `imagePullSecrets` (all four images can point at a mirror) |
 | Scheduling | `nodeSelector`, `tolerations`, `affinity`, `priorityClassName`; replicas > 1 adds a PDB and topology spread |
@@ -56,11 +60,11 @@ Check an install with `helm test catalyx -n ai-platfom-poc`. Passwords are stati
 
 ```bash
 sudo systemctl start k3s
-make up        # platform (kgateway + Gateway + TLS), registry, build, deploy, tests
+make up        # platform (Traefik + TLS), registry, build, deploy, tests
 make e2e       # browser tests
 ```
 
-Open `https://catalyx.<laptop-ip>.sslip.io` (trust the CA from Secret `catalyx-gateway-tls`).
+Open `https://catalyx.<laptop-ip>.sslip.io` (trust the CA from Secret `catalyx-ingress-tls`).
 
 | Panel | Role | API |
 | --- | --- | --- |

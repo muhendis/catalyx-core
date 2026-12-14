@@ -1,4 +1,4 @@
-Catalyx ({{ .Values.environment }})
+Catalyx ({{ include "catalyx.environment" . }})
   App:       https://{{ .Values.hosts.app }}
   Keycloak:  https://{{ .Values.hosts.identity }}/admin   (user catalyx-kc-admin)
 
