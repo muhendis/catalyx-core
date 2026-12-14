@@ -50,7 +50,8 @@ What happens when someone uses the app:
 2. The user clicks *Sign in* and is sent to Keycloak, signs in, and comes back with a token.
 3. The web UI calls the API with that token.
 4. The API checks the token (signature, issuer, audience, expiry) against Keycloak's keys, then checks the
-   user's role: `catalyx-developer` for the Developer panel, `catalyx-admin` for the Admin panel.
+   user's role: `catalyx-developer` for the Developer panel, `catalyx-admin` for the Admin panel,
+   `catalyx-model-host` for hosting models.
    A missing or invalid token gets `401`, a missing role gets `403`.
 
 Keycloak keeps all its data in PostgreSQL. A backup job copies the database every night.
@@ -93,7 +94,7 @@ is built this way, and what is different on OpenShift.
 | --- | --- |
 | Solves | Sign-in, users, roles and tokens (OpenID Connect) |
 | Runs as | Deployment + Service (8080); Service `catalyx-keycloak-management` (9000: health, `/metrics`); ConfigMaps `catalyx-keycloak-config` and `catalyx-keycloak-realm`; Job `catalyx-keycloak-admin` |
-| Why this way | The official image (`quay.io/keycloak/keycloak`). Keycloak publishes no Helm chart (only an operator, which needs cluster-admin), and the community chart fixes user IDs that OpenShift rejects. Its hostname is fixed to the identity address, so the token issuer never changes. It speaks plain HTTP inside the cluster and trusts the ingress's `X-Forwarded-*` headers. The realm comes from Git and is imported on the first start: client `catalyx-web` (public, PKCE), client `catalyx-api` (holds the roles; an audience mapper puts `catalyx-api` into every token), and the test users and clients only with `testUsers`. Keycloak starts with a temporary admin; after every install or upgrade the Job creates the permanent admin `catalyx-kc-admin` and deletes the temporary one, as Keycloak recommends. Upgrades replace pods all at once (`Recreate`) so that only one Keycloak version changes the database schema; with two or more replicas the pods form a cluster through the database |
+| Why this way | The official image (`quay.io/keycloak/keycloak`). Keycloak publishes no Helm chart (only an operator, which needs cluster-admin), and the community chart fixes user IDs that OpenShift rejects. Its hostname is fixed to the identity address, so the token issuer never changes. It speaks plain HTTP inside the cluster and trusts the ingress's `X-Forwarded-*` headers. The realm comes from Git and is imported on the first start: client `catalyx-web` (public, PKCE), client `catalyx-api` (holds the roles `catalyx-developer`, `catalyx-admin`, `catalyx-model-host`; an audience mapper puts `catalyx-api` into every token), group `catalyx-admins` (Catalyx admins: the admin role plus user management in this realm), admin events on (every permission change is recorded), and the test users and clients only with `testUsers`. Keycloak starts with a temporary admin; after every install or upgrade the Job creates the permanent admin `catalyx-kc-admin` and deletes the temporary one, as Keycloak recommends. Upgrades replace pods all at once (`Recreate`) so that only one Keycloak version changes the database schema; with two or more replicas the pods form a cluster through the database |
 | On OpenShift | Nothing different: no fixed user ID, the router provides TLS |
 
 ### PostgreSQL: `catalyx-postgres`
@@ -242,7 +243,9 @@ Everything the chart creates, all named `catalyx-…` (one Catalyx per namespace
 
 | Task | How |
 | --- | --- |
-| Open the Keycloak admin console | `https://<identity address>/admin`, user `catalyx-kc-admin` |
+| Grant or revoke a permission (e.g. `catalyx-model-host`) | As a Catalyx admin, in the `catalyx` realm's admin console: [steps](docs/operations.md#permissions) |
+| Make someone a Catalyx admin | As the super admin `catalyx-kc-admin`: add the user to group `catalyx-admins` ([steps](docs/operations.md#permissions)) |
+| Open Keycloak's full admin console (super admin) | `https://<identity address>/admin`, user `catalyx-kc-admin` |
 | See the passwords | They are in Secret `catalyx-secrets`; the built-in defaults are listed in `values.yaml` under `passwords` |
 | Change a password | [docs/operations.md](docs/operations.md#passwords) |
 | Back up now, or restore | [docs/operations.md](docs/operations.md#backups-in-chart-postgres) |
@@ -278,18 +281,27 @@ starts.
 - [ ] Passwords from your own Secret (`passwords.existingSecret`). The built-in defaults are in Git and only meant
       for laptops and trials.
 - [ ] Test users off (the default; just don't add `testUsers=true`).
+- [ ] The `catalyx-admins` group holds only the people who should grant permissions (they can assign any realm role in this MVP).
 - [ ] Images from a registry the cluster can reach, pinned by digest (`scripts/build.sh` writes them into `values.yaml`).
 - [ ] The addresses are covered by the ingress controller's certificate, or by `ingress.tlsSecret`.
 - [ ] Backups are copied off the cluster, or a company PostgreSQL with its own backups (`externalDatabase`).
 - [ ] `replicas` and `resources` sized for the expected load. Keycloak with two or more replicas forms a cluster by itself.
 
-## Panels
+## Roles and permissions
 
-| Panel | Who sees it | API |
+Access is managed in Keycloak. Every role is a client role of `catalyx-api`, carried in the user's token
+and checked by the API on every request.
+
+| Role | Gives | API |
 | --- | --- | --- |
-| Developer | Users with role `catalyx-developer` | `GET /api/core/status` |
-| Admin | Users with role `catalyx-admin` | `GET /api/admin/status` |
-| Models, Workspace | Everyone | Coming soon |
+| `catalyx-developer` | Developer panel | `GET /api/core/status` |
+| `catalyx-admin` | Admin panel | `GET /api/admin/status` |
+| `catalyx-model-host` | Permission to host models (the model features will require it) | `GET /api/models/status` |
+
+**Catalyx admins** are the members of the Keycloak group `catalyx-admins`. The group gives them `catalyx-admin`
+and lets them manage users in the `catalyx` realm's own admin console, where they grant and revoke
+permissions such as `catalyx-model-host`: [how](docs/operations.md#permissions). Keycloak records every change
+(who, what, when) as an admin event, kept for 90 days. The *Models* and *Workspace* pages are coming soon.
 
 ## More documentation
 

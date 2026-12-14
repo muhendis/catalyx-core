@@ -8,6 +8,11 @@
   "loginWithEmailAllowed": true,
   "sslRequired": "external",
   "accessTokenLifespan": 300,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true,
+  "attributes": {
+    "adminEventsExpiration": "7776000"
+  },
   "clients": [
     {
       "clientId": "catalyx-api",
@@ -31,8 +36,12 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["${CATALYX_WEB_URL}/*"],
-      "webOrigins": ["+"],
+      "redirectUris": [
+        "${CATALYX_WEB_URL}/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "${CATALYX_WEB_URL}/*"
@@ -103,11 +112,44 @@
   "roles": {
     "client": {
       "catalyx-api": [
-        { "name": "catalyx-developer", "description": "Developer Panel and GET /api/core/status" },
-        { "name": "catalyx-admin", "description": "Admin Panel and GET /api/admin/status" }
+        {
+          "name": "catalyx-developer",
+          "description": "Developer Panel and GET /api/core/status"
+        },
+        {
+          "name": "catalyx-admin",
+          "description": "Admin Panel and GET /api/admin/status"
+        },
+        {
+          "name": "catalyx-model-host",
+          "description": "May host models (GET /api/models/status). Granted per user by a Catalyx admin"
+        }
       ]
     }
   },
+  "groups": [
+    {
+      "name": "catalyx-admins",
+      "attributes": {
+        "description": [
+          "Catalyx admins: Admin Panel, and grant or revoke Catalyx permissions to users in this realm's admin console"
+        ]
+      },
+      "clientRoles": {
+        "catalyx-api": [
+          "catalyx-admin"
+        ],
+        "realm-management": [
+          "view-users",
+          "query-users",
+          "query-groups",
+          "manage-users",
+          "view-clients",
+          "query-clients"
+        ]
+      }
+    }
+  ],
   "users": [
     {
       "username": "dev1",
@@ -116,8 +158,18 @@
       "lastName": "One",
       "enabled": true,
       "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "${CATALYX_TEST_PASSWORD}", "temporary": false }],
-      "clientRoles": { "catalyx-api": ["catalyx-developer"] }
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${CATALYX_TEST_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "catalyx-api": [
+          "catalyx-developer"
+        ]
+      }
     },
     {
       "username": "admin1",
@@ -126,8 +178,16 @@
       "lastName": "One",
       "enabled": true,
       "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "${CATALYX_TEST_PASSWORD}", "temporary": false }],
-      "clientRoles": { "catalyx-api": ["catalyx-admin"] }
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${CATALYX_TEST_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/catalyx-admins"
+      ]
     },
     {
       "username": "both1",
@@ -136,8 +196,19 @@
       "lastName": "One",
       "enabled": true,
       "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "${CATALYX_TEST_PASSWORD}", "temporary": false }],
-      "clientRoles": { "catalyx-api": ["catalyx-developer", "catalyx-admin"] }
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${CATALYX_TEST_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "catalyx-api": [
+          "catalyx-developer",
+          "catalyx-admin"
+        ]
+      }
     },
     {
       "username": "norole1",
@@ -146,7 +217,13 @@
       "lastName": "Role",
       "enabled": true,
       "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "${CATALYX_TEST_PASSWORD}", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${CATALYX_TEST_PASSWORD}",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

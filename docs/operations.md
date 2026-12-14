@@ -45,6 +45,37 @@ kubectl -n $NS exec catalyx-postgres-0 -- psql -U keycloak -d keycloak -c "ALTER
 
 `passwords.keycloakBootstrap` needs no migration: it is only used on a fresh database.
 
+## Permissions
+
+Access is managed in Keycloak, realm `catalyx`. A permission is a client role of `catalyx-api`; the API reads
+it from the user's token. Today there is one permission: `catalyx-model-host` (may host models).
+
+**Who can grant permissions:** members of the group `catalyx-admins`. The group gives the `catalyx-admin`
+role (Admin panel) and these Keycloak rights in the `catalyx` realm only: `view-users`, `query-users`,
+`query-groups`, `manage-users`, `view-clients`, `query-clients`.
+
+**Make someone a Catalyx admin** (super admin `catalyx-kc-admin`):
+1. Open `https://<identity address>/admin` and sign in as `catalyx-kc-admin`.
+2. Switch to realm `catalyx` → Users → the user → Groups → Join group → `catalyx-admins`.
+
+**Grant or revoke a permission** (Catalyx admin):
+1. Open `https://<identity address>/admin/catalyx/console/` (the Admin panel links to it) and sign in with
+   your own Catalyx account.
+2. Users → the user → Role mapping → Assign role → filter by clients → `catalyx-api` → `catalyx-model-host` → Assign.
+   To revoke: select the role in Role mapping → Unassign.
+3. The change applies at the user's next token refresh, within 5 minutes (the web UI refreshes by itself).
+
+**Audit:** Keycloak records every change as an admin event (who, what, when, from which address), kept for
+90 days: realm `catalyx` → Events → Admin events.
+
+**MVP limit:** `manage-users` lets a Catalyx admin assign any role of the realm to a user, `catalyx-admin`
+included. Keep the group small; the admin events show every assignment. A Catalyx console that grants only
+allowed permissions through the API replaces this later (decision D34).
+
+**Changing the realm on a live install:** `files/realm-catalyx.json` is imported only on the first start.
+Apply the same change to the running realm, e.g. with `kcadm.sh` in the Keycloak pod, as was done for this
+permission (decision D34).
+
 ## Backups (in-chart Postgres)
 
 CronJob `catalyx-postgres-backup` runs `pg_dump --format=custom` every night (`backup.schedule`)

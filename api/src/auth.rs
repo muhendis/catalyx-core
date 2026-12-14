@@ -20,6 +20,8 @@ use crate::AppState;
 
 pub const ROLE_DEVELOPER: &str = "catalyx-developer";
 pub const ROLE_ADMIN: &str = "catalyx-admin";
+/// Permission to host models. Granted per user in Keycloak by a Catalyx admin.
+pub const ROLE_MODEL_HOST: &str = "catalyx-model-host";
 
 #[derive(Debug, Deserialize)]
 struct Claims {

@@ -61,5 +61,6 @@ export function rolesFromToken(accessToken: string, roleClient: string): string[
 /** Keycloak admin console for the catalyx realm, signed in with a separate master-realm admin. */
 export function keycloakAdminUrl(cfg: RuntimeConfig): string {
   const base = cfg.authority.replace(/\/realms\/[^/]+\/?$/, "");
-  return `${base}/admin/master/console/#/catalyx/users`;
+  // The catalyx realm's own admin console: Catalyx admins sign in with their Catalyx account.
+  return `${base}/admin/catalyx/console/#/catalyx/users`;
 }

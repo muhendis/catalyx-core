@@ -36,7 +36,7 @@ test("admin sees Admin Panel and the Admin API returns 200", async ({ page }) =>
   await expect(page.getByTestId("nav-developer")).toHaveCount(0);
   await expect(page.getByTestId("admin-result-status")).toHaveText("HTTP 200");
   await expect(page.getByTestId("admin-environment")).toHaveText(process.env.ENVIRONMENT ?? /.+/);
-  await expect(page.getByTestId("keycloak-admin-link")).toBeVisible();
+  await expect(page.getByTestId("keycloak-admin-link")).toHaveAttribute("href", /\/admin\/catalyx\/console\//);
   await expectComingSoon(page);
 });
 
@@ -51,4 +51,12 @@ test("user without roles sees No access", async ({ page }) => {
   await signIn(page, "norole1");
   await expect(page.getByTestId("no-access")).toBeVisible();
   await expectComingSoon(page);
+});
+
+test("Catalyx admin manages permissions in the catalyx realm's Keycloak console", async ({ page }) => {
+  await page.goto(`${process.env.ID_URL}/admin/catalyx/console/#/catalyx/users`);
+  await page.locator("#username").fill("admin1");
+  await page.locator("#password").fill(password);
+  await page.locator("#kc-login").click();
+  await expect(page.getByRole("link", { name: "dev1", exact: true })).toBeVisible();
 });

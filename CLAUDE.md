@@ -71,8 +71,12 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
   OpenShift: the router). `ingress.tlsSecret` only when a cluster has no default certificate.
 - **Token and role checks live in Rust, everywhere.** The API validates signature/iss/aud/exp and enforces roles.
   The chart uses only standard Kubernetes objects; no vendor CRDs (D30, D32).
-- **Roles are client roles of `catalyx-api`** (`catalyx-developer`, `catalyx-admin`), read from
-  `resource_access.catalyx-api.roles`; clients add `aud=catalyx-api` via an audience mapper.
+- **Roles are client roles of `catalyx-api`** (`catalyx-developer`, `catalyx-admin`, `catalyx-model-host`), read
+  from `resource_access.catalyx-api.roles`; clients add `aud=catalyx-api` via an audience mapper. A new permission
+  = a new client role in the realm (Git and the live realm) + `user.require(ROLE_…)` in Rust.
+- **Access management is Keycloak (MVP, D34).** Group `catalyx-admins` = `catalyx-admin` + user management in the
+  `catalyx` realm; Catalyx admins grant permissions in the realm's own admin console. Admin events are on (90 days).
+  Keycloak's admin API accepts tokens from its own clients (`admin-cli`, the console), not `catalyx-acceptance`.
 - **Issuer = public identity URL; JWKS from the in-cluster Service** `catalyx-keycloak:8080`.
 - **API health on port 8081**, not in the Service, never routed.
 - **Rust error bodies carry `"source":"catalyx-api"`**; tests use it to tell a Rust 401/403 from the ingress controller's.

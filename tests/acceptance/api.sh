@@ -70,6 +70,34 @@ expect "both roles -> /api/core/status"                 /api/core/status  "$BOTH
 expect "both roles -> /api/admin/status"                /api/admin/status "$BOTH"   200
 expect "no role -> /api/core/status"                    /api/core/status  "$NOROLE" 403
 
+echo "Permissions (a Catalyx admin grants catalyx-model-host in Keycloak)"
+KC_ADMIN="$ID_URL/admin/realms/catalyx"
+# Keycloak's admin API accepts tokens from its own admin clients (admin-cli here, the admin
+# console in a browser), not from application clients such as catalyx-acceptance.
+KC_TOKEN_ADMIN="$(token admin1 admin-cli)"; KC_TOKEN_NOROLE="$(token norole1 admin-cli)"
+kc() { # method path token [json body] -> sets KC_STATUS, body in $TMP/kc
+  local args=("${CURL[@]}" -o "$TMP/kc" -w '%{http_code}' -X "$1" "$KC_ADMIN$2" -H "Authorization: Bearer $3")
+  [ -n "${4:-}" ] && args+=(-H 'Content-Type: application/json' --data "$4")
+  KC_STATUS="$("${args[@]}")"
+}
+expect "developer without the permission -> /api/models/status" /api/models/status "$DEV" 403
+kc GET '/users?username=dev1&exact=true' "$KC_TOKEN_ADMIN"; DEV_ID="$(jq -r '.[0].id // empty' "$TMP/kc")"
+kc GET '/clients?clientId=catalyx-api' "$KC_TOKEN_ADMIN";   API_ID="$(jq -r '.[0].id // empty' "$TMP/kc")"
+kc GET "/clients/$API_ID/roles/catalyx-model-host" "$KC_TOKEN_ADMIN"; ROLE="$(jq -c '[{id, name}]' "$TMP/kc" 2>/dev/null)"
+ok=0; [ -n "$DEV_ID" ] && [ -n "$API_ID" ] && [ "$KC_STATUS" = 200 ] && ok=1
+result "admin finds the user and the permission in Keycloak" "$ok" "HTTP $KC_STATUS"
+MAPPING="/users/$DEV_ID/role-mappings/clients/$API_ID"
+GRANTED=""; revoke() { [ -n "$GRANTED" ] && kc DELETE "$MAPPING" "$KC_TOKEN_ADMIN" "$ROLE"; GRANTED=""; }
+trap 'revoke; rm -rf "$TMP"' EXIT
+kc POST "$MAPPING" "$KC_TOKEN_NOROLE" "$ROLE"
+result "user outside catalyx-admins cannot grant (Keycloak 403)" "$([ "$KC_STATUS" = 403 ] && echo 1 || echo 0)" "HTTP $KC_STATUS"
+kc POST "$MAPPING" "$KC_TOKEN_ADMIN" "$ROLE"; [ "$KC_STATUS" = 204 ] && GRANTED=1
+result "admin grants catalyx-model-host to dev1" "$([ "$KC_STATUS" = 204 ] && echo 1 || echo 0)" "HTTP $KC_STATUS"
+expect "dev1 with a new token -> /api/models/status" /api/models/status "$(token dev1)" 200
+kc DELETE "$MAPPING" "$KC_TOKEN_ADMIN" "$ROLE"; [ "$KC_STATUS" = 204 ] && GRANTED=""
+result "admin revokes catalyx-model-host" "$([ "$KC_STATUS" = 204 ] && echo 1 || echo 0)" "HTTP $KC_STATUS"
+expect "dev1 with a new token -> /api/models/status (revoked)" /api/models/status "$(token dev1)" 403
+
 echo "Tokens"
 expect_401 "missing token -> 401"  /api/core/status ""
 expect_401 "garbage token -> 401"  /api/core/status "not.a.jwt"

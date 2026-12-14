@@ -17,7 +17,7 @@ use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
 
 use crate::{
-    auth::{ApiError, AuthUser, ROLE_ADMIN, ROLE_DEVELOPER},
+    auth::{ApiError, AuthUser, ROLE_ADMIN, ROLE_DEVELOPER, ROLE_MODEL_HOST},
     config::Config,
     jwks::JwksCache,
 };
@@ -58,6 +58,7 @@ async fn main() -> Result<()> {
     let api = Router::new()
         .route("/api/core/status", get(core_status))
         .route("/api/admin/status", get(admin_status))
+        .route("/api/models/status", get(models_status))
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
@@ -88,6 +89,17 @@ async fn core_status(user: AuthUser) -> Result<Json<Value>, ApiError> {
         "subject": user.subject,
         "username": user.username,
         "roles": user.roles,
+    })))
+}
+
+/// Models: confirms the caller may host models (role catalyx-model-host). The model
+/// hosting endpoints will require the same role.
+async fn models_status(user: AuthUser) -> Result<Json<Value>, ApiError> {
+    user.require(ROLE_MODEL_HOST)?;
+    Ok(Json(json!({
+        "status": "ok",
+        "permission": ROLE_MODEL_HOST,
+        "username": user.username,
     })))
 }
 

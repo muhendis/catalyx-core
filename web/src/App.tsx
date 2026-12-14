@@ -195,9 +195,12 @@ function AdminPanel({ user, cfg }: { user: User; cfg: RuntimeConfig }) {
         {result && <ResultView testId="admin-result" result={result} />}
       </div>
       <div className="card">
-        <h3>User roles</h3>
+        <h3>Permissions</h3>
         <p className="muted">
-          Role assignments are managed in Keycloak with a separate administrator account.
+          Grant or revoke permissions such as <code>catalyx-model-host</code> in Keycloak: Users → the user →
+          Role mapping → Assign role → filter by clients → <code>catalyx-api</code>. Sign in with your Catalyx
+          account (members of the <code>catalyx-admins</code> group). Changes apply at the user's next token
+          refresh, within 5 minutes.
         </p>
         <a className="button" href={keycloakAdminUrl(cfg)} target="_blank" rel="noreferrer" data-testid="keycloak-admin-link">
           Open Keycloak admin console
