@@ -42,7 +42,7 @@ ingress controller with a certificate and a default StorageClass; the full guide
 | [OpenShift](docs/openshift.md) | Install on OpenShift step by step |
 | [Access](docs/access.md) | Grant permissions, make admins, add a new role |
 | [Operations](docs/operations.md) | Change passwords, back up and restore, use a company database, collect metrics |
-| [Development](docs/development.md) | Build, run and test it; find your way around the repository |
+| [Development](docs/development.md) | Build, run and test it; find your way around the repository; web UI rules |
 | [Decisions](docs/decisions.md) | Know why things are built the way they are |
 | [Versions](docs/versions.md) | See the exact version of every component |
 

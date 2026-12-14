@@ -107,9 +107,9 @@ and what is different on OpenShift.
 
 | | |
 | --- | --- |
-| Solves | The Developer and Admin panels in the browser |
-| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-web-config` mounted as `/config.json` |
-| Why this way | A static React build served by `nginx-unprivileged`: no root, any user ID. nginx serves the files, sends every unknown path to `index.html` (single-page app) and sets the caching and security headers. The page reads its settings from `/config.json` at runtime, so the same image runs on every cluster without a rebuild. Sign-in uses the standard browser flow with PKCE; tokens stay in memory only. The API is on the same address under `/api`, so the browser needs no CORS |
+| Solves | The landing (sign-in) page and the Developer and Admin panels in the browser |
+| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-web-config` mounted as `/config.json`; image `<imageRegistry>/catalyx-web:<commit>` |
+| Why this way | A static React build served by `nginx-unprivileged`: no root, any user ID. nginx serves the files, sends every unknown path to `index.html` (single-page app) and sets the caching and security headers. The page reads its settings from `/config.json` at runtime, so the same image runs on every cluster without a rebuild. Sign-in uses the standard browser flow with PKCE; tokens stay in memory only. The API is on the same address under `/api`, so the browser needs no CORS. The look follows the Vodafone palette with a light and a dark theme (a day/night toggle; the choice is kept in `localStorage`, tokens never are). Icons are inline SVG and fonts come from the system, so the page loads nothing from the internet |
 | On OpenShift | Nothing different: the image works with the random user ID OpenShift assigns |
 
 ### API: `catalyx-api`
@@ -117,7 +117,7 @@ and what is different on OpenShift.
 | | |
 | --- | --- |
 | Solves | Decides who may call what: the only place that enforces roles |
-| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-api-config`. Health checks on port 8081, which is not in the Service and never exposed |
+| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-api-config`; image `<imageRegistry>/catalyx-api:<commit>`. Health checks on port 8081, which is not in the Service and never exposed |
 | Why this way | Every request is checked here: signature, issuer, audience, expiry, then the role from `resource_access.catalyx-api.roles`. It trusts nothing in front of it, so security is the same whatever ingress a cluster has. Keycloak's keys come from the in-cluster Service, not the public address (no hairpin traffic, no certificate trust needed inside the cluster). The pod reports ready only once it has the keys. Error responses carry `"source":"catalyx-api"`, so a test can tell an API refusal from a proxy's. Small distroless image, read-only root filesystem |
 | On OpenShift | Nothing different |
 
@@ -185,7 +185,7 @@ Rules that hold for the whole chart, and why:
 | --- | --- |
 | Only namespace-scoped objects; no CRDs, no cluster roles | Namespace-admin rights are enough to install, as on the OpenShift project |
 | Only standard Kubernetes objects (Ingress, Deployment, StatefulSet, CronJob, Service, ConfigMap, Secret, PVC, NetworkPolicy, PodDisruptionBudget) | No vendor lock-in; every cluster understands them |
-| One `values.yaml` for every cluster; only the addresses come from the install command; no auto-detection | The same tested settings everywhere; nothing differs by accident |
+| One `values.yaml` for every cluster; only the addresses and the image registry come from the install command; no auto-detection | The same tested settings everywhere; nothing differs by accident |
 | No pod sets a fixed user ID. The web, API, Keycloak and job pods also run non-root, without privilege escalation, with all Linux capabilities dropped and the default seccomp profile. PostgreSQL and its backup job use the official image unchanged and set no user: on Kubernetes they start as root; PostgreSQL then switches to its own `postgres` user, and the backup job has all capabilities dropped | OpenShift's default `restricted-v2` SCC accepts the same spec it runs on Kubernetes (there every pod gets an assigned non-root user ID); a fixed UID would be rejected |
 | No pod mounts a service account token | No pod talks to the Kubernetes API, so none gets credentials for it |
 | Fixed names `catalyx-*`, one install per namespace | Scripts, tests and the realm can rely on them |

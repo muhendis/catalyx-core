@@ -8,7 +8,7 @@
 | [openshift.md](openshift.md) | Install on OpenShift step by step |
 | [access.md](access.md) | Grant permissions, make admins, add a new role |
 | [operations.md](operations.md) | Change passwords, back up and restore, use a company database, collect metrics |
-| [development.md](development.md) | Build, run and test it; find your way around the repository |
+| [development.md](development.md) | Build, run and test it; find your way around the repository; web UI rules |
 | [decisions.md](decisions.md) | Know why things are built the way they are |
 | [versions.md](versions.md) | See the exact version of every component |
 

@@ -1,7 +1,7 @@
 # OpenShift (`ai-platfom-poc`)
 
 Installing Catalyx Core on OpenShift, step by step. Same chart, templates and `values.yaml` as every other
-cluster; only the addresses come from the install command. The chart's Ingresses become edge Routes on the
+cluster; only the addresses and the image registry come from the install command. The chart's Ingresses become edge Routes on the
 router certificate (D32). Namespace-admin is enough: no CRDs, no cluster objects, no fixed UIDs. The general
 install guide is [install.md](install.md).
 

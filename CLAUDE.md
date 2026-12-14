@@ -13,7 +13,7 @@ agreed with the owner, including the ones that look odd.
 | Path | What |
 |---|---|
 | `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes |
-| `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` panels |
+| `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` landing page + panels, `src/theme.ts` day/night, `src/icons.tsx` SVG icons, `src/styles.css` Vodafone palette |
 | `charts/catalyx/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm) |
 | `scripts/infra-k3s.sh` | K3s platform only: Traefik (default IngressClass, HTTP→HTTPS) + wildcard TLS as its default certificate |
 | `scripts/build.sh` | Build + push api/web as `<REGISTRY>/catalyx-<app>:<commit>`, write `catalyx-<app>:<commit>` into `values.yaml` |
@@ -101,3 +101,5 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
 - Changing the realm JSON does not update an existing realm (`--import-realm` skips it). Change it in Keycloak
   too, or delete the realm and restart Keycloak.
 - Commit messages end with the Co-Authored-By line the harness provides.
+- Web UI (D37): Vodafone palette via the CSS variables in `styles.css` (light and dark), no web fonts/CDNs/external
+  images, never redraw the Vodafone logo, keep `data-testid`s (the e2e tests use them). Rules: `docs/development.md`.
