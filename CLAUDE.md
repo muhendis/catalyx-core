@@ -57,7 +57,7 @@ Web: `cd web && npm run build`.
 - K3s pulls `registry.catalyx-registry.svc.cluster.local:5000/*` through a mirror to `http://localhost:5000` (`/etc/rancher/k3s/registries.yaml`). That is why `values-k3s.yaml` uses that registry name while `build.sh` pushes to `localhost:5000`.
 - Hostnames are `catalyx.<laptop-ip>.sslip.io` and `id.<laptop-ip>.sslip.io`, computed by `scripts/lib.sh`. If the laptop IP changes, rerun `make deploy` (the issuer changes with it).
 - TLS on K3s: self-signed CA in `.build/tls/ca.crt` (no cert-manager). Trust it in the browser.
-- Leftover namespaces from an older project (`argocd`, `catalyx`, `catalyx-*`, `knative-serving`) are stuck in Terminating. They are not part of this repo; leave them unless the owner asks.
+- An older project's namespaces and dead webhooks were removed on 2026-12-14. Its CRDs (CNPG, External Secrets, Tekton, Knative, Argo CD, Sigstore, Prometheus Operator) are still installed but unused; they are not part of this repo.
 
 ## Conventions
 
