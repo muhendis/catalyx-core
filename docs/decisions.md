@@ -1,0 +1,58 @@
+# Decisions
+
+Agreed with the owner on 2026-12-14 while reviewing the installation plan.
+Each line is a decision, the reason, and what would change it.
+
+## Platform
+
+| # | Decision | Why |
+|---|---|---|
+| D1 | K3s on the dev laptop first, OpenShift `ai-platfom-poc` second | Plan order. Namespace name is spelled `platfom` on purpose. |
+| D2 | **Single namespace** `ai-platfom-poc` for everything, kgateway controller included | Mirrors OpenShift, where only one namespace is available. |
+| D3 | Traefik stays disabled on K3s; kgateway owns 80/443 via ServiceLB | Same edge model as the plan. |
+| D4 | **No cert-manager.** K3s TLS = self-signed CA + cert from `scripts/tls-k3s.sh` | Fewer moving parts; old cert-manager webhooks in the cluster conflicted with a single-namespace install. OpenShift uses the router's wildcard cert. |
+| D5 | K3s hostnames `catalyx.<ip>.sslip.io`, `id.<ip>.sslip.io` | No DNS setup needed. |
+| D6 | **OpenShift fallback**: namespace-admin only → no kgateway; two edge Routes on the default router cert; Rust is the only JWT check; acceptance "kgateway 401" becomes "API 401" there | Installing CRDs/controllers needs cluster-admin; OCP ≥4.19 also manages Gateway API CRDs itself. Revisit if cluster-admin or a supported Gateway becomes available. |
+| D7 | OpenShift Postgres uses the cluster default storage class | No storage-class name known. |
+
+## Delivery
+
+| # | Decision | Why |
+|---|---|---|
+| D8 | One Git repo: `api/`, `web/`, `charts/`, `scripts/`, `tests/`, `docs/` | Everything versioned together. |
+| D9 | **Helm**, one chart `charts/catalyx` with `values-k3s.yaml` / `values-openshift.yaml` | Owner preference; swapping images at the end is a one-line values change. Infrastructure (kgateway) uses its own upstream charts. |
+| D10 | Images built locally with multi-stage Dockerfiles (`linux/amd64`), pushed to a local registry for K3s | No Rust toolchain needed on the laptop. |
+| D11 | **Later: push the same images to Docker Hub** and point both environments at them by digest | Harbor was dropped. Account and public/private are decided at that step. Fallback if OpenShift cannot reach docker.io: build from the same Dockerfiles inside OpenShift (BuildConfig) and compare by commit instead of digest. |
+| D12 | Dockerfiles are OpenShift-safe: non-root numeric UID, group 0, ports > 1024 | Same image everywhere. |
+| D13 | Secrets created by `scripts/secrets.sh` from gitignored `.env`; no Sealed/External Secrets | PoC scope. |
+| D14 | Versions pinned to latest stable at start, recorded in `docs/versions.md` | Reproducibility. |
+
+## Identity
+
+| # | Decision | Why |
+|---|---|---|
+| D15 | Plain Keycloak Deployment (upstream image), realm from Git JSON via `--import-realm` | No operator → no cluster-admin. |
+| D16 | Postgres: one StatefulSet, Keycloak only; the API is stateless | Plan has no API data in v1. |
+| D17 | Clients: `catalyx-web` (public, PKCE S256), `catalyx-api` (bearer-only, owns roles), `catalyx-acceptance` (password grant, tests), `catalyx-acceptance-expiry` (10 s tokens, expiry test) | Tests need tokens without a browser; enabled on both clusters for the PoC. |
+| D18 | Roles are **client roles of `catalyx-api`**; audience `catalyx-api` added by mapper | Audience follows the resource server; users without roles still get a valid `aud` and a clean 403. |
+| D19 | Users `dev1`, `admin1`, `both1`, `norole1`; password from Secret; self-registration off | Covers every acceptance case. |
+| D20 | Bootstrap admin is temporary: `scripts/keycloak-admin.sh` creates a named master-realm admin and deletes it. Admin console stays reachable at `https://id…/admin` | The "separate administration account" in the plan. |
+| D21 | Issuer = public identity URL; JWKS fetched from the in-cluster Service by both kgateway and Rust | No hairpin, no TLS trust issues inside the cluster. |
+
+## Application
+
+| # | Decision | Why |
+|---|---|---|
+| D22 | `GET /api/core/status` → `{status,time,subject,username,roles}`; `GET /api/admin/status` → `{environment,version,commit,core:{api,keycloak_jwks}}` | `environment` from Helm values, `version`/`commit` baked in at build. |
+| D23 | Probes on a separate port 8081, not routed | Health is never public. |
+| D24 | Web: React + TS + Vite, oidc-client-ts, tokens in memory, nginx-unprivileged on 8080, runtime `/config.json` | One image for all environments. |
+| D25 | Signed-in user without roles sees "No access" | Clear failure mode. |
+| D26 | Admin role management = link to Keycloak admin console only (no Admin API calls) | v1 scope. |
+| D27 | Models and Workspace are shown disabled with "Coming soon" | Plan. |
+
+## Tests
+
+| # | Decision | Why |
+|---|---|---|
+| D28 | `tests/acceptance/api.sh` (curl/jq) + Playwright, both take `--env k3s\|openshift` | Same suite on both clusters. |
+| D29 | The report states who returned each 401 (`gateway` or `api`), using `"source":"catalyx-api"` in Rust error bodies | Proves the edge check works on K3s and Rust's check works on OpenShift. |

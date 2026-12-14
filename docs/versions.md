@@ -1,0 +1,18 @@
+# Pinned versions
+
+Latest stable on 2026-12-14. Infrastructure pins also live in `scripts/versions.env`; image tags in `charts/catalyx/values.yaml`.
+
+| Component | Version | Where |
+|---|---|---|
+| K3s (laptop) | v1.35.11+k3s1 | installed |
+| Gateway API CRDs | v1.7.0 standard channel | `scripts/versions.env` |
+| kgateway (+ CRDs chart) | v2.5.2 (built against Gateway API v1.7.0) | `scripts/versions.env` |
+| Keycloak | 26.8.2 (`quay.io/keycloak/keycloak`) | `values.yaml` |
+| PostgreSQL | 17 (`docker.io/library/postgres`) | `values.yaml` |
+| Rust toolchain | 1.100 (`rust:1-slim-trixie`) | `api/Dockerfile` |
+| API runtime | `gcr.io/distroless/cc-debian13:nonroot` | `api/Dockerfile` |
+| axum / jsonwebtoken / reqwest | 0.8 / 12 / 0.13 | `api/Cargo.toml` (exact in `Cargo.lock`) |
+| Node (build) | 22 | `web/Dockerfile` |
+| Web runtime | `nginxinc/nginx-unprivileged:1-alpine` | `web/Dockerfile` |
+| React / Vite / TypeScript / oidc-client-ts | 19.3 / 8.4 / 7.0 / 3.5 | `web/package.json` |
+| Playwright | 1.66.0 | `tests/e2e/package.json` |

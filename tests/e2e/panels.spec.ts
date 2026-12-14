@@ -1,0 +1,54 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const password = process.env.CATALYX_TEST_PASSWORD ?? "";
+
+async function signIn(page: Page, username: string) {
+  await page.goto("/");
+  await page.getByTestId("sign-in").click();
+  // Keycloak login form
+  await page.locator("#username").fill(username);
+  await page.locator("#password").fill(password);
+  await page.locator("#kc-login").click();
+  await expect(page.getByTestId("username")).toHaveText(username);
+}
+
+async function expectComingSoon(page: Page) {
+  for (const id of ["nav-models", "nav-workspace"]) {
+    const item = page.getByTestId(id);
+    await expect(item).toBeDisabled();
+    await expect(item).toContainText("Coming soon");
+  }
+}
+
+test("developer sees Developer Panel and the Core API returns 200", async ({ page }) => {
+  await signIn(page, "dev1");
+  await expect(page.getByTestId("developer-panel")).toBeVisible();
+  await expect(page.getByTestId("nav-admin")).toHaveCount(0);
+  await expect(page.getByTestId("roles")).toContainText("catalyx-developer");
+  await page.getByTestId("run-core-check").click();
+  await expect(page.getByTestId("core-result-status")).toHaveText("HTTP 200");
+  await expectComingSoon(page);
+});
+
+test("admin sees Admin Panel and the Admin API returns 200", async ({ page }) => {
+  await signIn(page, "admin1");
+  await expect(page.getByTestId("admin-panel")).toBeVisible();
+  await expect(page.getByTestId("nav-developer")).toHaveCount(0);
+  await expect(page.getByTestId("admin-result-status")).toHaveText("HTTP 200");
+  await expect(page.getByTestId("admin-environment")).toHaveText(process.env.ENVIRONMENT ?? /.+/);
+  await expect(page.getByTestId("keycloak-admin-link")).toBeVisible();
+  await expectComingSoon(page);
+});
+
+test("user with both roles sees both panels", async ({ page }) => {
+  await signIn(page, "both1");
+  await expect(page.getByTestId("nav-developer")).toBeVisible();
+  await page.getByTestId("nav-admin").click();
+  await expect(page.getByTestId("admin-result-status")).toHaveText("HTTP 200");
+});
+
+test("user without roles sees No access", async ({ page }) => {
+  await signIn(page, "norole1");
+  await expect(page.getByTestId("no-access")).toBeVisible();
+  await expectComingSoon(page);
+});

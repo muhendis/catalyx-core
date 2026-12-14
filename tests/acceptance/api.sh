@@ -39,14 +39,17 @@ token() { # user [client]
 
 # call <path> [token] -> sets STATUS and BODY
 call() {
-  local args=("${CURL[@]}" -o "$TMP/body" -w '%{http_code}' "$APP_URL$1")
+  local args=("${CURL[@]}" -o "$TMP/body" -D "$TMP/headers" -w '%{http_code}' "$APP_URL$1")
   [ -n "${2:-}" ] && args+=(-H "Authorization: Bearer $2")
   STATUS="$("${args[@]}")"; BODY="$(cat "$TMP/body")"
 }
 
-# Who produced a 401: the Rust API marks its JSON errors with source=catalyx-api.
+# Who produced a 401: the Rust API marks its JSON errors with source=catalyx-api;
+# kgateway's own rejections come from Envoy ("Jwt is missing", server: envoy).
 source_of_401() {
-  if [ "$(jq -r '.source? // empty' <<<"$BODY" 2>/dev/null)" = catalyx-api ]; then echo api; else echo gateway; fi
+  if [ "$(jq -r '.source? // empty' <<<"$BODY" 2>/dev/null)" = catalyx-api ]; then echo api
+  elif grep -qi '^server: envoy' "$TMP/headers" && grep -qi '^jwt' <<<"$BODY"; then echo gateway
+  else echo unknown; fi
 }
 
 expect() { # name path token status
