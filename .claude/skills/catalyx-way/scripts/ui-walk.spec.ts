@@ -66,6 +66,7 @@ async function previewActions(page: Page, nav: [string, string][]) {
 }
 
 async function shoot(page: Page, name: string, height: number, fullPage = true) {
+  await expect(page.getByTestId("preview-toast")).toHaveCount(0, { timeout: 5000 }); // no leftover note
   await page.mouse.move(2, height - 2); // no hover state in the picture
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${OUT}/${name}.png`, fullPage });
