@@ -4,8 +4,8 @@ What Catalyx Core is, what it does today, and what comes next. Status as of 2026
 
 ## What it is
 
-Catalyx Core is the foundation of the Catalyx platform: a web app with a **Developer** panel and an **Admin**
-panel, behind a company sign-in. It provides the parts every later feature needs:
+Catalyx Core is the foundation of the Catalyx platform: a chat-first web app for developers and an **admin
+console** for Catalyx admins, behind a company sign-in. It provides the parts every later feature needs:
 
 - **Sign-in and users** (Keycloak).
 - **Permissions:** who may do what, granted by Catalyx admins and recorded.
@@ -18,23 +18,27 @@ it merged and rolled out.
 
 ## What a user sees today
 
-After signing in, a developer or a Catalyx admin lands on **Home**: "What shall we get done today?", a box to
-type a task in, four quick actions (open a workspace, publish a model, publish an app, GPU usage) and a banner
-for changes that wait for approval. A **New task** button in the sidebar always leads back there.
+After signing in, everyone with a role lands on **Home**: "What shall we get done today?", a box to type a
+task in, four quick actions (open a workspace, publish a model, publish an app, GPU usage) and a banner for
+changes that wait for approval. The sidebar is the same for every user: **New task**, Chat (**Home**,
+**Chats**, **Approvals**) and My work (**Workspaces**, **Deploys**). A Catalyx admin is also a developer
+(`catalyx-admin` includes `catalyx-developer`) and works in the app the same way.
+
+Admins also get a **Console** button at the top right. It switches to the **admin console**, a separate area
+with its own sidebar (a red *Admin console* badge marks it): **Platform overview**, **Platform agents**,
+**Software layer**, **Hardware layer**, **Connected systems** and *Users and roles* (Keycloak's admin
+console). *Exit console* returns to the screen the admin left.
 
 | Who | Live screens (wired to the API) | Preview screens (sample data) |
 | --- | --- | --- |
-| Developer (`catalyx-developer`) | **My access**: which Catalyx roles they have, their account (name, email, roles), and a *Run check* button that calls the API and shows the answer and its time | Home, **Chats**, **Approvals** (their prod changes waiting), **Workspaces**, **Deploys** (models, apps, agents, MCP servers; filters; endpoints and MCP tools per deploy) |
-| Catalyx admin (group `catalyx-admins`) | **Overview**: the environment, the API's version and commit, whether the API and Keycloak are healthy, and an *Access management* card that opens Keycloak's console to grant permissions | Home, **Chats**, **Approvals** (approve or reject a prod change), **Platform agents**, **Software layer**, **Hardware layer** |
-| Someone with both roles | Both | Both |
+| Developer (`catalyx-developer`) | Their roles in the user menu (the API checks them on every call) | Home, **Chats**, **Approvals** (their prod changes waiting), **Workspaces**, **Deploys** (models, apps, agents, MCP servers; filters; endpoints and MCP tools per deploy) |
+| Catalyx admin (group `catalyx-admins`) | Everything a developer has; in the admin console **Platform overview** (environment, the API's version and commit, API and Keycloak health, an *Access management* card for Keycloak's console) and **Connected systems** | Everything a developer has, approving prod changes in **Approvals**; in the admin console **Platform agents**, **Software layer**, **Hardware layer** |
 | Someone without a role | A "No access" page that says which role to ask for, and no menu | — |
 
-The **user card** at the bottom of the sidebar opens a menu: the user's name, email and roles, *My access*
-(developers), *Password and sessions* (Keycloak's account page), and *Sign out*. For Catalyx admins it also
-holds **Admin settings**: **Connected systems**, *Users and roles* (Keycloak's admin console) and *Platform
-overview*. Connected systems is live: it shows whether the API reaches Keycloak (signing keys loaded), the
-API's version and commit, what PostgreSQL holds, and lists the Git server, rollout and LLM endpoint as *not
-connected yet* until deploying by chat gets its backend.
+The **user card** at the bottom of the sidebar opens the user menu: name, email and roles,
+*Password and sessions* (Keycloak's account page) and *Sign out*. **Connected systems** is live: whether the
+API reaches Keycloak (signing keys loaded), the API's version and commit, what PostgreSQL holds, and the Git
+server, rollout and LLM endpoint as *not connected yet* until deploying by chat gets its backend.
 
 **Preview screens** show how deploying by chat will work, with sample data: a *Preview* tag in the top bar,
 a note on every screen, and actions that only say nothing changed. A task typed on Home opens a draft chat that says nothing

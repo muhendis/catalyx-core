@@ -34,7 +34,7 @@ iss="$(jq -r .issuer <<<"$disc" 2>/dev/null)"
 result "OIDC discovery over HTTPS" "$([ -n "$iss" ] && echo 1 || echo 0)" "issuer=$iss"
 result "issuer is the public identity URL" "$([ "$iss" = "$REALM" ] && echo 1 || echo 0)" "want $REALM"
 
-for case in "dev1:catalyx-developer" "admin1:catalyx-admin" "both1:catalyx-developer,catalyx-admin" "norole1:"; do
+for case in "dev1:catalyx-developer" "admin1:catalyx-admin,catalyx-developer" "both1:catalyx-developer,catalyx-admin" "norole1:"; do
   user="${case%%:*}"; want="${case#*:}"
   t="$(token "$user")"
   if [ -z "$t" ]; then result "$user gets a token" 0 "no token"; continue; fi

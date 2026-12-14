@@ -12,33 +12,36 @@ import {
   GitBranchIcon,
   KeyIcon,
   LayersIcon,
-  LinkIcon,
   LogOutIcon,
   RefreshIcon,
-  ShieldIcon,
-  UserIcon,
 } from "./icons";
 import { Avatar, PageHead, StatePill, type Tone } from "./ui";
+
+/** One entry of the user menu: opens a screen in the app (onClick) or a page in a new tab (href). */
+export interface MenuEntry {
+  testId: string;
+  icon: ReactNode;
+  text: string;
+  onClick?: () => void;
+  href?: string;
+  /** The screen it opens is the one on view. */
+  active?: boolean;
+}
 
 export function UserMenu(props: {
   username: string;
   email?: string;
   roles: string[];
   roleLabel: string;
-  isDev: boolean;
-  isAdmin: boolean;
   environment: string;
-  accountUrl: string;
-  adminUrl: string;
-  onMyAccess: () => void;
-  onSystems: () => void;
-  onOverview: () => void;
+  sections: { label: string; entries: MenuEntry[] }[];
   onSignOut: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const current = props.sections.some((s) => s.entries.some((e) => e.active));
 
   // While open: focus the first item, move with the arrow keys, close on Escape (focus back on the card),
   // on Tab, and on a click outside.
@@ -80,11 +83,6 @@ export function UserMenu(props: {
     };
   }, [open]);
 
-  const pick = (action: () => void) => () => {
-    setOpen(false);
-    action();
-  };
-
   return (
     <div className="user-menu" ref={root}>
       {open && (
@@ -106,57 +104,63 @@ export function UserMenu(props: {
             </div>
           </div>
 
+          {props.sections
+            .filter((s) => s.entries.length > 0)
+            .map((s) => (
+              <Fragment key={s.label}>
+                <div className="menu-sep" role="separator" />
+                <div className="menu-label">{s.label}</div>
+                {s.entries.map((e) =>
+                  e.href ? (
+                    <a
+                      key={e.testId}
+                      role="menuitem"
+                      className="menu-item"
+                      href={e.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-testid={e.testId}
+                      onClick={() => setOpen(false)}
+                    >
+                      {e.icon}
+                      <span>{e.text}</span>
+                      <ExternalIcon className="menu-ext" />
+                    </a>
+                  ) : (
+                    <button
+                      key={e.testId}
+                      type="button"
+                      role="menuitem"
+                      className={`menu-item${e.active ? " active" : ""}`}
+                      aria-current={e.active ? "page" : undefined}
+                      data-testid={e.testId}
+                      onClick={() => {
+                        setOpen(false);
+                        e.onClick?.();
+                      }}
+                    >
+                      {e.icon}
+                      <span>{e.text}</span>
+                    </button>
+                  ),
+                )}
+              </Fragment>
+            ))}
+
           <div className="menu-sep" role="separator" />
-          <div className="menu-label">Account</div>
-          {props.isDev && (
-            <MenuItem testId="menu-my-access" icon={<KeyIcon />} onClick={pick(props.onMyAccess)}>
-              My access
-            </MenuItem>
-          )}
-          <a
+          <button
+            type="button"
             role="menuitem"
-            className="menu-item"
-            href={props.accountUrl}
-            target="_blank"
-            rel="noreferrer"
-            data-testid="menu-account"
-            onClick={() => setOpen(false)}
+            className="menu-item menu-danger"
+            data-testid="sign-out"
+            onClick={() => {
+              setOpen(false);
+              props.onSignOut();
+            }}
           >
-            <UserIcon />
-            <span>Password and sessions</span>
-            <ExternalIcon className="menu-ext" />
-          </a>
-
-          {props.isAdmin && (
-            <>
-              <div className="menu-sep" role="separator" />
-              <div className="menu-label">Admin settings</div>
-              <MenuItem testId="menu-systems" icon={<LinkIcon />} onClick={pick(props.onSystems)}>
-                Connected systems
-              </MenuItem>
-              <a
-                role="menuitem"
-                className="menu-item"
-                href={props.adminUrl}
-                target="_blank"
-                rel="noreferrer"
-                data-testid="menu-users"
-                onClick={() => setOpen(false)}
-              >
-                <ShieldIcon />
-                <span>Users and roles</span>
-                <ExternalIcon className="menu-ext" />
-              </a>
-              <MenuItem testId="menu-overview" icon={<ActivityIcon />} onClick={pick(props.onOverview)}>
-                Platform overview
-              </MenuItem>
-            </>
-          )}
-
-          <div className="menu-sep" role="separator" />
-          <MenuItem testId="sign-out" icon={<LogOutIcon />} danger onClick={pick(props.onSignOut)}>
-            Sign out
-          </MenuItem>
+            <LogOutIcon />
+            <span>Sign out</span>
+          </button>
           <div className="menu-foot">
             <span className="dot" />
             {props.environment}
@@ -166,7 +170,7 @@ export function UserMenu(props: {
 
       <button
         ref={trigger}
-        className="user-card"
+        className={`user-card${current ? " current" : ""}`}
         data-testid="user-menu-button"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -184,21 +188,6 @@ export function UserMenu(props: {
         <ChevronIcon className="user-chevron" />
       </button>
     </div>
-  );
-}
-
-function MenuItem(props: { children: ReactNode; icon: ReactNode; testId: string; danger?: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      className={`menu-item${props.danger ? " menu-danger" : ""}`}
-      data-testid={props.testId}
-      onClick={props.onClick}
-    >
-      {props.icon}
-      <span>{props.children}</span>
-    </button>
   );
 }
 

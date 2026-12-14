@@ -65,7 +65,7 @@ ok=0; [ "$STATUS" = 403 ] && [ "$(jq -r .source <<<"$BODY")" = catalyx-api ] && 
 result "developer -> /api/admin/status (Rust 403)" "$ok" "HTTP $STATUS from $(jq -r '.source // "?"' <<<"$BODY" 2>/dev/null)"
 expect "admin -> /api/admin/status"                     /api/admin/status "$ADMIN"  200
 ADMIN_BODY="$BODY"
-expect "admin -> /api/core/status (no developer role)"  /api/core/status  "$ADMIN"  403
+expect "admin -> /api/core/status (admin includes developer)" /api/core/status "$ADMIN" 200
 expect "both roles -> /api/core/status"                 /api/core/status  "$BOTH"   200
 expect "both roles -> /api/admin/status"                /api/admin/status "$BOTH"   200
 expect "no role -> /api/core/status"                    /api/core/status  "$NOROLE" 403

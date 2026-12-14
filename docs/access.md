@@ -10,8 +10,8 @@ Keycloak puts the user's roles into their token, and the API checks them on ever
 
 | Role | Gives | API endpoint that requires it |
 | --- | --- | --- |
-| `catalyx-developer` | Developer panel | `GET /api/core/status` |
-| `catalyx-admin` | Admin panel | `GET /api/admin/status` |
+| `catalyx-developer` | The app: chat, approvals, workspaces, deploys | `GET /api/core/status` |
+| `catalyx-admin` | The admin console (platform overview, connected systems, platform screens). **Includes `catalyx-developer`** (a composite role): an admin also works as a developer | `GET /api/admin/status` (and everything `catalyx-developer` allows) |
 | `catalyx-model-host` | Permission to host models (the model features will require it) | `GET /api/models/status` |
 
 A user can have any combination. A user with none sees "No access" after signing in.
@@ -21,7 +21,7 @@ A user can have any combination. A user with none sees "No access" after signing
 | Person | Is | Can |
 | --- | --- | --- |
 | User | An account in realm `catalyx` | Sign in; use what their roles allow |
-| Catalyx admin | A member of group `catalyx-admins` | Admin panel; grant and revoke roles of users in realm `catalyx` |
+| Catalyx admin | A member of group `catalyx-admins` | Everything a developer can; the admin console; grant and revoke roles of users in realm `catalyx` |
 | Super admin | `catalyx-kc-admin` in realm `master` (password in the passwords Secret) | Everything in Keycloak: make Catalyx admins, create roles, change the realm |
 
 The group `catalyx-admins` gives its members the `catalyx-admin` role and these Keycloak rights, in realm

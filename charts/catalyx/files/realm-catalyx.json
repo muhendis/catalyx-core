@@ -118,7 +118,15 @@
         },
         {
           "name": "catalyx-admin",
-          "description": "Admin Panel and GET /api/admin/status"
+          "description": "Admin console and GET /api/admin/status. Includes catalyx-developer: admins also work as developers",
+          "composite": true,
+          "composites": {
+            "client": {
+              "catalyx-api": [
+                "catalyx-developer"
+              ]
+            }
+          }
         },
         {
           "name": "catalyx-model-host",
@@ -165,6 +173,9 @@
           "temporary": false
         }
       ],
+      "realmRoles": [
+        "default-roles-catalyx"
+      ],
       "clientRoles": {
         "catalyx-api": [
           "catalyx-developer"
@@ -185,6 +196,9 @@
           "temporary": false
         }
       ],
+      "realmRoles": [
+        "default-roles-catalyx"
+      ],
       "groups": [
         "/catalyx-admins"
       ]
@@ -202,6 +216,9 @@
           "value": "${CATALYX_TEST_PASSWORD}",
           "temporary": false
         }
+      ],
+      "realmRoles": [
+        "default-roles-catalyx"
       ],
       "clientRoles": {
         "catalyx-api": [
@@ -223,6 +240,9 @@
           "value": "${CATALYX_TEST_PASSWORD}",
           "temporary": false
         }
+      ],
+      "realmRoles": [
+        "default-roles-catalyx"
       ]
     }
   ]

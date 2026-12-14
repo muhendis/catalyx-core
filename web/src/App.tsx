@@ -23,7 +23,6 @@ import {
   ChatIcon,
   CheckIcon,
   CloseIcon,
-  CodeIcon,
   CommitIcon,
   ExternalIcon,
   HexIcon,
@@ -31,13 +30,12 @@ import {
   HomeIcon,
   KeyIcon,
   LayersIcon,
+  LinkIcon,
   LockIcon,
   Logo,
   MergeIcon,
-  MinusIcon,
   MoonIcon,
   NotebookIcon,
-  PlayIcon,
   PlusIcon,
   RefreshIcon,
   SendIcon,
@@ -45,9 +43,10 @@ import {
   ShieldIcon,
   SunIcon,
   TagIcon,
+  UserIcon,
   UsersIcon,
 } from "./icons";
-import { Avatar, Card, Centered, Endpoint, PageHead, PreviewToast, ResultView, Skeleton, Stat, Status } from "./ui";
+import { Card, Centered, PageHead, PreviewToast, ResultView, Skeleton, Stat, Status } from "./ui";
 import { Chats, Home, draftChat } from "./preview/chat";
 import { CHATS, type Chat } from "./preview/data";
 import { HardwareLayer, PlatformAgents, SoftwareLayer } from "./preview/platform";
@@ -377,7 +376,6 @@ type View =
   | "approvals"
   | "workspaces"
   | "deploys"
-  | "developer"
   | "admin"
   | "agents"
   | "software"
@@ -390,16 +388,18 @@ const TITLES: Record<View, string> = {
   approvals: "Approvals",
   workspaces: "Workspaces",
   deploys: "Deploys",
-  developer: "My access",
-  admin: "Overview",
+  admin: "Platform overview",
   agents: "Platform agents",
   software: "Software layer",
   hardware: "Hardware layer",
   systems: "Connected systems",
 };
 
+/** The admin console's screens: reached with the Console button, admins only (D40). */
+const CONSOLE: View[] = ["admin", "agents", "software", "hardware", "systems"];
+
 /** Views wired to the API today; every other view shows sample data. */
-const LIVE: View[] = ["developer", "admin", "systems"];
+const LIVE: View[] = ["admin", "systems"];
 
 function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user: User }) {
   const roles = useMemo(() => rolesFromToken(user.access_token, cfg.roleClient), [user, cfg]);
@@ -409,11 +409,17 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
   const username = user.profile.preferred_username ?? user.profile.sub;
 
   const [view, setView] = useState<View>("home");
+  // The last screen of each area, so the Console button returns to where the user was.
+  const [lastApp, setLastApp] = useState<View>("home");
+  const [lastConsole, setLastConsole] = useState<View>("admin");
+  const inConsole = isAdmin && CONSOLE.includes(view);
   const [drafts, setDrafts] = useState<Chat[]>([]);
   const [chatId, setChatId] = useState(CHATS[0].id);
   const [focusKey, setFocusKey] = useState(0);
 
   const go = (v: View) => {
+    if (CONSOLE.includes(v)) setLastConsole(v);
+    else setLastApp(v);
     setView(v);
     window.scrollTo(0, 0);
   };
@@ -431,6 +437,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
     setChatId(id);
     go("chats");
   };
+  const toggleConsole = () => go(inConsole ? lastApp : lastConsole);
   const nav = (v: View, testId: string, icon: ReactNode) => (
     <NavItem testId={testId} icon={icon} active={view === v} onClick={() => go(v)}>
       {TITLES[v]}
@@ -438,7 +445,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
   );
 
   return (
-    <div className="shell">
+    <div className={`shell${inConsole ? " in-console" : ""}`}>
       <aside className="sidebar">
         <div className="sidebar-brand">
           <Logo size={30} />
@@ -448,40 +455,52 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           </span>
         </div>
 
-        {hasAccess && (
-          <button className="btn btn-primary new-task" data-testid="new-task" onClick={newTask}>
-            <PlusIcon width={16} height={16} />
-            New task
-          </button>
-        )}
-
-        <nav aria-label="Main">
-          {hasAccess && (
-            <>
-              <div className="nav-label">Chat</div>
-              {nav("home", "nav-home", <HomeIcon />)}
-              {nav("chats", "nav-chat", <ChatIcon />)}
-              {nav("approvals", "nav-approvals", <MergeIcon />)}
-            </>
-          )}
-          {isDev && (
-            <>
-              <div className="nav-label">My work</div>
-              {nav("workspaces", "nav-workspace", <NotebookIcon />)}
-              {nav("deploys", "nav-deploys", <BoxIcon />)}
-              {nav("developer", "nav-developer", <KeyIcon />)}
-            </>
-          )}
-          {isAdmin && (
-            <>
+        {inConsole ? (
+          <>
+            <div className="console-badge" data-testid="console-badge">
+              <ShieldIcon width={16} height={16} />
+              Admin console
+            </div>
+            <nav aria-label="Admin console">
               <div className="nav-label">Platform</div>
-              {nav("admin", "nav-admin", <ShieldIcon />)}
+              {nav("admin", "nav-admin", <ActivityIcon />)}
               {nav("agents", "nav-platform-agents", <BotIcon />)}
               {nav("software", "nav-software", <LayersIcon />)}
               {nav("hardware", "nav-hardware", <ServerIcon />)}
-            </>
-          )}
-        </nav>
+              <div className="nav-label">Settings</div>
+              {nav("systems", "nav-systems", <LinkIcon />)}
+              <a className="nav-item" href={keycloakAdminUrl(cfg)} target="_blank" rel="noreferrer" data-testid="nav-users">
+                <span className="nav-icon">
+                  <UsersIcon />
+                </span>
+                <span className="nav-text">Users and roles</span>
+                <ExternalIcon width={14} height={14} className="nav-ext" />
+              </a>
+            </nav>
+          </>
+        ) : (
+          <>
+            {hasAccess && (
+              <button className="btn btn-primary new-task" data-testid="new-task" onClick={newTask}>
+                <PlusIcon width={16} height={16} />
+                New task
+              </button>
+            )}
+            <nav aria-label="Main">
+              {hasAccess && (
+                <>
+                  <div className="nav-label">Chat</div>
+                  {nav("home", "nav-home", <HomeIcon />)}
+                  {nav("chats", "nav-chat", <ChatIcon />)}
+                  {nav("approvals", "nav-approvals", <MergeIcon />)}
+                  <div className="nav-label">My work</div>
+                  {nav("workspaces", "nav-workspace", <NotebookIcon />)}
+                  {nav("deploys", "nav-deploys", <BoxIcon />)}
+                </>
+              )}
+            </nav>
+          </>
+        )}
 
         <div className="sidebar-footer">
           <UserMenu
@@ -489,14 +508,15 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
             email={user.profile.email}
             roles={roles}
             roleLabel={isDev && isAdmin ? "Developer · Admin" : isAdmin ? "Admin" : isDev ? "Developer" : "No role yet"}
-            isDev={isDev}
-            isAdmin={isAdmin}
             environment={cfg.environment}
-            accountUrl={keycloakAccountUrl(cfg)}
-            adminUrl={keycloakAdminUrl(cfg)}
-            onMyAccess={() => go("developer")}
-            onSystems={() => go("systems")}
-            onOverview={() => go("admin")}
+            sections={[
+              {
+                label: "Account",
+                entries: [
+                  { testId: "menu-account", icon: <UserIcon />, text: "Password and sessions", href: keycloakAccountUrl(cfg) },
+                ],
+              },
+            ]}
             onSignOut={() => mgr.signoutRedirect()}
           />
         </div>
@@ -505,7 +525,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
       <main className="main">
         <header className="topbar">
           <div className="crumbs">
-            <span>Catalyx</span>
+            <span>{inConsole ? "Admin console" : "Catalyx"}</span>
             <span aria-hidden="true">/</span>
             <b>{TITLES[view]}</b>
             {hasAccess && !LIVE.includes(view) && <span className="pv-tag crumb-tag">Preview</span>}
@@ -515,6 +535,18 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
               <span className="dot" />
               {cfg.environment}
             </span>
+            {isAdmin && (
+              <button
+                className={`btn btn-sm console-toggle${inConsole ? " on" : ""}`}
+                data-testid="console-toggle"
+                aria-pressed={inConsole}
+                title={inConsole ? "Back to Catalyx" : "Open the admin console"}
+                onClick={toggleConsole}
+              >
+                {inConsole ? <CloseIcon width={15} height={15} /> : <ShieldIcon width={15} height={15} />}
+                {inConsole ? "Exit console" : "Console"}
+              </button>
+            )}
             <ThemeToggle />
           </div>
         </header>
@@ -545,9 +577,8 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
             <Chats drafts={drafts} selected={chatId} onSelect={setChatId} onNew={newTask} onApprovals={() => go("approvals")} />
           )}
           {hasAccess && view === "approvals" && <Approvals canApprove={isAdmin} onChat={() => openChat("churn")} />}
-          {isDev && view === "workspaces" && <Workspaces />}
-          {isDev && view === "deploys" && <Deploys onApprovals={() => go("approvals")} />}
-          {isDev && view === "developer" && <DeveloperPanel user={user} username={username} roles={roles} />}
+          {hasAccess && view === "workspaces" && <Workspaces />}
+          {hasAccess && view === "deploys" && <Deploys onApprovals={() => go("approvals")} />}
           {isAdmin && view === "admin" && <AdminPanel user={user} cfg={cfg} />}
           {isAdmin && view === "agents" && <PlatformAgents />}
           {isAdmin && view === "software" && <SoftwareLayer />}
@@ -557,69 +588,6 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
         <PreviewToast />
       </main>
     </div>
-  );
-}
-
-function DeveloperPanel({ user, username, roles }: { user: User; username: string; roles: string[] }) {
-  const [result, setResult] = useState<ApiResult | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const run = async () => {
-    setBusy(true);
-    try {
-      setResult(await callApi("/api/core/status", user.access_token));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <section className="stack" data-testid="developer-panel">
-      <PageHead title={`${greeting()}, ${username}`} text="Your access on Catalyx, and a live check of the API with your token." />
-
-      <AccessGrid roles={roles} />
-
-      <div className="grid-2">
-        <Card title="Account" icon={<KeyIcon />}>
-          <div className="account-head">
-            <Avatar name={username} large />
-            <div className="min0">
-              <div className="account-name">{username}</div>
-              <div className="muted small">{user.profile.email ?? "No email"}</div>
-            </div>
-          </div>
-          <dl className="props">
-            <dt>Subject</dt>
-            <dd>
-              <code className="truncate">{user.profile.sub}</code>
-            </dd>
-            <dt>Roles</dt>
-            <dd className="chips" data-testid="roles">
-              {roles.length ? roles.map((r) => <span key={r} className="chip">{r}</span>) : "—"}
-            </dd>
-          </dl>
-        </Card>
-
-        <Card
-          title="API check"
-          icon={<ActivityIcon />}
-          actions={
-            <button className="btn btn-primary" data-testid="run-core-check" onClick={run} disabled={busy}>
-              {busy ? <span className="spinner spinner-sm" /> : <PlayIcon width={14} height={14} />}
-              {busy ? "Running…" : "Run check"}
-            </button>
-          }
-        >
-          <Endpoint method="GET" path="/api/core/status" />
-          <p className="muted small">The API checks the token's signature, issuer, audience and expiry, then your role.</p>
-          {result ? (
-            <ResultView testId="core-result" result={result} />
-          ) : (
-            <div className="placeholder">Run the check to see the API's answer.</div>
-          )}
-        </Card>
-      </div>
-    </section>
   );
 }
 
@@ -734,37 +702,6 @@ function AdminPanel({ user, cfg }: { user: User; cfg: RuntimeConfig }) {
         </Card>
       </div>
     </section>
-  );
-}
-
-const ROLE_ICONS: Record<string, ReactNode> = {
-  "catalyx-developer": <CodeIcon />,
-  "catalyx-admin": <ShieldIcon />,
-  "catalyx-model-host": <BoxIcon />,
-};
-
-/** The user's access at a glance: every Catalyx role, granted or not. Display only. */
-function AccessGrid({ roles }: { roles: string[] }) {
-  return (
-    <div className="access-grid">
-      {ROLES.map((r) => {
-        const granted = roles.includes(r.id);
-        return (
-          <div key={r.id} className={`access-tile${granted ? " granted" : ""}`}>
-            <div className="access-top">
-              <span className="access-icon">{ROLE_ICONS[r.id]}</span>
-              <span className={`access-state${granted ? " on" : ""}`}>
-                {granted ? <CheckIcon width={13} height={13} /> : <MinusIcon width={13} height={13} />}
-                {granted ? "Granted" : "Not granted"}
-              </span>
-            </div>
-            <div className="access-label">{r.label}</div>
-            <div className="muted small">{r.description}</div>
-            <code className="access-role">{r.id}</code>
-          </div>
-        );
-      })}
-    </div>
   );
 }
 

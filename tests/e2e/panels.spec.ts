@@ -22,24 +22,30 @@ async function expectPreviews(page: Page, screens: [string, string][]) {
   }
 }
 
-const SHARED: [string, string][] = [
+/** The app's sidebar is the same for every user with a role. */
+const APP: [string, string][] = [
   ["nav-chat", "chats"],
   ["nav-approvals", "approvals"],
+  ["nav-workspace", "workspaces"],
+  ["nav-deploys", "deploys"],
 ];
 
-test("developer lands on Home, has the Developer Panel and the developer previews", async ({ page }) => {
+/** The user menu lists the user's Catalyx roles (from the token). */
+async function expectRoles(page: Page, roles: string[]) {
+  await page.getByTestId("user-menu-button").click();
+  const menu = page.getByTestId("user-menu");
+  for (const r of roles) await expect(menu.getByText(r, { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+}
+
+test("developer lands on Home, works in the app, and has no admin console", async ({ page }) => {
   await signIn(page, "dev1");
   await expect(page.getByTestId("home")).toBeVisible();
+  await expect(page.getByTestId("console-toggle")).toHaveCount(0);
   await expect(page.getByTestId("nav-admin")).toHaveCount(0);
-  await expect(page.getByTestId("nav-hardware")).toHaveCount(0);
 
-  await page.getByTestId("nav-developer").click();
-  await expect(page.getByTestId("developer-panel")).toBeVisible();
-  await expect(page.getByTestId("roles")).toContainText("catalyx-developer");
-  await page.getByTestId("run-core-check").click();
-  await expect(page.getByTestId("core-result-status")).toHaveText("HTTP 200");
-
-  await expectPreviews(page, [...SHARED, ["nav-workspace", "workspaces"], ["nav-deploys", "deploys"]]);
+  await expectRoles(page, ["catalyx-developer"]);
+  await expectPreviews(page, APP);
 
   // A preview action responds, but only says that nothing changed.
   await page.getByTestId("nav-workspace").click();
@@ -47,36 +53,51 @@ test("developer lands on Home, has the Developer Panel and the developer preview
   await expect(page.getByTestId("preview-toast")).toContainText("nothing changed");
 });
 
-test("admin has the Admin Panel and the platform previews", async ({ page }) => {
+test("admin works like a developer and switches to the admin console and back", async ({ page }) => {
   await signIn(page, "admin1");
   await expect(page.getByTestId("home")).toBeVisible();
-  await expect(page.getByTestId("nav-developer")).toHaveCount(0);
-  await expect(page.getByTestId("nav-workspace")).toHaveCount(0);
+  // The same app as a developer: catalyx-admin includes catalyx-developer.
+  await expectRoles(page, ["catalyx-admin", "catalyx-developer"]);
+  await expectPreviews(page, APP);
+  await expect(page.getByTestId("nav-admin")).toHaveCount(0);
 
-  await page.getByTestId("nav-admin").click();
+  await page.getByTestId("nav-deploys").click();
+  await page.getByTestId("console-toggle").click();
+  await expect(page.getByTestId("console-badge")).toBeVisible();
+  await expect(page.getByTestId("console-toggle")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("admin-panel")).toBeVisible();
+  await expect(page.getByTestId("nav-home")).toHaveCount(0);
   await expect(page.getByTestId("admin-result-status")).toHaveText("HTTP 200");
   await expect(page.getByTestId("admin-environment")).toHaveText(process.env.ENVIRONMENT ?? /.+/);
   await expect(page.getByTestId("keycloak-admin-link")).toHaveAttribute("href", /\/admin\/catalyx\/console\//);
+  await expect(page.getByTestId("nav-users")).toHaveAttribute("href", /\/admin\/catalyx\/console\//);
 
   await expectPreviews(page, [
-    ...SHARED,
     ["nav-platform-agents", "platform-agents"],
     ["nav-software", "software-layer"],
     ["nav-hardware", "hardware-layer"],
   ]);
+
+  // Exit returns to where the admin was in the app; Console returns to the last console screen.
+  await page.getByTestId("console-toggle").click();
+  await expect(page.getByTestId("deploys")).toBeVisible();
+  await expect(page.getByTestId("console-badge")).toHaveCount(0);
+  await page.getByTestId("console-toggle").click();
+  await expect(page.getByTestId("hardware-layer")).toBeVisible();
 });
 
-test("user with both roles sees both panels", async ({ page }) => {
+test("user with both roles has the app and the admin console", async ({ page }) => {
   await signIn(page, "both1");
-  await expect(page.getByTestId("nav-developer")).toBeVisible();
-  await page.getByTestId("nav-admin").click();
+  await expectRoles(page, ["catalyx-admin", "catalyx-developer"]);
+  await expect(page.getByTestId("home")).toBeVisible();
+  await page.getByTestId("console-toggle").click();
   await expect(page.getByTestId("admin-result-status")).toHaveText("HTTP 200");
 });
 
 test("user without roles sees No access and no menu", async ({ page }) => {
   await signIn(page, "norole1");
   await expect(page.getByTestId("no-access")).toBeVisible();
+  await expect(page.getByTestId("console-toggle")).toHaveCount(0);
   await expect(page.getByTestId("nav-chat")).toHaveCount(0);
   await expect(page.getByTestId("new-task")).toHaveCount(0);
 });
@@ -93,31 +114,36 @@ test("a task typed on Home opens a draft chat with the preview reply", async ({ 
   await expect(conversation.getByTestId("message-bot")).toContainText("This is a preview, so nothing was started.");
 });
 
-test("the user menu shows account items, admin settings only to admins, and signs out", async ({ page }) => {
+test("the user menu holds account items only, closes on Escape, and signs out", async ({ page }) => {
   await signIn(page, "dev1");
   const button = page.getByTestId("user-menu-button");
   await button.click();
   const menu = page.getByTestId("user-menu");
   await expect(menu).toBeVisible();
-  await expect(menu.getByTestId("menu-my-access")).toBeFocused();
+  await expect(menu.getByTestId("menu-account")).toBeFocused();
   await expect(menu.getByTestId("menu-account")).toHaveAttribute("href", /\/realms\/catalyx\/account\/$/);
-  await expect(menu.getByTestId("menu-systems")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect(button).toBeFocused();
-  await button.click();
-  await page.getByTestId("menu-my-access").click();
-  await expect(page.getByTestId("developer-panel")).toBeVisible();
   await button.click();
   await page.getByTestId("sign-out").click();
   await expect(page.getByTestId("sign-in")).toBeVisible();
 });
 
-test("admin opens Connected systems from the user menu and sees live status", async ({ page }) => {
+test("Keycloak's account page opens for a test user", async ({ page }) => {
+  // Imported users need the realm's default role (manage-account, view-profile) for this page.
+  await page.goto(`${process.env.ID_URL}/realms/catalyx/account/`);
+  await page.locator("#username").fill("dev1");
+  await page.locator("#password").fill(password);
+  await page.locator("#kc-login").click();
+  await expect(page.getByText("Personal info").first()).toBeVisible();
+  await expect(page.getByText("Something went wrong")).toHaveCount(0);
+});
+
+test("admin console shows live status of the connected systems", async ({ page }) => {
   await signIn(page, "admin1");
-  await page.getByTestId("user-menu-button").click();
-  await expect(page.getByTestId("menu-users")).toHaveAttribute("href", /\/admin\/catalyx\/console\//);
-  await page.getByTestId("menu-systems").click();
+  await page.getByTestId("console-toggle").click();
+  await page.getByTestId("nav-systems").click();
   await expect(page.getByTestId("connected-systems")).toBeVisible();
   await expect(page.getByTestId("system-identity-status")).toHaveText("Connected");
   await expect(page.getByTestId("system-api-status")).toHaveText("Connected");

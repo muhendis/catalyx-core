@@ -42,15 +42,6 @@ export function Stat(props: { icon: ReactNode; label: string; value: ReactNode; 
   );
 }
 
-export function Endpoint({ method, path }: { method: string; path: string }) {
-  return (
-    <div className="endpoint">
-      <span className="method">{method}</span>
-      <code>{path}</code>
-    </div>
-  );
-}
-
 export function Avatar({ name, large }: { name: string; large?: boolean }) {
   const initials = name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
   return <span className={`avatar${large ? " avatar-lg" : ""}`}>{initials}</span>;

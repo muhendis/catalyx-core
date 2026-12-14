@@ -1,0 +1,14 @@
+{
+  "//": "Editor support only: ui-walk.spec.ts runs in the Playwright container (ui-walk.sh). Types come from tests/e2e/node_modules, installed by make e2e.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": [],
+    "paths": { "@playwright/test": ["../../../../tests/e2e/node_modules/@playwright/test"] }
+  },
+  "include": ["ui-walk.spec.ts"]
+}

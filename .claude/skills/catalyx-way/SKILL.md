@@ -134,8 +134,8 @@ Nothing is "done" until it has gone through this loop. Report the numbers, not "
    sidebar screen from every other one, clicks every preview action, fails on any console or page error,
    and saves screenshots in light, dark and mobile. Then look at the screenshots yourself: layout, wrapping,
    contrast in both themes, nothing cut off on 390 px. Tests passing is not the same as looking right.
-   If the sidebar gains a screen, add its `[nav-testid, screen-testid]` pair to `NAV` in `ui-walk.spec.ts`;
-   if the user menu gains one, add it to `MENU`.
+   When a screen is added, add its `[nav-testid, screen-testid]` pair in `ui-walk.spec.ts`: to `APP` (the
+   sidebar everyone sees) or `CONSOLE` (the admin console).
 5. **Pin the images:** `make build` rewrote the two `image:` lines in `charts/catalyx/values.yaml`. Commit
    that alone as `Images: catalyx-api/web at <commit>` and push (`git push`; the remote is private GitHub).
 

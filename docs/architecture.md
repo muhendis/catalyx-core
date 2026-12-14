@@ -32,7 +32,7 @@ Five parts, each with one job:
 
 | Part | Job |
 | --- | --- |
-| Web UI (React) | The chat-first app in the browser: the Developer and Admin panels, plus preview screens with sample data (D38) |
+| Web UI (React) | The chat-first app in the browser, the admin console (D40), and preview screens with sample data (D38) |
 | API (Rust) | The only place that decides who may do what |
 | Keycloak | Sign-in, users, roles and tokens (OpenID Connect) |
 | PostgreSQL | Keycloak's data |
@@ -107,7 +107,7 @@ and what is different on OpenShift.
 
 | | |
 | --- | --- |
-| Solves | The landing (sign-in) page, the Developer and Admin panels, and the preview screens of deploying by chat |
+| Solves | The landing (sign-in) page, the app, the admin console, and the preview screens of deploying by chat |
 | Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-web-config` mounted as `/config.json`; image `<imageRegistry>/catalyx-web:<commit>` |
 | Why this way | A static React build served by `nginx-unprivileged`: no root, any user ID. nginx serves the files, sends every unknown path to `index.html` (single-page app) and sets the caching and security headers. The page reads its settings from `/config.json` at runtime, so the same image runs on every cluster without a rebuild. Sign-in uses the standard browser flow with PKCE; tokens stay in memory only. The API is on the same address under `/api`, so the browser needs no CORS. The look follows the Vodafone palette with a light and a dark theme (a day/night toggle in the app, while the landing page is always dark; the choice is kept in `localStorage`, tokens never are). Icons are inline SVG and the font (Inter) is bundled into the build, so the page loads nothing from the internet |
 | On OpenShift | Nothing different: the image works with the random user ID OpenShift assigns |
