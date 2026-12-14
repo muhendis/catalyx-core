@@ -17,7 +17,6 @@ hosts:
 # Gateway API HTTPRoutes, attached to an existing Gateway (platform, not this chart).
 httpRoute:
   enabled: false
-  jwt: false                 # kgateway only: also check JWTs at the Gateway
   gateway:
     name: catalyx-gateway
     namespace: ""            # "" = the release namespace

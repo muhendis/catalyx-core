@@ -118,9 +118,6 @@
         "enabled": {
           "type": "boolean"
         },
-        "jwt": {
-          "type": "boolean"
-        },
         "gateway": {
           "type": "object",
           "additionalProperties": false,

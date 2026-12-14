@@ -93,7 +93,4 @@ topologySpreadConstraints:
 {{- if eq .Values.httpRoute.enabled .Values.route.enabled -}}
 {{- fail "enable exactly one of httpRoute.enabled (Gateway API) and route.enabled (OpenShift)" -}}
 {{- end -}}
-{{- if and .Values.httpRoute.jwt (not .Values.httpRoute.enabled) -}}
-{{- fail "httpRoute.jwt needs httpRoute.enabled" -}}
-{{- end -}}
 {{- end -}}

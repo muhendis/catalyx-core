@@ -10,4 +10,3 @@ data:
   appUrl: https://{{ .Values.hosts.app }}
   identityUrl: https://{{ .Values.hosts.identity }}
   testUsers: {{ .Values.testUsers | quote }}
-  edgeJwt: {{ and .Values.httpRoute.enabled .Values.httpRoute.jwt .Values.api.enabled | quote }}

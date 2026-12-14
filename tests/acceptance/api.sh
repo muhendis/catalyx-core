@@ -31,12 +31,10 @@ call() {
   STATUS="$("${args[@]}")"; BODY="$(cat "$TMP/body")"
 }
 
-# Who produced a 401: the Rust API marks its JSON errors with source=catalyx-api;
-# kgateway's own rejections come from Envoy ("Jwt is missing", server: envoy).
+# Who produced a 401: the Rust API marks its JSON errors with source=catalyx-api,
+# so a 401 from anything in front of it (router, Gateway) does not count.
 source_of_401() {
-  if [ "$(jq -r '.source? // empty' <<<"$BODY" 2>/dev/null)" = catalyx-api ]; then echo api
-  elif grep -qi '^server: envoy' "$TMP/headers" && grep -qi '^jwt' <<<"$BODY"; then echo gateway
-  else echo unknown; fi
+  if [ "$(jq -r '.source? // empty' <<<"$BODY" 2>/dev/null)" = catalyx-api ]; then echo api; else echo other; fi
 }
 
 expect() { # name path token status
@@ -47,13 +45,13 @@ expect() { # name path token status
 expect_401() { # name path token
   call "$2" "$3"
   local from; from="$(source_of_401)"
-  local ok=0; [ "$STATUS" = 401 ] && [ "$from" = "$EXPECT_401_FROM" ] && ok=1
-  result "$1" "$ok" "HTTP $STATUS from $from (want 401 from $EXPECT_401_FROM)"
+  local ok=0; [ "$STATUS" = 401 ] && [ "$from" = api ] && ok=1
+  result "$1" "$ok" "HTTP $STATUS from $from (want 401 from api)"
 }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
-echo "Catalyx acceptance — $ENVIRONMENT ($APP_URL), 401s expected from $EXPECT_401_FROM"
+echo "Catalyx acceptance — $ENVIRONMENT ($APP_URL)"
 
 DEV="$(token dev1)"; ADMIN="$(token admin1)"; BOTH="$(token both1)"; NOROLE="$(token norole1)"
 for u in DEV ADMIN BOTH NOROLE; do
@@ -80,7 +78,7 @@ TAMPERED="${DEV%.*}.$(printf '%s' "${DEV##*.}" | rev)"
 expect_401 "bad signature -> 401"  /api/core/status "$TAMPERED"
 if [ -z "${SKIP_EXPIRY:-}" ]; then
   SHORT="$(token dev1 catalyx-acceptance-expiry)"
-  echo "  ...  waiting 18s for a 10s token to expire (gateway and API allow 5s skew)"
+  echo "  ...  waiting 18s for a 10s token to expire (the API allows 5s skew)"
   sleep 18
   expect_401 "expired token -> 401" /api/core/status "$SHORT"
 fi

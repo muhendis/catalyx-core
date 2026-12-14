@@ -18,7 +18,7 @@ helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/cataly
 
 | Environment | File | Way in |
 | --- | --- | --- |
-| K3s (laptop) | `values-k3s.yaml` | HTTPRoutes on Gateway `catalyx-gateway` (kgateway, edge JWT check) |
+| K3s (laptop) | `values-k3s.yaml` | HTTPRoutes on Gateway `catalyx-gateway` (kgateway as the Gateway API implementation) |
 | OpenShift | `values-openshift.yaml` | Routes, edge TLS on the router certificate |
 
 ## Runs everywhere
@@ -38,7 +38,7 @@ anything is applied. An environment file sets only what differs.
 
 | Area | Keys |
 |---|---|
-| Names and exposure | `hosts`, `httpRoute` (Gateway ref, `jwt`) or `route` (annotations) |
+| Names and exposure | `hosts`, `httpRoute` (Gateway ref) or `route` (annotations) |
 | Components | `api`, `web`, `keycloak`, `postgres`: `image`, `replicas`, `resources`; `postgres.storage` (size, class: set once) |
 | Images | `imagePullPolicy`, `imagePullSecrets` (all four images can point at a mirror) |
 | Scheduling | `nodeSelector`, `tolerations`, `affinity`, `priorityClassName`; replicas > 1 adds a PDB and topology spread |

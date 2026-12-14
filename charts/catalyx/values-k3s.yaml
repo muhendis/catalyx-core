@@ -7,7 +7,6 @@ hosts:
 
 httpRoute:
   enabled: true
-  jwt: true
 
 testUsers: true              # tests/acceptance and tests/e2e
 

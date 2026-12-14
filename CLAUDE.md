@@ -60,8 +60,8 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx -f charts/catal
   password they started with: changing one on a live install follows `docs/operations.md`.
 - **The Gateway and its TLS are platform, not app.** The chart only attaches HTTPRoutes to an existing Gateway
   (`httpRoute.gateway`, default `catalyx-gateway`/listener `https` in the release namespace).
-- **Role checks live in Rust.** kgateway (`httpRoute.kgatewayJwt`) checks signature/iss/aud/exp; Rust validates
-  again and enforces roles. On Route/Ingress installs Rust is the only check.
+- **Token and role checks live in Rust, everywhere.** The API validates signature/iss/aud/exp and enforces roles.
+  The chart uses only standard Gateway API (or OpenShift Routes); no vendor CRDs (D30).
 - **Roles are client roles of `catalyx-api`** (`catalyx-developer`, `catalyx-admin`), read from
   `resource_access.catalyx-api.roles`; clients add `aud=catalyx-api` via an audience mapper.
 - **Issuer = public identity URL; JWKS from the in-cluster Service** `catalyx-keycloak:8080`.

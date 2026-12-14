@@ -1,7 +1,7 @@
 # OpenShift (`ai-platfom-poc`)
 
 Same chart and templates as K3s; the differences are in `values-openshift.yaml`. Namespace-admin is enough (no CRDs, no cluster objects, no
-fixed UIDs). The Rust API is the only token check (no kgateway, D6).
+fixed UIDs). The Rust API is the token check, as on every cluster (D30).
 
 ## Phase 1 — Keycloak + Postgres (now)
 

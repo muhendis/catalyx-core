@@ -1,3 +1,4 @@
+{{- /* Standard Gateway API only; tokens and roles are checked by the API itself. */ -}}
 {{- if .Values.httpRoute.enabled -}}
 {{- $gw := .Values.httpRoute.gateway -}}
 {{- $parent := printf "[{ name: %s, namespace: %s, sectionName: %s }]" $gw.name ($gw.namespace | default .Release.Namespace) $gw.sectionName -}}
@@ -37,38 +38,5 @@ spec:
   rules:
     - matches: [{ path: { type: PathPrefix, value: /api } }]
       backendRefs: [{ name: catalyx-api, port: 8080 }]
-{{- if .Values.httpRoute.jwt }}
----
-# kgateway: reject bad tokens on /api at the edge. The API checks them again.
-apiVersion: gateway.kgateway.dev/v1alpha1
-kind: GatewayExtension
-metadata:
-  name: catalyx-jwt
-  labels: {{- include "catalyx.labels" . | nindent 4 }}
-spec:
-  type: JWT
-  jwt:
-    validationMode: Strict
-    providers:
-      - name: keycloak
-        issuer: {{ include "catalyx.issuer" . }}
-        audiences: [catalyx-api]
-        clockSkew: 5s
-        forwardToken: true
-        jwks:
-          remote:
-            url: {{ include "catalyx.jwksUrl" . }}
-            backendRef: { name: catalyx-keycloak, port: 8080 }
----
-apiVersion: gateway.kgateway.dev/v1alpha1
-kind: TrafficPolicy
-metadata:
-  name: catalyx-api-jwt
-  labels: {{- include "catalyx.labels" . | nindent 4 }}
-spec:
-  targetRefs: [{ group: gateway.networking.k8s.io, kind: HTTPRoute, name: catalyx-api }]
-  jwtAuth:
-    extensionRef: { name: catalyx-jwt }
-{{- end }}
 {{- end }}
 {{- end }}

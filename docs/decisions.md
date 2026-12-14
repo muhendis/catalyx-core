@@ -12,7 +12,7 @@ Each line is a decision, the reason, and what would change it.
 | D3 | Traefik stays disabled on K3s; kgateway owns 80/443 via ServiceLB | Same edge model as the plan. |
 | D4 | **No cert-manager.** K3s TLS = wildcard cert `*.<ip>.sslip.io` from a local CA, created with the Gateway by `scripts/infra-k3s.sh` (Secret `catalyx-gateway-tls`) | Fewer moving parts; TLS and the Gateway belong to the platform, not the app chart. OpenShift uses the router's wildcard cert. |
 | D5 | K3s hostnames `catalyx.<ip>.sslip.io`, `id.<ip>.sslip.io` | No DNS setup needed. |
-| D6 | **OpenShift fallback**: namespace-admin only → no kgateway; two edge Routes on the default router cert; Rust is the only JWT check; acceptance "kgateway 401" becomes "API 401" there | Installing CRDs/controllers needs cluster-admin; OCP ≥4.19 also manages Gateway API CRDs itself. Revisit if cluster-admin or a supported Gateway becomes available. |
+| D6 | **OpenShift**: namespace-admin only → two edge Routes on the default router cert (no Gateway controller) | Installing CRDs/controllers needs cluster-admin; OCP ≥4.19 ships Gateway API itself: switch to `httpRoute` there once a GatewayClass is provided. |
 | D7 | OpenShift Postgres uses the cluster default storage class | No storage-class name known. |
 
 ## Delivery
@@ -37,7 +37,7 @@ Each line is a decision, the reason, and what would change it.
 | D18 | Roles are **client roles of `catalyx-api`**; audience `catalyx-api` added by mapper | Audience follows the resource server; users without roles still get a valid `aud` and a clean 403. |
 | D19 | Users `dev1`, `admin1`, `both1`, `norole1`; password from Secret; self-registration off | Covers every acceptance case. |
 | D20 | Bootstrap admin is temporary: a Helm post-install/upgrade Job creates the named master-realm admin and deletes it. Admin console stays reachable at `https://id…/admin` | The "separate administration account" in the plan. |
-| D21 | Issuer = public identity URL; JWKS fetched from the in-cluster Service by both kgateway and Rust | No hairpin, no TLS trust issues inside the cluster. |
+| D21 | Issuer = public identity URL; the API fetches JWKS from the in-cluster Service | No hairpin, no TLS trust issues inside the cluster. |
 
 ## Application
 
@@ -55,4 +55,5 @@ Each line is a decision, the reason, and what would change it.
 | # | Decision | Why |
 |---|---|---|
 | D28 | `tests/acceptance/api.sh` (curl/jq) + Playwright read their settings from the installed release (ConfigMap `catalyx-info`, Secret `catalyx-secrets`) | Same suite on every cluster, no config files. |
-| D29 | The report states who returned each 401 (`gateway` or `api`), using `"source":"catalyx-api"` in Rust error bodies | Proves the edge check works on K3s and Rust's check works on OpenShift. |
+| D29 | Every 401 must come from the API (`"source":"catalyx-api"` in Rust error bodies); a 401 from a router or Gateway fails the test | Proves the API's own check on every cluster. |
+| D30 | **No vendor-specific CRDs in the chart**: the kgateway edge JWT check (`GatewayExtension`/`TrafficPolicy`, was `httpRoute.jwt`) was removed. Exposure is standard Gateway API `HTTPRoute` or OpenShift `Route`; the Rust API is the single token and role check on every cluster | Owner (2026-12-14): production best practice, generic and Kubernetes-native. Gateway API has no standard JWT policy; a vendor CRD would tie the chart to one implementation, and the API must validate anyway. Edge auth, if wanted, is a platform policy outside the chart. |
