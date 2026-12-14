@@ -1,0 +1,62 @@
+{{- if .Values.api.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalyx-api
+  labels:
+    {{- include "catalyx.componentLabels" (list . "api") | nindent 4 }}
+spec:
+  selector:
+    {{- include "catalyx.selectorLabels" (list . "api") | nindent 4 }}
+  ports:
+    # The health port (8081) is deliberately not in the Service.
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalyx-api
+  labels:
+    {{- include "catalyx.componentLabels" (list . "api") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "catalyx.selectorLabels" (list . "api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "catalyx.componentLabels" (list . "api") | nindent 8 }}
+    spec:
+      {{- include "catalyx.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "catalyx.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "catalyx.image" .Values.api.image }}
+          securityContext:
+            {{- include "catalyx.containerSecurityContext" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: health
+              containerPort: 8081
+          env:
+            - name: OIDC_ISSUER
+              value: {{ include "catalyx.issuer" . }}
+            - name: OIDC_JWKS_URL
+              value: {{ include "catalyx.jwksUrl" . }}
+            - name: CATALYX_ENV
+              value: {{ .Values.environment | quote }}
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+          # Ready once Keycloak's signing keys are loaded.
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+{{- end }}

@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
 # Browser acceptance tests in the official Playwright container (no local browser install).
-#   tests/e2e/run.sh --env k3s
+#   NAMESPACE=ai-platfom-poc tests/e2e/run.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-ENV_NAME=k3s
-[ "${1:-}" = --env ] && ENV_NAME="$2"
-
-set -a; . "$ROOT/.build/env-$ENV_NAME"; . "$ROOT/.env"; set +a
+. "$ROOT/tests/lib.sh"
 PW_VERSION="$(jq -r '.devDependencies["@playwright/test"]' "$ROOT/tests/e2e/package.json")"
 
 docker run --rm --network host --ipc host \

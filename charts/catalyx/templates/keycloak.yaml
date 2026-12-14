@@ -1,0 +1,101 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalyx-keycloak
+  labels:
+    {{- include "catalyx.componentLabels" (list . "keycloak") | nindent 4 }}
+spec:
+  selector:
+    {{- include "catalyx.selectorLabels" (list . "keycloak") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalyx-keycloak
+  labels:
+    {{- include "catalyx.componentLabels" (list . "keycloak") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "catalyx.selectorLabels" (list . "keycloak") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "catalyx.componentLabels" (list . "keycloak") | nindent 8 }}
+      annotations:
+        checksum/realm: {{ .Files.Get "files/realm-catalyx.json" | sha256sum }}
+    spec:
+      {{- include "catalyx.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "catalyx.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: keycloak
+          image: {{ .Values.keycloak.image.repository }}:{{ .Values.keycloak.image.tag }}
+          # --import-realm skips a realm that already exists, so restarts are safe.
+          args: ["start", "--import-realm"]
+          securityContext:
+            {{- include "catalyx.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          env:
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL
+              value: jdbc:postgresql://catalyx-postgres:5432/keycloak
+            - name: KC_DB_USERNAME
+              value: keycloak
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: catalyx-secrets, key: postgres-password }
+            # Public URL; tokens carry iss=https://<identity host>/realms/catalyx.
+            - name: KC_HOSTNAME
+              value: https://{{ include "catalyx.identityHost" . }}
+            # TLS ends at the Gateway / Route / Ingress; plain HTTP inside the cluster.
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_PROXY_HEADERS
+              value: xforwarded
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef: { name: catalyx-secrets, key: keycloak-bootstrap-username }
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: catalyx-secrets, key: keycloak-bootstrap-password }
+            # Realm import placeholders (files/realm-catalyx.json)
+            - name: CATALYX_WEB_URL
+              value: https://{{ include "catalyx.appHost" . }}
+            - name: CATALYX_TEST_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: catalyx-secrets, key: test-password }
+          startupProbe:
+            httpGet: { path: /health/started, port: management }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health/ready, port: management }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health/live, port: management }
+            periodSeconds: 15
+          resources:
+            {{- toYaml .Values.keycloak.resources | nindent 12 }}
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+      volumes:
+        - name: realm
+          configMap:
+            name: catalyx-keycloak-realm

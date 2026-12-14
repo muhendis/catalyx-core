@@ -1,0 +1,11 @@
+{{- /* Realm imported by Keycloak at startup (--import-realm skips an existing realm). */ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalyx-keycloak-realm
+  labels:
+    {{- include "catalyx.labels" . | nindent 4 }}
+data:
+  # ${VAR} placeholders are filled by Keycloak from its container env.
+  realm-catalyx.json: |-
+    {{- .Files.Get "files/realm-catalyx.json" | nindent 4 }}

@@ -1,24 +1,11 @@
 #!/usr/bin/env bash
-# API acceptance tests (plan section 4), same suite for every environment.
-#   tests/acceptance/api.sh --env k3s
-# Reads .build/env-<env> (APP_URL, ID_URL, CA_CERT, EXPECT_401_FROM) and
-# CATALYX_TEST_PASSWORD from .env.
+# API acceptance tests (plan section 4). Same suite on every cluster; settings
+# come from the installed release (tests/lib.sh).
+#   NAMESPACE=ai-platfom-poc tests/acceptance/api.sh [--skip-expiry]
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-
-ENV_NAME=k3s
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --env) ENV_NAME="$2"; shift 2 ;;
-    --skip-expiry) SKIP_EXPIRY=1; shift ;;
-    *) echo "unknown argument $1" >&2; exit 2 ;;
-  esac
-done
-
-set -a
-. "$ROOT/.build/env-$ENV_NAME" || { echo "missing .build/env-$ENV_NAME" >&2; exit 2; }
-. "$ROOT/.env"
-set +a
+[ "${1:-}" = --skip-expiry ] && SKIP_EXPIRY=1
+. "$ROOT/tests/lib.sh"
 
 CURL=(curl -sS --max-time 15)
 [ -n "${CA_CERT:-}" ] && CURL+=(--cacert "$CA_CERT")
@@ -66,7 +53,7 @@ expect_401() { # name path token
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
-echo "Catalyx acceptance — $ENV_NAME ($APP_URL)"
+echo "Catalyx acceptance — $ENVIRONMENT ($APP_URL), 401s expected from $EXPECT_401_FROM"
 
 DEV="$(token dev1)"; ADMIN="$(token admin1)"; BOTH="$(token both1)"; NOROLE="$(token norole1)"
 for u in DEV ADMIN BOTH NOROLE; do

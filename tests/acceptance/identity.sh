@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
-# Identity-only checks, for environments where api/web are not deployed yet
-# (OpenShift phase 1). Verifies Keycloak is reachable on its public host and
-# issues tokens with the issuer, audience and roles the API expects.
-#   tests/acceptance/identity.sh --env openshift
+# Identity-only checks, for installs without api/web (OpenShift phase 1).
+# Keycloak reachable on its public host and issuing tokens with the issuer,
+# audience and roles the API expects. Settings come from tests/lib.sh.
+#   NAMESPACE=ai-platfom-poc tests/acceptance/identity.sh
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-ENV_NAME=openshift
-[ "${1:-}" = --env ] && ENV_NAME="$2"
-
-set -a
-. "$ROOT/.build/env-$ENV_NAME" || { echo "missing .build/env-$ENV_NAME" >&2; exit 2; }
-. "$ROOT/.env"
-set +a
+. "$ROOT/tests/lib.sh"
 
 CURL=(curl -sS --max-time 15)
 [ -n "${CA_CERT:-}" ] && CURL+=(--cacert "$CA_CERT")
@@ -33,7 +27,7 @@ token() {
     --data-urlencode "username=$1" --data-urlencode "password=$CATALYX_TEST_PASSWORD" | jq -r '.access_token // empty'
 }
 
-echo "Catalyx identity checks — $ENV_NAME ($ID_URL)"
+echo "Catalyx identity checks — $ENVIRONMENT ($ID_URL)"
 
 disc="$("${CURL[@]}" "$REALM/.well-known/openid-configuration")"
 iss="$(jq -r .issuer <<<"$disc" 2>/dev/null)"

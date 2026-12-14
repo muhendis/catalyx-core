@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# K3s only: local image registry on 127.0.0.1:5000 (Docker container, survives reboots).
-# K3s pulls registry.catalyx-registry.svc.cluster.local:5000/* through the mirror in
-# /etc/rancher/k3s/registries.yaml, which points at http://localhost:5000.
-. "$(dirname "$0")/lib.sh"
+# Dev only: local image registry on 127.0.0.1:5000 (Docker container, survives reboots).
+# K3s on this machine pulls localhost:5000/... directly.
+set -euo pipefail
+log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 if ! docker inspect catalyx-registry >/dev/null 2>&1; then
   log "Starting local registry on 127.0.0.1:5000"

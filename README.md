@@ -1,34 +1,51 @@
 # Catalyx Core
 
-Developer and Admin panels with Keycloak sign-in and a Rust API.
-K3s first, then OpenShift (`ai-platfom-poc`).
+Developer and Admin panels with Keycloak sign-in and a Rust API, as one Helm
+chart that installs the same way on K3s, Kubernetes and OpenShift.
 
-```
-browser ──HTTPS──► kgateway (K3s) / Route (OpenShift)
-                     ├─ /      → web (React, nginx)
-                     ├─ /api   → [JWT check on K3s] → api (Rust/axum, validates token + role)
-                     └─ id.*   → Keycloak ──► PostgreSQL
+```text
+browser ──HTTPS──► Gateway (HTTPRoute) | OpenShift Route | Ingress
+                     ├─ app host  /     → web (React, nginx)
+                     ├─ app host  /api  → api (Rust, validates token + role)
+                     └─ identity host   → Keycloak ──► PostgreSQL
 ```
 
-## Quick start (K3s on this laptop)
+## Install
+
+```bash
+helm upgrade --install catalyx charts/catalyx -n <namespace> \
+  --set global.hosts.app=catalyx.example.com \
+  --set global.hosts.identity=id.example.com \
+  --set route.enabled=true
+```
+
+Pick one way in:
+
+| Cluster | Flag |
+| --- | --- |
+| OpenShift | `--set route.enabled=true` (edge TLS on the router certificate) |
+| Gateway API (e.g. kgateway) | `--set httpRoute.enabled=true` (attaches to Gateway `catalyx-gateway`, listener `https`; change with `httpRoute.parentRefs`). Add `--set httpRoute.kgatewayJwt=true` for the edge JWT check on kgateway. |
+| Ingress controller | `--set ingress.enabled=true --set ingress.className=<class>` (+ `ingress.tls`) |
+
+Images default to the dev registry `localhost:5000`; point them elsewhere with
+`api.image.*` / `web.image.*` (or `-f .build/images.yaml` from `scripts/build.sh`).
+Passwords are generated on install; `helm status catalyx` prints how to read them.
+
+## K3s on this laptop
 
 ```bash
 sudo systemctl start k3s
-make up        # infra, registry, build, deploy, Keycloak admin, acceptance tests
+make up        # platform (kgateway + Gateway + TLS), registry, build, deploy, tests
 make e2e       # browser tests
 ```
 
-Open `https://catalyx.<laptop-ip>.sslip.io` (trust `.build/tls/ca.crt` first).
-Test users `dev1`, `admin1`, `both1`, `norole1` share `CATALYX_TEST_PASSWORD` from `.env`.
-The Keycloak admin is `KEYCLOAK_ADMIN_USERNAME` / `KEYCLOAK_ADMIN_PASSWORD` in `.env`.
+Open `https://catalyx.<laptop-ip>.sslip.io` (trust the CA from Secret `catalyx-gateway-tls`).
 
 | Panel | Role | API |
-|---|---|---|
+| --- | --- | --- |
 | Developer | `catalyx-developer` | `GET /api/core/status` |
 | Admin | `catalyx-admin` | `GET /api/admin/status` |
 | Models, Workspace | — | Coming soon |
 
-- Design decisions: [docs/decisions.md](docs/decisions.md)
-- Versions: [docs/versions.md](docs/versions.md)
-- OpenShift move: [docs/openshift.md](docs/openshift.md)
+- Decisions: [docs/decisions.md](docs/decisions.md) · Versions: [docs/versions.md](docs/versions.md) · OpenShift: [docs/openshift.md](docs/openshift.md)
 - Working on this repo with Claude Code: [CLAUDE.md](CLAUDE.md)

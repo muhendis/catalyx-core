@@ -1,6 +1,6 @@
 apiVersion: v2
 name: catalyx
-description: Catalyx Core — web, Rust API, Keycloak and PostgreSQL in one namespace.
+description: Catalyx Core — web, Rust API, Keycloak and PostgreSQL. Same chart on K3s, Kubernetes and OpenShift.
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "0.1.0"

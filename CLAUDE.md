@@ -1,9 +1,9 @@
 # Catalyx Core
 
-Developer and Admin panels behind Keycloak sign-in, a Rust/axum API, PostgreSQL,
-and (on K3s) kgateway with an edge JWT check. Runs first on the local K3s, then
-on OpenShift in namespace `ai-platfom-poc` (the name is spelled this way on
-purpose; do not "fix" it).
+Developer and Admin panels behind Keycloak sign-in, a Rust/axum API and
+PostgreSQL, shipped as **one generic Helm chart** that installs the same way on
+K3s, Kubernetes and OpenShift. Target namespace `ai-platfom-poc` (spelled this
+way on purpose; do not "fix" it).
 
 Read `docs/decisions.md` before changing architecture: every choice there was
 agreed with the owner, including the ones that look odd.
@@ -14,57 +14,60 @@ agreed with the owner, including the ones that look odd.
 |---|---|
 | `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes |
 | `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` panels |
-| `charts/catalyx/` | The one Helm chart for the app. `values.yaml` defaults, `values-k3s.yaml`, `values-openshift.yaml` |
-| `charts/catalyx/files/realm-catalyx.json` | Keycloak realm, imported at startup; `${VAR}` placeholders come from the Keycloak pod env |
-| `scripts/` | Everything you run. `lib.sh` shared helpers, `versions.env` pinned versions |
-| `tests/acceptance/api.sh` | curl/jq acceptance suite (plan section 4) |
-| `tests/e2e/` | Playwright browser tests, run inside the Playwright container |
-| `docs/` | `decisions.md` (why), `versions.md` (pins), `openshift.md` (move-to-OpenShift checklist) |
+| `charts/catalyx/` | The chart. One `values.yaml`; one template per component; `files/realm-catalyx.json` is the Keycloak realm |
+| `scripts/infra-k3s.sh` | K3s platform only: Gateway API CRDs, kgateway, Gateway `catalyx-gateway` + wildcard TLS |
+| `scripts/build.sh` | Build + push api/web, write digests to `.build/images.yaml` (a Helm values file) |
+| `scripts/registry-local.sh` | Dev registry on 127.0.0.1:5000 |
+| `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/identity.sh`, `e2e/` (Playwright in a container) |
+| `docs/` | `decisions.md` (why), `versions.md` (pins), `openshift.md` (OpenShift steps) |
 
-## Commands (K3s)
+## Install (any cluster)
 
 ```bash
-export KUBECONFIG=~/.kube/config      # K3s's own kubeconfig is root-only; scripts set this too
-make infra        # Gateway API CRDs + kgateway into ai-platfom-poc (once per cluster)
-make registry     # local registry on 127.0.0.1:5000 (Docker container)
-make build        # build + push api/web, writes digests to .build/images-k3s.yaml
-make deploy       # secrets, TLS cert, helm upgrade --install
-make kc-admin     # once after first deploy: named Keycloak admin, delete bootstrap admin
-make test         # tests/acceptance/api.sh --env k3s
-make e2e          # Playwright
+helm upgrade --install catalyx charts/catalyx -n <ns> \
+  --set global.hosts.app=<app-host> --set global.hosts.identity=<identity-host> \
+  --set route.enabled=true            # OpenShift; or httpRoute.enabled=true / ingress.enabled=true
 ```
 
-OpenShift: `scripts/deploy-openshift.sh` (own kubeconfig `~/.kube/openshift`), then
-`tests/acceptance/identity.sh --env openshift`. Phase 1 = Postgres + Keycloak only; see `docs/openshift.md`.
+K3s on this laptop: `make up` (= platform, registry, build, deploy, test). `make deploy` is that same
+helm command with `httpRoute.enabled=true httpRoute.kgatewayJwt=true` and `-f .build/images.yaml`.
 
-`make up` runs infra, registry, build, deploy, kc-admin, test in order.
-
-Compile checks without a local Rust toolchain (there is none on this machine):
+Compile without a local Rust toolchain (there is none here):
 `docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v <cache>:/cargo -v $PWD/api:/src -w /src rust:1-slim-trixie cargo build`.
-Web: `cd web && npm run build`.
+Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set global.hosts.app=a --set global.hosts.identity=b`.
 
 ## Invariants — keep these true
 
-- **Single namespace.** Everything, including the kgateway controller, lives in `ai-platfom-poc`. On OpenShift only namespace-admin is assumed: no CRDs, no cluster-scoped objects in the chart.
-- **One image for every environment.** Dockerfiles run as non-root numeric UID with group 0 and work with any UID (OpenShift restricted-v2). Environment differences go in Helm values or `web` `/config.json`, never in the image.
-- **Role checks live in Rust.** kgateway (K3s only) checks signature/iss/aud/exp; Rust validates the token again and enforces roles. On OpenShift Rust is the only check.
-- **Roles are client roles of `catalyx-api`**: `catalyx-developer`, `catalyx-admin`, read from `resource_access.catalyx-api.roles`. `catalyx-web` and the test clients add `aud=catalyx-api` via an audience mapper.
-- **Issuer is the public identity URL; JWKS is fetched from the in-cluster Service** (`http://catalyx-keycloak.<ns>.svc.cluster.local:8080/...`). Never point JWKS at the public hostname.
-- **API health is on port 8081** (`/healthz`, `/readyz`), not in the Service and not routed.
-- **Error bodies from Rust carry `"source":"catalyx-api"`.** The acceptance tests use it to tell a Rust 401/403 from a kgateway 401. Keep it.
-- **No secrets in Git.** `scripts/secrets.sh` creates them from `.env` (gitignored, generated on first run). `.build/` is generated state.
+- **Generic chart.** No platform auto-detection, no per-environment values files. Differences are only the
+  two hostnames and which exposure block is enabled (`httpRoute`, `route`, `ingress`, shaped like `helm create`).
+- **No fixed UID/fsGroup in any pod.** Images run as non-root numeric UID with group 0 and work with any UID,
+  so OpenShift restricted-v2 and plain Kubernetes accept the same spec. Postgres has no securityContext on
+  purpose (official image adapts). Do not add a subchart that pins UIDs (why keycloakx was dropped: D15).
+- **Fixed resource names `catalyx-*`**, one install per namespace. Scripts, tests and the realm rely on them.
+- **The chart owns its secrets** (`catalyx-secrets`, generated once, kept by `lookup` and `resource-policy: keep`).
+  Never put credentials in values or Git.
+- **The Gateway and its TLS are platform, not app.** The chart only attaches HTTPRoutes to an existing Gateway.
+- **Role checks live in Rust.** kgateway (`httpRoute.kgatewayJwt`) checks signature/iss/aud/exp; Rust validates
+  again and enforces roles. On Route/Ingress installs Rust is the only check.
+- **Roles are client roles of `catalyx-api`** (`catalyx-developer`, `catalyx-admin`), read from
+  `resource_access.catalyx-api.roles`; clients add `aud=catalyx-api` via an audience mapper.
+- **Issuer = public identity URL; JWKS from the in-cluster Service** `catalyx-keycloak:8080`.
+- **API health on port 8081**, not in the Service, never routed.
+- **Rust error bodies carry `"source":"catalyx-api"`**; tests use it to tell a Rust 401/403 from kgateway's.
 
 ## Environment facts (dev laptop)
 
-- K3s is single-node, Traefik disabled, not started at boot: `sudo systemctl start k3s`.
-- K3s pulls `registry.catalyx-registry.svc.cluster.local:5000/*` through a mirror to `http://localhost:5000` (`/etc/rancher/k3s/registries.yaml`). That is why `values-k3s.yaml` uses that registry name while `build.sh` pushes to `localhost:5000`.
-- Hostnames are `catalyx.<laptop-ip>.sslip.io` and `id.<laptop-ip>.sslip.io`, computed by `scripts/lib.sh`. If the laptop IP changes, rerun `make deploy` (the issuer changes with it).
-- TLS on K3s: self-signed CA in `.build/tls/ca.crt` (no cert-manager). Trust it in the browser.
-- An older project's namespaces, dead webhooks and CRDs (CNPG, External Secrets, Tekton, Knative, Argo CD, Sigstore, Prometheus Operator, cert-manager) were removed on 2026-12-14. Its ClusterRoles/ClusterRoleBindings are gone too. The only CRDs left are Gateway API, kgateway and K3s's own; the RuntimeClasses (crun, nvidia, wasm*) are created by K3s itself.
+- K3s single-node, Traefik disabled, not started at boot: `sudo systemctl start k3s`. Use `~/.kube/config`
+  (K3s's own kubeconfig is root-only). OpenShift uses a separate `~/.kube/openshift`.
+- K3s pulls `localhost:5000/...` directly from the dev registry container `catalyx-registry`.
+- Hosts on K3s: `catalyx.<laptop-ip>.sslip.io`, `id.<laptop-ip>.sslip.io`. If the IP changes, rerun
+  `make platform deploy`. CA for browsers/tests: Secret `catalyx-gateway-tls` key `ca.crt`.
+- An older project's namespaces, webhooks, CRDs and RBAC were removed on 2026-12-14. The RuntimeClasses
+  (crun, nvidia, wasm*) are created by K3s itself.
 
 ## Conventions
 
 - Owner communicates in Turkish; code, comments and docs are in English.
-- Pin infrastructure versions in `scripts/versions.env` and `docs/versions.md` together.
-- Changing the realm JSON does not update an existing realm (`--import-realm` skips existing realms). For a running cluster, change it in Keycloak too, or delete the realm and restart Keycloak.
+- Changing the realm JSON does not update an existing realm (`--import-realm` skips it). Change it in Keycloak
+  too, or delete the realm and restart Keycloak.
 - Commit messages end with the Co-Authored-By line the harness provides.

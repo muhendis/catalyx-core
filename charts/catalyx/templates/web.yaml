@@ -1,0 +1,76 @@
+{{- if .Values.web.enabled -}}
+{{- $config := dict
+      "environment" .Values.environment
+      "authority" (include "catalyx.issuer" .)
+      "clientId" "catalyx-web"
+      "roleClient" "catalyx-api" | toPrettyJson -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalyx-web-config
+  labels:
+    {{- include "catalyx.componentLabels" (list . "web") | nindent 4 }}
+data:
+  config.json: |-
+    {{- $config | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalyx-web
+  labels:
+    {{- include "catalyx.componentLabels" (list . "web") | nindent 4 }}
+spec:
+  selector:
+    {{- include "catalyx.selectorLabels" (list . "web") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalyx-web
+  labels:
+    {{- include "catalyx.componentLabels" (list . "web") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "catalyx.selectorLabels" (list . "web") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "catalyx.componentLabels" (list . "web") | nindent 8 }}
+      annotations:
+        # subPath mounts do not update in place; roll the pod when config changes.
+        checksum/config: {{ $config | sha256sum }}
+    spec:
+      {{- include "catalyx.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "catalyx.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: web
+          image: {{ include "catalyx.image" .Values.web.image }}
+          securityContext:
+            {{- include "catalyx.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /usr/share/nginx/html/config.json
+              subPath: config.json
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: catalyx-web-config
+{{- end }}
