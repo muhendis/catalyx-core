@@ -114,20 +114,50 @@ export const CommitIcon = (p: P) => (
   </Icon>
 );
 
-/** The Catalyx mark: a gradient tile with an open ring around a core. */
+export const BotIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="3" y="11" width="18" height="10" rx="2" />
+    <circle cx="12" cy="5" r="2" />
+    <path d="M12 7v4" />
+    <line x1="8" y1="16" x2="8" y2="16" />
+    <line x1="16" y1="16" x2="16" y2="16" />
+  </Icon>
+);
+export const PlugIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M12 22v-5" />
+    <path d="M9 8V2" />
+    <path d="M15 8V2" />
+    <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+  </Icon>
+);
+export const ServerIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="2" y="2" width="20" height="8" rx="2" />
+    <rect x="2" y="14" width="20" height="8" rx="2" />
+    <line x1="6" y1="6" x2="6.01" y2="6" />
+    <line x1="6" y1="18" x2="6.01" y2="18" />
+  </Icon>
+);
+export const SunIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+  </Icon>
+);
+export const MoonIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+  </Icon>
+);
+
+/** The Catalyx mark: a dark tile with an open ring around a red core. Not the Vodafone logo. */
 export function Logo({ size = 32 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <defs>
-        <linearGradient id="catalyx-mark" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#6366f1" />
-          <stop offset="0.55" stopColor="#8b5cf6" />
-          <stop offset="1" stopColor="#d946ef" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill="url(#catalyx-mark)" />
+      <rect x="0.5" y="0.5" width="31" height="31" rx="8.5" fill="#25282B" stroke="rgba(255,255,255,0.16)" />
       <path d="M20.95 11.05A7 7 0 1 0 20.95 20.95" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="16" cy="16" r="2.4" fill="#fff" />
+      <circle cx="16" cy="16" r="2.6" fill="#E60000" />
     </svg>
   );
 }

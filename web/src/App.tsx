@@ -12,8 +12,10 @@ import {
   type RuntimeConfig,
 } from "./auth";
 import { callApi, type ApiResult } from "./api";
+import { useTheme } from "./theme";
 import {
   ActivityIcon,
+  BotIcon,
   BoxIcon,
   CheckIcon,
   CodeIcon,
@@ -25,9 +27,13 @@ import {
   Logo,
   LogOutIcon,
   MinusIcon,
+  MoonIcon,
   PlayIcon,
+  PlugIcon,
   RefreshIcon,
+  ServerIcon,
   ShieldIcon,
+  SunIcon,
   TagIcon,
 } from "./icons";
 
@@ -77,23 +83,92 @@ export function App() {
     );
   }
   if (!user || user.expired) {
-    return (
-      <Centered>
+    return <Landing onSignIn={() => mgr.signinRedirect()} />;
+  }
+  return <Shell cfg={cfg} mgr={mgr} user={user} />;
+}
+
+/** What developers do on Catalyx. Shown on the sign-in page. */
+const CAPABILITIES = [
+  { icon: <BoxIcon />, title: "Models", text: "Host and serve models behind a secure, versioned endpoint." },
+  { icon: <BotIcon />, title: "Agents", text: "Deploy AI agents that use your models, tools and data." },
+  { icon: <PlugIcon />, title: "MCP servers", text: "Publish tools and data to agents over the Model Context Protocol." },
+  { icon: <ServerIcon />, title: "REST APIs", text: "Ship services with sign-in and role checks built in." },
+];
+
+function Landing({ onSignIn }: { onSignIn: () => void }) {
+  return (
+    <div className="landing">
+      <section className="landing-hero">
+        <div className="landing-brand">
+          <Logo size={36} />
+          <span>Catalyx</span>
+        </div>
+
+        <div className="landing-copy">
+          <p className="eyebrow">AI platform</p>
+          <h1>Build, deploy and run AI services in one place.</h1>
+          <p className="lead">
+            Catalyx is where developers take models, agents, MCP servers and REST APIs from code to a running
+            deployment, on Kubernetes and OpenShift, with sign-in and permissions built in.
+          </p>
+        </div>
+
+        <ul className="capabilities">
+          {CAPABILITIES.map((c) => (
+            <li key={c.title}>
+              <span className="cap-icon">{c.icon}</span>
+              <div>
+                <h3>{c.title}</h3>
+                <p>{c.text}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        <ul className="trust">
+          <li>Single sign-on</li>
+          <li>Role-based access</li>
+          <li>Audit trail</li>
+          <li>Kubernetes &amp; OpenShift</li>
+        </ul>
+      </section>
+
+      <section className="landing-auth">
+        <div className="landing-tools">
+          <ThemeToggle />
+        </div>
         <div className="auth-card">
           <Logo size={48} />
-          <h1>Welcome to Catalyx</h1>
-          <p className="muted">Sign in with your Catalyx account to continue.</p>
-          <button className="btn btn-primary btn-block btn-lg" data-testid="sign-in" onClick={() => mgr.signinRedirect()}>
+          <h2>Sign in to Catalyx</h2>
+          <p className="muted">Use your company account. What you can open depends on the roles your admin gives you.</p>
+          <button className="btn btn-primary btn-block btn-lg" data-testid="sign-in" onClick={onSignIn}>
             Sign in
           </button>
           <p className="auth-foot">
             <LockIcon width={14} height={14} /> Secured by Keycloak · OpenID Connect
           </p>
         </div>
-      </Centered>
-    );
-  }
-  return <Shell cfg={cfg} mgr={mgr} user={user} />;
+        <p className="landing-note">Model, agent, MCP and API deployments roll out in stages.</p>
+      </section>
+    </div>
+  );
+}
+
+function ThemeToggle() {
+  const [theme, toggle] = useTheme();
+  const next = theme === "dark" ? "light" : "dark";
+  return (
+    <button
+      className="icon-btn theme-toggle"
+      data-testid="theme-toggle"
+      title={`Switch to ${next} mode`}
+      aria-label={`Switch to ${next} mode`}
+      onClick={toggle}
+    >
+      {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+    </button>
+  );
 }
 
 function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user: User }) {
@@ -134,6 +209,15 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           <NavItem testId="nav-models" icon={<BoxIcon />} disabled>
             Models
           </NavItem>
+          <NavItem testId="nav-agents" icon={<BotIcon />} disabled>
+            Agents
+          </NavItem>
+          <NavItem testId="nav-mcp" icon={<PlugIcon />} disabled>
+            MCP servers
+          </NavItem>
+          <NavItem testId="nav-apis" icon={<ServerIcon />} disabled>
+            REST APIs
+          </NavItem>
           <NavItem testId="nav-workspace" icon={<LayersIcon />} disabled>
             Workspace
           </NavItem>
@@ -167,10 +251,13 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
             <h1 className="page-title">{title}</h1>
             <p className="page-subtitle">{subtitle}</p>
           </div>
-          <span className="env-badge" data-testid="environment" title="Environment">
-            <span className="dot" />
-            {cfg.environment}
-          </span>
+          <div className="topbar-actions">
+            <span className="env-badge" data-testid="environment" title="Environment">
+              <span className="dot" />
+              {cfg.environment}
+            </span>
+            <ThemeToggle />
+          </div>
         </header>
 
         <div className="content">

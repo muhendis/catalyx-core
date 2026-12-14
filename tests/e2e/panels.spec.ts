@@ -13,7 +13,7 @@ async function signIn(page: Page, username: string) {
 }
 
 async function expectComingSoon(page: Page) {
-  for (const id of ["nav-models", "nav-workspace"]) {
+  for (const id of ["nav-models", "nav-agents", "nav-mcp", "nav-apis", "nav-workspace"]) {
     const item = page.getByTestId(id);
     await expect(item).toBeDisabled();
     await expect(item).toContainText("Coming soon");
@@ -51,6 +51,18 @@ test("user without roles sees No access", async ({ page }) => {
   await signIn(page, "norole1");
   await expect(page.getByTestId("no-access")).toBeVisible();
   await expectComingSoon(page);
+});
+
+test("day/night toggle switches the theme and remembers it", async ({ page }) => {
+  await page.goto("/");
+  const html = page.locator("html");
+  const before = await html.getAttribute("data-theme");
+  expect(before === "light" || before === "dark").toBeTruthy();
+  const after = before === "dark" ? "light" : "dark";
+  await page.getByTestId("theme-toggle").click();
+  await expect(html).toHaveAttribute("data-theme", after);
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", after);
 });
 
 test("Catalyx admin manages permissions in the catalyx realm's Keycloak console", async ({ page }) => {

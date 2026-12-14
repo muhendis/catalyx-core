@@ -3,9 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#6366f1" />
+    <meta name="theme-color" content="#E60000" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Catalyx</title>
+    <script>
+      // Theme before the first paint (no flash): the user's choice, else the system setting.
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem("catalyx-theme"); } catch (e) {}
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
