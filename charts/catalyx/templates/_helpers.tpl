@@ -20,18 +20,16 @@ https://{{ .Values.hosts.identity }}/realms/catalyx
 http://catalyx-keycloak.{{ .Release.Namespace }}.svc.cluster.local:8080/realms/catalyx/protocol/openid-connect/certs
 {{- end -}}
 
-{{- define "catalyx.keycloakImage" -}}quay.io/keycloak/keycloak:26.8.2{{- end -}}
-
 {{/*
-Pod-level settings shared by every pod. Non-root without a fixed UID, so OpenShift
-restricted-v2 and plain Kubernetes accept the same spec. No pod talks to the
+Pod-level settings shared by every pod. Non-root without a fixed UID by default, so
+OpenShift restricted-v2 and plain Kubernetes accept the same spec; podSecurityContext
+adds e.g. fsGroup where the storage needs it. No pod talks to the
 Kubernetes API, so no service account token is mounted.
 */}}
 {{- define "catalyx.podSecurity" -}}
 automountServiceAccountToken: false
-securityContext:
-  runAsNonRoot: true
-  seccompProfile: { type: RuntimeDefault }
+{{- $base := dict "runAsNonRoot" true "seccompProfile" (dict "type" "RuntimeDefault") }}
+securityContext: {{- merge (deepCopy .Values.podSecurityContext) $base | toYaml | nindent 2 }}
 {{- with .Values.imagePullSecrets }}
 imagePullSecrets: {{- toYaml . | nindent 2 }}
 {{- end }}

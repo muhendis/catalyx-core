@@ -23,11 +23,17 @@ spec:
       labels: {{- include "catalyx.select" "postgres" | nindent 8 }}
     spec:
       automountServiceAccountToken: false
-      # No securityContext: the official image drops from root to its postgres
-      # user on Kubernetes and runs as the assigned UID on OpenShift.
+      # No securityContext by default: the official image drops from root to its
+      # postgres user on Kubernetes and runs as the assigned UID on OpenShift.
+      {{- with .Values.podSecurityContext }}
+      securityContext: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: postgres
-          image: docker.io/library/postgres:17.12
+          image: {{ .Values.postgres.image }}
           ports:
             - containerPort: 5432
           env:
@@ -52,5 +58,8 @@ spec:
         name: data
       spec:
         accessModes: [ReadWriteOnce]
+        {{- with .Values.postgres.storage.className }}
+        storageClassName: {{ . }}
+        {{- end }}
         resources:
-          requests: { storage: 2Gi }
+          requests: { storage: {{ .Values.postgres.storage.size }} }

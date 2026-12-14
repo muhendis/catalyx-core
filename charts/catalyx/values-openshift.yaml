@@ -14,3 +14,7 @@ api:
   enabled: false
 web:
   enabled: false
+
+# Optional, see values.yaml for the rest:
+# imagePullSecrets: [{ name: dockerhub-pull }]
+# postgres: { image: docker.io/library/postgres:17.12, storage: { size: 2Gi, className: "" } }

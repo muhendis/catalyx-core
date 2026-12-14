@@ -16,7 +16,7 @@ spec:
   {{- include "catalyx.podSecurity" . | nindent 2 }}
   containers:
     - name: smoke
-      image: {{ include "catalyx.keycloakImage" . }}
+      image: {{ .Values.keycloak.image }}
       {{- include "catalyx.containerSecurity" . | nindent 6 }}
       command: ["/bin/bash", "-c"]
       args:

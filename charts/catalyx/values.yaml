@@ -1,25 +1,42 @@
-# Defaults. Each environment overrides these in values-<env>.yaml (checked by values.schema.json):
+# Defaults. Each environment overrides what it needs in values-<env>.yaml
+# (checked by values.schema.json):
 #   helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/catalyx/values-<env>.yaml
 #   helm test catalyx -n ai-platfom-poc
 
 environment: ""          # shown in the Admin Panel
 
-hosts:
+hosts:                   # public DNS names (TLS is terminated by the Gateway or the router)
   app: ""                # web UI and /api
   identity: ""           # Keycloak
 
 # Exactly one way in:
-httpRoute:               # Gateway API: HTTPRoutes on Gateway "catalyx-gateway", listener "https"
+httpRoute:               # Gateway API HTTPRoutes
   enabled: false
   jwt: false             # kgateway: also check JWTs at the Gateway
-route:                   # OpenShift Routes, edge TLS
+  gateway:
+    name: catalyx-gateway
+    namespace: ""        # "" = the release namespace
+    sectionName: https   # the HTTPS listener
+route:                   # OpenShift Routes, edge TLS on the router certificate
   enabled: false
 
+# Images. Point these at a mirror when the cluster cannot reach the public registries.
 api:
   enabled: true
   image: localhost:5000/catalyx-core/api:latest
 web:
   enabled: true
   image: localhost:5000/catalyx-core/web:latest
+keycloak:
+  image: quay.io/keycloak/keycloak:26.8.2
+postgres:
+  image: docker.io/library/postgres:17.12
+  storage:
+    size: 2Gi
+    className: ""        # "" = the cluster's default StorageClass
 
-imagePullSecrets: []
+imagePullSecrets: []     # e.g. [{ name: dockerhub-pull }], created beforehand in the namespace
+
+# Added to every pod's securityContext. Leave empty on OpenShift (it assigns UID and
+# fsGroup itself). On Kubernetes, set fsGroup when the storage needs it, e.g. { fsGroup: 999 }.
+podSecurityContext: {}

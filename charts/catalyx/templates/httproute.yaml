@@ -1,5 +1,6 @@
 {{- if .Values.httpRoute.enabled -}}
-{{- $parent := "[{ name: catalyx-gateway, sectionName: https }]" -}}
+{{- $gw := .Values.httpRoute.gateway -}}
+{{- $parent := printf "[{ name: %s, namespace: %s, sectionName: %s }]" $gw.name ($gw.namespace | default .Release.Namespace) $gw.sectionName -}}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:

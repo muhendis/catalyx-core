@@ -39,16 +39,19 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx -f charts/catal
 
 ## Invariants — keep these true
 
-- **Minimal and static.** No auto-detection, no computed values, no `--set`. An environment file holds only
-  hosts, `httpRoute` or `route`, image refs and on/off flags. Resources, ports and the Keycloak/Postgres
-  images are fixed in the templates; do not turn them into values unless an environment really needs it.
-- **No fixed UID/fsGroup in any pod.** Images run as non-root numeric UID with group 0 and work with any UID,
+- **Minimal and static.** No auto-detection, no computed values, no `--set`. Values are only what an install
+  needs to choose (see `values.yaml`): hosts, `httpRoute` (with Gateway ref) or `route`, images for all four
+  components, `imagePullSecrets`, Postgres storage size/class, `podSecurityContext` (empty by default).
+  An environment file overrides only what differs. Resources and ports stay fixed in the templates.
+- **No fixed UID/fsGroup by default.** Images run as non-root numeric UID with group 0 and work with any UID,
   so OpenShift restricted-v2 and plain Kubernetes accept the same spec. Postgres has no securityContext on
-  purpose (official image adapts). Do not add a subchart that pins UIDs (why keycloakx was dropped: D15).
+  purpose (official image adapts). `podSecurityContext` (e.g. `fsGroup`) is only for Kubernetes storage that
+  needs it; never set it in `values-openshift.yaml`. Do not add a subchart that pins UIDs (why keycloakx was dropped: D15).
 - **Fixed resource names `catalyx-*`**, one install per namespace. Scripts, tests and the realm rely on them.
 - **The chart owns its secrets** (`catalyx-secrets`, generated once, kept by `lookup` and `resource-policy: keep`).
   Never put credentials in values or Git.
-- **The Gateway and its TLS are platform, not app.** The chart only attaches HTTPRoutes to an existing Gateway.
+- **The Gateway and its TLS are platform, not app.** The chart only attaches HTTPRoutes to an existing Gateway
+  (`httpRoute.gateway`, default `catalyx-gateway`/listener `https` in the release namespace).
 - **Role checks live in Rust.** kgateway (`httpRoute.kgatewayJwt`) checks signature/iss/aud/exp; Rust validates
   again and enforces roles. On Route/Ingress installs Rust is the only check.
 - **Roles are client roles of `catalyx-api`** (`catalyx-developer`, `catalyx-admin`), read from

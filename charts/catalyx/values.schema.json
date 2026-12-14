@@ -2,46 +2,204 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["environment", "hosts", "httpRoute", "route", "api", "web"],
+  "required": [
+    "environment",
+    "hosts",
+    "httpRoute",
+    "route",
+    "api",
+    "web",
+    "keycloak",
+    "postgres"
+  ],
   "definitions": {
-    "host": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
+    "host": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+    },
     "component": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["enabled", "image"],
+      "required": [
+        "enabled",
+        "image"
+      ],
       "properties": {
-        "enabled": { "type": "boolean" },
-        "image": { "type": "string", "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+(:[\\w.-]+)?(@sha256:[a-f0-9]{64})?$" }
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "$ref": "#/definitions/image"
+        }
       }
+    },
+    "image": {
+      "type": "string",
+      "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+(:[\\w.-]+)?(@sha256:[a-f0-9]{64})?$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"
     }
   },
   "properties": {
-    "global": { "type": "object" },
-    "environment": { "type": "string", "minLength": 1 },
+    "global": {
+      "type": "object"
+    },
+    "environment": {
+      "type": "string",
+      "minLength": 1
+    },
     "hosts": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["app", "identity"],
+      "required": [
+        "app",
+        "identity"
+      ],
       "properties": {
-        "app": { "$ref": "#/definitions/host" },
-        "identity": { "$ref": "#/definitions/host" }
+        "app": {
+          "$ref": "#/definitions/host"
+        },
+        "identity": {
+          "$ref": "#/definitions/host"
+        }
       }
     },
     "httpRoute": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "enabled": { "type": "boolean" }, "jwt": { "type": "boolean" } }
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "jwt": {
+          "type": "boolean"
+        },
+        "gateway": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "namespace",
+            "sectionName"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "namespace": {
+              "$ref": "#/definitions/name"
+            },
+            "sectionName": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
     },
     "route": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "enabled": { "type": "boolean" } }
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
     },
-    "api": { "$ref": "#/definitions/component" },
-    "web": { "$ref": "#/definitions/component" },
+    "api": {
+      "$ref": "#/definitions/component"
+    },
+    "web": {
+      "$ref": "#/definitions/component"
+    },
     "imagePullSecrets": {
       "type": "array",
-      "items": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } }
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "keycloak": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "image"
+      ],
+      "properties": {
+        "image": {
+          "$ref": "#/definitions/image"
+        }
+      }
+    },
+    "postgres": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "image",
+        "storage"
+      ],
+      "properties": {
+        "image": {
+          "$ref": "#/definitions/image"
+        },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "size"
+          ],
+          "properties": {
+            "size": {
+              "type": "string",
+              "pattern": "^[0-9]+(Mi|Gi|Ti)$"
+            },
+            "className": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "podSecurityContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fsGroup": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runAsUser": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "runAsGroup": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "supplementalGroups": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "fsGroupChangePolicy": {
+          "enum": [
+            "Always",
+            "OnRootMismatch"
+          ]
+        }
+      }
     }
   }
 }

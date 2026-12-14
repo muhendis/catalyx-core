@@ -7,8 +7,8 @@ Latest stable on 2026-12-14. Infrastructure pins live in `scripts/infra-k3s.sh`;
 | K3s (laptop) | v1.35.11+k3s1 | installed |
 | Gateway API CRDs | v1.7.0 standard channel | `scripts/infra-k3s.sh` |
 | kgateway (+ CRDs chart) | v2.5.2 (built against Gateway API v1.7.0) | `scripts/infra-k3s.sh` |
-| Keycloak | 26.8.2 (`quay.io/keycloak/keycloak`) | `templates/_helpers.tpl` |
-| PostgreSQL | 17.12 (`docker.io/library/postgres`) | `templates/postgres.yaml` |
+| Keycloak | 26.8.2 (`quay.io/keycloak/keycloak`) | `values.yaml` `keycloak.image` |
+| PostgreSQL | 17.12 (`docker.io/library/postgres`) | `values.yaml` `postgres.image` |
 | Rust toolchain | 1.100 (`rust:1-slim-trixie`) | `api/Dockerfile` |
 | API runtime | `gcr.io/distroless/cc-debian13:nonroot` | `api/Dockerfile` |
 | axum / jsonwebtoken / reqwest | 0.8 / 12 / 0.13 | `api/Cargo.toml` (exact in `Cargo.lock`) |
