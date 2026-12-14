@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Build + push the api and web images (linux/amd64) and write the pushed
-# digests into charts/catalyx/values.yaml (the one values file for every cluster).
+# Build + push the api and web images (linux/amd64) as <REGISTRY>/catalyx-<app>:<commit>
+# and write catalyx-<app>:<commit> into charts/catalyx/values.yaml (the one values file
+# for every cluster; the registry comes from the install command: --set imageRegistry=).
 #
-#   scripts/build.sh                                   # dev registry localhost:5000
+#   scripts/build.sh                                   # dev registry localhost:5000/catalyx-core
 #   REGISTRY=docker.io/<account> scripts/build.sh      # a registry every cluster can pull from
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,20 +11,18 @@ REGISTRY="${REGISTRY:-localhost:5000/catalyx-core}"
 VALUES="$ROOT/charts/catalyx/values.yaml"
 
 COMMIT="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
-git -C "$ROOT" diff --quiet HEAD -- api web || COMMIT="$COMMIT-dirty"
+# Uncommitted changes: a unique tag, so a node never runs a stale image of the same name.
+[ -z "$(git -C "$ROOT" status --porcelain -- api web)" ] || COMMIT="$COMMIT-dirty-$(date +%Y%m%d%H%M%S)"
 VERSION="$(awk -F'"' '/^appVersion:/ {print $2}' "$ROOT/charts/catalyx/Chart.yaml")"
 
 for app in api web; do
-  ref="$REGISTRY/$app:$COMMIT"
+  image="catalyx-$app:$COMMIT"
+  ref="$REGISTRY/$image"
   echo "==> $ref"
   docker build --platform linux/amd64 \
     --build-arg "APP_VERSION=$VERSION" --build-arg "GIT_COMMIT=$COMMIT" -t "$ref" "$ROOT/$app"
   docker push "$ref" >/dev/null
-  digest="$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" \
-    | grep "^$REGISTRY/$app@" | head -1)"
-  [ -n "$digest" ] || { echo "no digest for $ref" >&2; exit 1; }
   # Replace the "  image: ..." line under "<app>:" in the values file.
-  sed -i "/^$app:/,/^[^ ]/ s|^  image: .*|  image: $digest|" "$VALUES"
-  echo "    $digest"
+  sed -i "/^$app:/,/^[^ ]/ s|^  image: .*|  image: $image|" "$VALUES"
 done
-echo "==> updated $VALUES"
+echo "==> updated $VALUES (install with --set imageRegistry=$REGISTRY)"

@@ -101,6 +101,9 @@ topologySpreadConstraints:
 {{- if not (and .Values.hosts.app .Values.hosts.identity) -}}
 {{- fail "set the cluster's hostnames: --set hosts.app=catalyx.<domain> --set hosts.identity=id.<domain>" -}}
 {{- end -}}
+{{- if and (or .Values.api.enabled .Values.web.enabled) (not .Values.imageRegistry) -}}
+{{- fail "set the cluster's image registry for api and web: --set imageRegistry=<registry> (docs/install.md)" -}}
+{{- end -}}
 {{- if and (not .Values.postgres.enabled) (not .Values.externalDatabase.host) -}}
 {{- fail "postgres.enabled is false: set externalDatabase.host" -}}
 {{- end -}}
@@ -112,6 +115,11 @@ topologySpreadConstraints:
 {{- range $keys }}{{ if not (hasKey ($s.data | default dict) .) }}{{ fail (printf "Secret %s has no key %s" $s.metadata.name .) }}{{ end }}{{ end -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/* api/web image: <imageRegistry>/<name:tag>. Call with (dict "root" $ "image" .Values.api.image). */}}
+{{- define "catalyx.appImage" -}}
+{{- printf "%s/%s" (trimSuffix "/" .root.Values.imageRegistry) .image -}}
 {{- end -}}
 
 {{/* Secret with the passwords: yours (passwords.existingSecret) or the chart's. */}}

@@ -26,7 +26,7 @@ spec:
       {{- include "catalyx.spread" (dict "name" "api" "replicas" .Values.api.replicas) | nindent 6 }}
       containers:
         - name: api
-          image: {{ .Values.api.image }}
+          image: {{ include "catalyx.appImage" (dict "root" $ "image" .Values.api.image) }}
           {{- include "catalyx.containerSecurity" . | nindent 10 }}
             readOnlyRootFilesystem: true
           ports:

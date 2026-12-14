@@ -10,7 +10,7 @@ adding a permission see [access.md](access.md#add-a-new-permission).
 | [`api/`](../api) | Rust/axum API. `src/main.rs` routes and handlers, `src/auth.rs` token and role checks, `src/jwks.rs` Keycloak key cache, `src/config.rs` settings from the environment |
 | [`web/`](../web) | React + Vite + TypeScript single-page app. `src/auth.ts` sign-in (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` panels, `src/api.ts` API calls, `nginx.conf` |
 | [`charts/catalyx/`](../charts/catalyx) | The Helm chart: `values.yaml` (the one settings file), `values.schema.json`, one template per component, `files/realm-catalyx.json` (the Keycloak realm) |
-| [`scripts/`](../scripts) | `infra-k3s.sh` (K3s platform: Traefik and TLS), `registry-local.sh` (dev registry), `build.sh` (build and push images, write digests), `build-openshift.sh` (the same, built inside OpenShift) |
+| [`scripts/`](../scripts) | `infra-k3s.sh` (K3s platform: Traefik and TLS), `registry-local.sh` (dev registry), `build.sh` (build and push images, write their tags), `build-openshift.sh` (the same, built inside OpenShift) |
 | [`tests/`](../tests) | `lib.sh` (settings from the installed release), `acceptance/` (API and identity tests), `e2e/` (browser tests) |
 | [`docs/`](.) | This documentation |
 | [`Makefile`](../Makefile) | The dev laptop loop |
@@ -26,8 +26,8 @@ K3s single node, Traefik as the ingress controller, a local registry, all in one
 | `make up` | Everything below in order: `platform registry build deploy test` |
 | `make platform` | Traefik and the wildcard TLS certificate for `*.$(DOMAIN)` (once per cluster) |
 | `make registry` | Start the dev registry on `127.0.0.1:5000` |
-| `make build` | Build and push the API and web images; write their digests into `values.yaml` |
-| `make deploy` | The install command, with the laptop's addresses and `testUsers=true` |
+| `make build` | Build and push the API and web images; write their commit tags into `values.yaml` |
+| `make deploy` | The install command, with the laptop's addresses and registry, and `testUsers=true` |
 | `make test` | API acceptance tests |
 | `make test-quick` | The same, without the 18 s wait of the expired-token test |
 | `make e2e` | Browser tests |
@@ -47,18 +47,21 @@ docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v <cache dir>:/cargo 
   -v $PWD/api:/src -w /src rust:1-slim-trixie cargo build
 ```
 
-Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app=a.example.com --set hosts.identity=b.example.com`.
+Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app=a.example.com --set hosts.identity=b.example.com --set imageRegistry=localhost:5000/catalyx-core`.
 To see what the chart would create without installing: `helm template` with the same `--set` flags.
 
-Images: `scripts/build.sh` builds both images for `linux/amd64`, tags them with the commit (`-dirty` when
-`api/` or `web/` has uncommitted changes), pushes them, and writes the pushed digests into `values.yaml`.
-Commit `values.yaml` afterwards, so every cluster runs exactly the built image. The registry is
-`localhost:5000/catalyx-core` by default; `REGISTRY=docker.io/<account> scripts/build.sh` pushes elsewhere.
+Images: `scripts/build.sh` builds both images for `linux/amd64` as `<REGISTRY>/catalyx-api:<commit>` and
+`<REGISTRY>/catalyx-web:<commit>`, pushes them, and writes `catalyx-api:<commit>` and `catalyx-web:<commit>`
+into `values.yaml`. With uncommitted changes in `api/` or `web/` the tag gets `-dirty-<time>`, so a rebuild
+never reuses a tag. Commit `values.yaml` afterwards. The registry is `localhost:5000/catalyx-core` by default;
+`REGISTRY=docker.io/<account> scripts/build.sh` pushes elsewhere.
 
 On OpenShift, `scripts/build-openshift.sh` does the same inside the cluster: OpenShift Builds from the same
-Dockerfiles and the committed source, images in the internal registry, digests into `values.yaml`
-([openshift.md](openshift.md#2-build-the-api-and-web-images-on-openshift)). `values.yaml` then points at the
-cluster of the last build.
+Dockerfiles and the committed source, images in the internal registry tagged with the commit, and the same
+line in `values.yaml` ([openshift.md](openshift.md#2-build-the-api-and-web-images-on-openshift)).
+
+`values.yaml` holds only the image name and commit, never a registry, so it is the same for every cluster.
+Each cluster's install command names its registry: `--set imageRegistry=…` (decision D36).
 
 The Admin panel shows the version and commit the running API was built from.
 

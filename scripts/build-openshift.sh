@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Build the api and web images inside OpenShift, the OpenShift twin of scripts/build.sh:
-# same Dockerfiles, same build args, and the built digests are written into
-# charts/catalyx/values.yaml.
+# same Dockerfiles, same build args, same values.yaml line (catalyx-<app>:<commit>).
 #
 #   oc login --web --server=https://api.<cluster>:6443        # KUBECONFIG=~/.kube/openshift
 #   scripts/build-openshift.sh
 #
 # How: one ImageStream and one BuildConfig per image (Docker strategy, binary source) in
 # the namespace. The source is `git archive` of the committed api/ and web/ folders, so
-# the image always matches a commit. Images go to OpenShift's internal registry; pods in
-# the same namespace pull them without a pull secret. Namespace rights are enough.
+# the image always matches a commit. Images go to OpenShift's internal registry, tagged
+# with the commit; pods in the same namespace pull them without a pull secret. Install
+# with --set imageRegistry=<the registry printed at the end>. Namespace rights are enough.
 #
 # Settings (environment):
 #   KUBECONFIG     default ~/.kube/openshift
@@ -89,10 +89,10 @@ EOF
   digest="$(oc get "$build" -o jsonpath='{.status.output.to.imageDigest}')"
   repo="$(oc get imagestream "$name" -o jsonpath='{.status.dockerImageRepository}')"
   [ -n "$digest" ] && [ -n "$repo" ] || die "no image digest for $build"
-  oc tag "$name@$digest" "$name:$COMMIT" >/dev/null   # find the image by commit later
+  oc tag "$name@$digest" "$name:$COMMIT" >/dev/null   # the tag the chart pulls
   # Replace the "  image: ..." line under "<app>:" in the values file.
-  sed -i "/^$app:/,/^[^ ]/ s|^  image: .*|  image: $repo@$digest|" "$VALUES"
-  echo "    $repo@$digest"
+  sed -i "/^$app:/,/^[^ ]/ s|^  image: .*|  image: $name:$COMMIT|" "$VALUES"
+  echo "    $repo:$COMMIT ($digest)"
 done
 
-log "updated $VALUES. Commit it, then install on OpenShift (docs/openshift.md)."
+log "updated $VALUES. Install on OpenShift with --set imageRegistry=${repo%/*} (docs/openshift.md)."

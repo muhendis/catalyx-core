@@ -16,8 +16,8 @@ agreed with the owner, including the ones that look odd.
 | `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` panels |
 | `charts/catalyx/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm) |
 | `scripts/infra-k3s.sh` | K3s platform only: Traefik (default IngressClass, HTTP→HTTPS) + wildcard TLS as its default certificate |
-| `scripts/build.sh` | Build + push api/web, write the digests into `values.yaml` |
-| `scripts/build-openshift.sh` | Same on OpenShift: ImageStream + BuildConfig per image, source = `git archive` of the commit, internal-registry digests into `values.yaml` (D35) |
+| `scripts/build.sh` | Build + push api/web as `<REGISTRY>/catalyx-<app>:<commit>`, write `catalyx-<app>:<commit>` into `values.yaml` |
+| `scripts/build-openshift.sh` | Same on OpenShift: ImageStream + BuildConfig per image, source = `git archive` of the commit, tagged with the commit in the internal registry, same `values.yaml` line (D35, D36) |
 | `scripts/registry-local.sh` | Dev registry on 127.0.0.1:5000 |
 | `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/identity.sh`, `e2e/` (Playwright in a container) |
 | `docs/` | `README.md` (index), `overview.md` (what it does today), `architecture.md` (design, objects), `install.md`, `openshift.md`, `access.md` (roles: grant, add a new one), `operations.md` (passwords, backup/restore, external DB, metrics), `development.md` (build, tests), `decisions.md` (why), `versions.md` (pins) |
@@ -26,26 +26,29 @@ agreed with the owner, including the ones that look odd.
 
 ```bash
 helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
-  --set hosts.app=catalyx.<domain> --set hosts.identity=id.<domain>
+  --set hosts.app=catalyx.<domain> --set hosts.identity=id.<domain> --set imageRegistry=<registry>
 ```
 
 That is the install command on every cluster (K3s, Kubernetes, OpenShift): **one `values.yaml`, no environment
-files.** Only the cluster's hostnames come from the command (plus `--set testUsers=true` on test clusters);
+files.** Only the cluster's hostnames and image registry come from the command (plus `--set testUsers=true` on
+test clusters);
 everything else is in `values.yaml`. K3s on this laptop: `make up` (platform, registry, build, deploy, test);
 its domain is `DOMAIN` in the Makefile. `values.schema.json` rejects typos, placeholder hosts and malformed
-image refs at install time; `catalyx.validate` fails without hostnames. `docs/install.md` documents install; `docs/architecture.md` the objects.
+image refs at install time; `catalyx.validate` fails without hostnames, or without `imageRegistry` when api/web are on. `docs/install.md` documents install; `docs/architecture.md` the objects.
 After install: `helm test catalyx -n ai-platfom-poc` (in-cluster smoke: issuer, API 401, web config).
 
 Compile without a local Rust toolchain (there is none here):
 `docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v <cache>:/cargo -v $PWD/api:/src -w /src rust:1-slim-trixie cargo build`.
-Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app=a.example.com --set hosts.identity=b.example.com`.
+Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app=a.example.com --set hosts.identity=b.example.com --set imageRegistry=localhost:5000/catalyx-core`.
 
 ## Invariants — keep these true
 
 - **One values file, static and enterprise-ready.** No auto-detection, no computed values, no environment files.
   `values.yaml` holds every setting with safe defaults (exposure, images, replicas, resources, storage,
   scheduling, pull secrets, labels, `podSecurityContext`, `testUsers`, `networkPolicy`, `passwords`, backup);
-  `values.schema.json` checks every key. Only hostnames (and `testUsers` on test clusters) come from `--set`.
+  `values.schema.json` checks every key. Only hostnames and `imageRegistry` (and `testUsers` on test clusters)
+  come from `--set`. api/web images are `<imageRegistry>/catalyx-<app>:<commit>`; the commit tag in `values.yaml` is
+  the same on every cluster (D36).
   A new value needs: `values.yaml` (with a comment), the schema, the template, a render check.
 - **`testUsers` is off by default.** The realm ConfigMap drops the test users and acceptance clients unless it
   is on; the acceptance/e2e tests need it on (`--set testUsers=true`, the Makefile does it).

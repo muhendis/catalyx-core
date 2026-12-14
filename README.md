@@ -4,8 +4,8 @@ Catalyx Core is a web platform with two panels, **Developer** and **Admin**. Use
 **Keycloak**; a **Rust API** decides who may do what; **PostgreSQL** stores Keycloak's data.
 
 It ships as **one Helm chart with one settings file** (`values.yaml`). The same chart and the same file
-install on a laptop (K3s), on any Kubernetes cluster and on OpenShift. The only thing you type per cluster
-is its two web addresses.
+install on a laptop (K3s), on any Kubernetes cluster and on OpenShift. The only things you type per cluster
+are its two web addresses and its image registry.
 
 ```mermaid
 flowchart LR
@@ -23,6 +23,7 @@ flowchart LR
 helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
   --set hosts.app=<app address> \
   --set hosts.identity=<identity address> \
+  --set imageRegistry=<registry> \
   --wait --timeout 15m
 helm test catalyx -n ai-platfom-poc
 ```

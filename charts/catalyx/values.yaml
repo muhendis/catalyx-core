@@ -1,9 +1,10 @@
 # Catalyx: the one values file for every cluster (K3s, Kubernetes, OpenShift).
 # Every key is checked by values.schema.json at install time. Only the cluster's own
-# hostnames come from the install command:
+# hostnames and image registry come from the install command:
 #
 #   helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
-#     --set hosts.app=catalyx.<domain> --set hosts.identity=id.<domain>
+#     --set hosts.app=catalyx.<domain> --set hosts.identity=id.<domain> \
+#     --set imageRegistry=<registry>
 #   helm test catalyx -n ai-platfom-poc
 
 # Shown in the Admin Panel; "" = the app host.
@@ -24,14 +25,21 @@ ingress:
   annotations:
     route.openshift.io/termination: edge   # OpenShift; other controllers ignore it
 
+# Registry of the api and web images on this cluster; set it in the install command, like hosts.
+# The images are <imageRegistry>/<api.image> and <imageRegistry>/<web.image>, e.g.
+#   laptop:    localhost:5000/catalyx-core                               (scripts/build.sh)
+#   OpenShift: image-registry.openshift-image-registry.svc:5000/ai-platfom-poc   (scripts/build-openshift.sh)
+imageRegistry: ""
+
 # ---------------------------------------------------------------- components
-# image:     api/web are written by scripts/build.sh (laptop) or scripts/build-openshift.sh (OpenShift);
-#            point the others at a mirror when the cluster cannot reach the public registries.
+# image:     api/web: name:tag under imageRegistry, the tag is the commit; written by the build
+#            scripts, the same on every cluster. keycloak/postgres: full references; point them
+#            at a mirror when the cluster cannot reach the public registries.
 # resources: per pod; raise for real load or to fit a namespace quota.
 
 api:
   enabled: true
-  image: localhost:5000/catalyx-core/api@sha256:f4f3d4a262aa6fb9eae6a371feda898089224212a343c6ba55583997304c4729
+  image: catalyx-api:COMMIT
   replicas: 1
   resources:
     requests: { cpu: 50m, memory: 32Mi }
@@ -39,7 +47,7 @@ api:
 
 web:
   enabled: true
-  image: localhost:5000/catalyx-core/web@sha256:3383c2b6d1351839fe6f75d05d0da48562ba8de1f93dff2c7f0f9158dc33aa88
+  image: catalyx-web:COMMIT
   replicas: 1
   resources:
     requests: { cpu: 25m, memory: 32Mi }

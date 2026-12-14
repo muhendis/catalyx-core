@@ -33,9 +33,10 @@ It does on OpenShift what `scripts/build.sh` does on the laptop:
 | Build objects | Creates or updates, per image, an ImageStream and a BuildConfig `catalyx-api` / `catalyx-web` (Docker strategy, binary source) |
 | Source | `git archive` of the committed `api/` and `web/` folders is uploaded, so each image matches a commit exactly |
 | Build | OpenShift builds the image with the repository's Dockerfile and the same build args (`APP_VERSION`, `GIT_COMMIT`); the log streams to your terminal |
-| Result | The image goes to OpenShift's internal registry, tagged `latest` and with the commit. Its digest is written into `charts/catalyx/values.yaml`, e.g. `image-registry.openshift-image-registry.svc:5000/ai-platfom-poc/catalyx-api@sha256:…` |
+| Result | The image goes to OpenShift's internal registry, tagged `latest` and with the commit: `image-registry.openshift-image-registry.svc:5000/ai-platfom-poc/catalyx-api:<commit>`. `values.yaml` gets `catalyx-api:<commit>`, the same line the laptop's build writes |
 
 Then commit `values.yaml`. Pods in the same namespace pull from the internal registry without a pull secret.
+The script prints the registry to give the install command.
 
 Settings, as environment variables: `NAMESPACE` (default `ai-platfom-poc`), `BUILD_MEMORY` (memory limit of a
 build pod, default `4Gi`, the Rust build needs it), `BUILD_TIMEOUT` (seconds per build, default 3600).
@@ -55,11 +56,13 @@ See the builds: `oc get builds`, `oc logs -f build/<name>`, `oc get istag`.
 helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
   --set hosts.app=catalyx-ai-platfom-poc.$APPS \
   --set hosts.identity=id-ai-platfom-poc.$APPS \
+  --set imageRegistry=image-registry.openshift-image-registry.svc:5000/ai-platfom-poc \
   --set testUsers=true \
   --wait --timeout 15m
 ```
 
-`testUsers=true` only on a test project (the automated tests need it). Without built images, add
+`imageRegistry` is OpenShift's internal registry and this project. `testUsers=true` only on a test project (the
+automated tests need it). Without built images, replace the `imageRegistry` line with
 `--set api.enabled=false --set web.enabled=false` to install only Keycloak and PostgreSQL.
 
 ## 4. Check
@@ -75,11 +78,13 @@ oc get pod -o custom-columns=NAME:.metadata.name,SCC:.metadata.annotations.opens
 
 ## Laptop and OpenShift share one values.yaml
 
-`values.yaml` holds the image digests of the **last build**: `make build` writes the laptop's registry
-(`localhost:5000`), `scripts/build-openshift.sh` writes OpenShift's internal registry. Neither cluster can
-pull from the other's registry, so build for the cluster you install to, then install.
+`values.yaml` holds only the image names and the commit (`catalyx-api:<commit>`), never a registry. Both build
+scripts write the same line for the same commit, so one `values.yaml` serves both clusters. Each install names
+its own registry: `localhost:5000/catalyx-core` on the laptop (the Makefile does it), the internal registry on
+OpenShift (D36). Build the commit on each cluster you install it on.
 
-When there are several production clusters (test, then prod), use one registry that every cluster can reach
-(Docker Hub or the company registry, D11), so prod runs the exact digest that was tested:
-build once with `REGISTRY=<registry>/<account> scripts/build.sh`, add a pull secret to `imagePullSecrets`, and
-every cluster runs the same digest.
+The two builds come from the same commit and Dockerfiles but are separate builds. When there are several
+production clusters (test, then prod), use one registry that every cluster can reach (Docker Hub or the company
+registry, D11), so prod runs exactly the image that was tested: build once with
+`REGISTRY=<registry>/<account> scripts/build.sh`, add a pull secret to `imagePullSecrets`, and install every
+cluster with `--set imageRegistry=<registry>/<account>`.

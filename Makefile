@@ -1,10 +1,12 @@
 # K3s on this laptop. The chart's values are in charts/catalyx/values.yaml; only this
-# cluster's hostnames (and testUsers for the tests) are passed at install.
+# cluster's hostnames and image registry (and testUsers for the tests) are passed at install.
 NAMESPACE := ai-platfom-poc
 # The laptop's IP as an sslip.io domain; change it when the IP changes.
 DOMAIN    ?= 192.168.1.107.sslip.io
+# The dev registry; scripts/build.sh pushes here and the install pulls from here.
+REGISTRY  ?= localhost:5000/catalyx-core
 export KUBECONFIG ?= $(HOME)/.kube/config
-export DOMAIN
+export DOMAIN REGISTRY
 
 .PHONY: up platform registry build deploy test test-quick e2e
 
@@ -18,7 +20,8 @@ build:      ## Build + push api/web; digests go into charts/catalyx/values.yaml
 	scripts/build.sh
 deploy:
 	helm upgrade --install catalyx charts/catalyx -n $(NAMESPACE) \
-	  --set hosts.app=catalyx.$(DOMAIN) --set hosts.identity=id.$(DOMAIN) --set testUsers=true \
+	  --set hosts.app=catalyx.$(DOMAIN) --set hosts.identity=id.$(DOMAIN) \
+	  --set imageRegistry=$(REGISTRY) --set testUsers=true \
 	  --wait --timeout 15m
 test:
 	tests/acceptance/api.sh

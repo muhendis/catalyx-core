@@ -55,8 +55,9 @@ and works on small screens.
 - **Realm changes are applied by hand.** The realm file in Git is imported only into a new Keycloak. Running
   ones are changed by the super admin ([access.md](access.md#changing-the-realm-on-a-live-install)).
 - **Backups stay on the cluster.** Copying them elsewhere is the platform's backup tool's job.
-- **One registry per cluster.** `values.yaml` holds the image digests of the last build (the laptop's registry
-  or OpenShift's), so build for the cluster you install to. One registry for every cluster removes this.
+- **Each cluster builds its own images.** The laptop and OpenShift build the same commit into their own
+  registries, so the images match by commit, not byte for byte. With several clusters (test, then prod), one
+  shared registry lets prod run exactly the tested image (D11).
 
 ## What comes next
 
@@ -66,4 +67,4 @@ Not started; each needs a decision first:
 - A Catalyx console in the Admin panel that grants only allowed permissions through the API, replacing the
   Keycloak console for admins.
 - The full install on OpenShift, with images built there.
-- One image registry for every cluster, so all of them run the same digest.
+- One shared image registry once there are several production clusters.

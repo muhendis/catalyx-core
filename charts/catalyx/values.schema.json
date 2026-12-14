@@ -103,12 +103,14 @@
           "type": "string"
         }
       }
+    },
+    "appImage": {
+      "type": "string",
+      "pattern": "^[a-z0-9._-]+(/[a-z0-9._-]+)*(:[\\w.-]+)?(@sha256:[a-f0-9]{64})?$",
+      "description": "name:tag under imageRegistry"
     }
   },
   "properties": {
-    "global": {
-      "type": "object"
-    },
     "environment": {
       "type": "string"
     },
@@ -128,6 +130,34 @@
         }
       }
     },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "className",
+        "tlsSecret",
+        "annotations"
+      ],
+      "properties": {
+        "className": {
+          "$ref": "#/definitions/name"
+        },
+        "tlsSecret": {
+          "$ref": "#/definitions/name"
+        },
+        "annotations": {
+          "$ref": "#/definitions/stringMap"
+        }
+      }
+    },
+    "imageRegistry": {
+      "type": "string",
+      "pattern": "^([a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)*)?$",
+      "description": "Registry (and path) of the api and web images on this cluster"
+    },
+    "global": {
+      "type": "object"
+    },
     "api": {
       "type": "object",
       "additionalProperties": false,
@@ -139,7 +169,7 @@
       ],
       "properties": {
         "image": {
-          "$ref": "#/definitions/image"
+          "$ref": "#/definitions/appImage"
         },
         "resources": {
           "$ref": "#/definitions/resources"
@@ -163,7 +193,7 @@
       ],
       "properties": {
         "image": {
-          "$ref": "#/definitions/image"
+          "$ref": "#/definitions/appImage"
         },
         "resources": {
           "$ref": "#/definitions/resources"
@@ -433,26 +463,6 @@
       "properties": {
         "enabled": {
           "type": "boolean"
-        }
-      }
-    },
-    "ingress": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "className",
-        "tlsSecret",
-        "annotations"
-      ],
-      "properties": {
-        "className": {
-          "$ref": "#/definitions/name"
-        },
-        "tlsSecret": {
-          "$ref": "#/definitions/name"
-        },
-        "annotations": {
-          "$ref": "#/definitions/stringMap"
         }
       }
     }

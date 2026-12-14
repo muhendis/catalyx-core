@@ -36,7 +36,7 @@ spec:
       {{- include "catalyx.spread" (dict "name" "web" "replicas" .Values.web.replicas) | nindent 6 }}
       containers:
         - name: web
-          image: {{ .Values.web.image }}
+          image: {{ include "catalyx.appImage" (dict "root" $ "image" .Values.web.image) }}
           {{- include "catalyx.containerSecurity" . | nindent 10 }}
           ports:
             - containerPort: 8080

@@ -1,8 +1,8 @@
 # Install
 
 How to install, check, upgrade and remove Catalyx Core on a cluster. The same chart and the same settings
-file (`charts/catalyx/values.yaml`) work on K3s, any Kubernetes and OpenShift. The only thing you give
-per cluster is its two web addresses.
+file (`charts/catalyx/values.yaml`) work on K3s, any Kubernetes and OpenShift. The only things you give
+per cluster are its two web addresses and the registry its API and web images are in.
 
 - What gets installed and why: [architecture.md](architecture.md)
 - OpenShift step by step: [openshift.md](openshift.md)
@@ -14,6 +14,7 @@ per cluster is its two web addresses.
 helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
   --set hosts.app=<app address> \
   --set hosts.identity=<identity address> \
+  --set imageRegistry=<registry> \
   --wait --timeout 15m
 helm test catalyx -n ai-platfom-poc
 ```
@@ -34,7 +35,7 @@ The chart installs the application. The cluster provides the basics around it, s
 
 The chart needs no cluster-admin rights: it creates no CRDs, no cluster roles and no cluster-wide objects.
 
-## 2. Choose the two addresses
+## 2. Choose the addresses and the image registry
 
 | Address | Serves |
 | --- | --- |
@@ -49,6 +50,16 @@ The chart needs no cluster-admin rights: it creates no CRDs, no cluster roles an
 
 On OpenShift the apps domain comes from `oc get ingresses.config cluster -o jsonpath='{.spec.domain}'`.
 
+The image registry (`imageRegistry`) is where this cluster pulls the API and web images from. The images are
+`<imageRegistry>/catalyx-api:<commit>` and `<imageRegistry>/catalyx-web:<commit>`; the commit tags are in
+`values.yaml` and the same on every cluster.
+
+| Cluster | Image registry | Images built by |
+| --- | --- | --- |
+| K3s on the dev laptop | `localhost:5000/catalyx-core` | `make build` (`scripts/build.sh`) |
+| OpenShift | `image-registry.openshift-image-registry.svc:5000/ai-platfom-poc` (its internal registry) | `scripts/build-openshift.sh` ([openshift.md](openshift.md)) |
+| Any other Kubernetes | A registry it can reach, with a pull secret in `imagePullSecrets` | `REGISTRY=<registry> scripts/build.sh` |
+
 Choose them carefully. The identity address is written into every token as the issuer, so changing it
 signs everyone out. The app address is written into the realm at its first import as the only place
 Keycloak sends users back to after sign-in; changing it later also needs the `catalyx-web` client's
@@ -61,6 +72,7 @@ redirect URIs changed in the running Keycloak
 helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
   --set hosts.app=<app address> \
   --set hosts.identity=<identity address> \
+  --set imageRegistry=<registry> \
   --wait --timeout 15m
 ```
 
@@ -70,9 +82,10 @@ The same command also upgrades an existing install. Add a flag only when it appl
 | --- | --- |
 | `--set testUsers=true` | Test clusters. Creates the users `dev1`, `admin1`, `both1`, `norole1`, which the automated tests use. Never in production |
 | `--set passwords.existingSecret=<name>` | Production. Passwords come from your own Secret instead of the built-in defaults ([details](operations.md#passwords)) |
-| `--set api.enabled=false --set web.enabled=false` | The cluster cannot pull the API and web images yet. Installs only Keycloak and PostgreSQL |
+| `--set api.enabled=false --set web.enabled=false` | The API and web images are not built for this cluster yet. Installs only Keycloak and PostgreSQL; `imageRegistry` is then not needed |
 
-If something is wrong, the chart stops before changing anything and says what to fix: a missing address,
+If something is wrong, the chart stops before changing anything and says what to fix: a missing address or
+image registry,
 a placeholder like `<apps-domain>`, a misspelled setting, a malformed image name, or a passwords Secret
 that lacks a key.
 
@@ -117,12 +130,14 @@ APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
 helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
   --set hosts.app=catalyx-ai-platfom-poc.$APPS \
   --set hosts.identity=id-ai-platfom-poc.$APPS \
+  --set imageRegistry=image-registry.openshift-image-registry.svc:5000/ai-platfom-poc \
   --wait --timeout 15m
 ```
 
 ## Upgrade
 
-Run the install command again with the same addresses. Things to know:
+Run the install command again with the same addresses and registry. New API or web code: build the images,
+commit `values.yaml`, then run it. Things to know:
 
 - Pods restart only when their own settings change (each pod carries a checksum of its ConfigMap and Secret).
 - Keycloak is replaced all at once (`Recreate`), so only one Keycloak version changes the database at a time.
@@ -155,6 +170,7 @@ install starts.
 | What | Settings |
 | --- | --- |
 | Addresses | `hosts.app`, `hosts.identity` (given in the install command) |
+| Image registry | `imageRegistry` (given in the install command); `api.image`, `web.image` are `name:commit`, written by the build scripts |
 | Ingress | `ingress.className` (empty: the cluster's default), `ingress.tlsSecret` (empty: the controller's certificate), `ingress.annotations` |
 | Each component | `api`, `web`, `keycloak`, `postgres`: `image`, `replicas`, `resources` |
 | Database | `postgres.enabled` (our own PostgreSQL), or `externalDatabase` (a company PostgreSQL) |
@@ -176,8 +192,8 @@ install starts.
 - [ ] Test users off (the default; just don't add `testUsers=true`).
 - [ ] The `catalyx-admins` group holds only the people who should grant permissions (they can assign any
       realm role in this MVP: [access.md](access.md#mvp-limit)).
-- [ ] Images from a registry the cluster can reach, pinned by digest (`scripts/build.sh` writes them into
-      `values.yaml`).
+- [ ] Images in a registry the cluster can reach (`imageRegistry`), tagged with the commit by the build scripts.
+      With several clusters (test, then prod): one shared registry, so prod runs the tested image (D11).
 - [ ] The addresses are covered by the ingress controller's certificate, or by `ingress.tlsSecret`.
 - [ ] Backups are copied off the cluster, or a company PostgreSQL with its own backups (`externalDatabase`).
 - [ ] `replicas` and `resources` sized for the expected load. Keycloak with two or more replicas forms a

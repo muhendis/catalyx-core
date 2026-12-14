@@ -162,7 +162,7 @@ Check it: `kc get clients/$API/roles -r catalyx --fields name --format csv --noq
 
 ### 7. Ship it
 
-Build the images (`scripts/build.sh` writes their digests into `values.yaml`), run the install command, run the
+Build the images (the build scripts write their commit tags into `values.yaml`), run the install command, run the
 tests. Then add the role to [Roles today](#roles-today) on this page.
 
 Order on a live cluster: create the role in Keycloak (step 6) before or with the API that requires it.
