@@ -109,7 +109,8 @@ Two things the tests rely on:
 | Rule | Why |
 | --- | --- |
 | Colours only through the variables at the top of [`styles.css`](../web/src/styles.css) (Vodafone palette: VF Red for accents, greys for structure, secondary colours only for status), each defined for `light` and `dark` | One place to change the look; both themes stay complete |
-| The theme is `<html data-theme>`: set before the first paint by `index.html`, changed by the toggle ([`theme.ts`](../web/src/theme.ts)), stored in `localStorage` | No flash of the wrong theme; follows the system until the user picks one |
+| The theme is `<html data-theme>`: set before the first paint by `index.html`, changed by the toggle in the signed-in app ([`theme.ts`](../web/src/theme.ts)), stored in `localStorage` | No flash of the wrong theme; follows the system until the user picks one |
+| The landing page has its own fixed dark palette (the `.landing` block in `styles.css`); the app's themes use soft tones: warm stone greys by day, charcoal around VF Dark Grey `#25282B` by night, no pure `#fff` or `#000` surfaces | Owner's choice: the dark landing stays; pure white and black are too harsh for long use |
 | Nothing from the internet: the font is bundled into the build (the Vodafone typeface when installed, else Inter from `@fontsource-variable/inter`), icons are inline SVG ([`icons.tsx`](../web/src/icons.tsx)), no CDNs or external images | The page works on clusters without internet access |
 | The Vodafone logo is never redrawn; the Catalyx mark is our own. The official logo file goes in as an asset when we have it | Brand rules |
 | The landing page fits one screen on a desktop (no scrolling); smaller screens flow naturally | The first screen says everything: what Catalyx does and where to sign in |

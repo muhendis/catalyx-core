@@ -28,8 +28,8 @@ it merged and rolled out.
 Before signing in, a one-screen landing page states the goal (ask in chat, an admin approves, the change is
 merged and rolled out) with a sample conversation marked *Preview*. The menu lists **Chat**, **Models**,
 **Agents**, **MCP servers**, **REST APIs** and **Workspaces**, and **Approvals** for admins, all marked *Coming
-soon*. The UI uses the Vodafone palette, has a day/night toggle (it follows the system until the user picks one)
-and works on small screens.
+soon*. The UI uses the Vodafone palette: the landing page is always dark; inside, a day/night toggle (it follows
+the system until the user picks one) switches between soft stone and charcoal tones. It works on small screens.
 
 ## What works today
 

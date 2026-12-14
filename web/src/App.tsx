@@ -128,7 +128,6 @@ function Landing({ onSignIn }: { onSignIn: () => void }) {
           <Logo size={32} />
           <span>Catalyx</span>
         </div>
-        <ThemeToggle />
       </header>
 
       <main className="lp-hero">

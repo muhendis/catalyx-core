@@ -56,7 +56,8 @@ test("user without roles sees No access", async ({ page }) => {
 });
 
 test("day/night toggle switches the theme and remembers it", async ({ page }) => {
-  await page.goto("/");
+  // The toggle is in the signed-in app; the landing page always uses its own dark look.
+  await signIn(page, "dev1");
   const html = page.locator("html");
   const before = await html.getAttribute("data-theme");
   expect(before === "light" || before === "dark").toBeTruthy();

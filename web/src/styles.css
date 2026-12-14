@@ -6,14 +6,15 @@
 :root {
   color-scheme: light;
 
-  --bg: #f2f2f2;
-  --surface: #ffffff;
-  --surface-2: #f7f7f7;
-  --border: #e4e4e4;
-  --border-strong: #d2d2d2;
-  --text: #1e2022;
-  --muted: #5b5e60;
-  --subtle: #8c8f91;
+  /* Warm stone greys instead of pure white; text VF Dark Grey instead of black. */
+  --bg: #e7e5e0;
+  --surface: #f4f3ef;
+  --surface-2: #eceae5;
+  --border: #d9d6cf;
+  --border-strong: #c8c4bc;
+  --text: #25282b;
+  --muted: #595c5e;
+  --subtle: #85878a;
 
   --red: #e60000;
   --accent: #e60000;
@@ -32,8 +33,8 @@
   --bad: #c40000;
   --bad-soft: #fdecec;
 
-  --code-bg: #1e2022;
-  --code-text: #f2f2f2;
+  --code-bg: #25282b;
+  --code-text: #ecebe7;
 
   --radius: 16px;
   --radius-sm: 10px;
@@ -53,6 +54,40 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Soft charcoal around VF Dark Grey (#25282B), not black; text off-white, not pure white. */
+  --bg: #1d1f21;
+  --surface: #25282b;
+  --surface-2: #2b2e32;
+  --border: #363a3e;
+  --border-strong: #45494e;
+  --text: #e6e4e0;
+  --muted: #a7a9ab;
+  --subtle: #7d8184;
+
+  --accent-hover: #ff1a1a;
+  --accent-soft: rgba(230, 0, 0, 0.16);
+  --accent-text: #ff6b6b;
+  --hero: radial-gradient(90% 120% at 100% 0%, rgba(230, 0, 0, 0.55) 0%, rgba(230, 0, 0, 0) 60%),
+    linear-gradient(165deg, #8c0000 0%, #2a0505 70%, #160707 100%);
+
+  --ok: #c9d63c;
+  --ok-soft: rgba(168, 180, 0, 0.15);
+  --busy: #f5b649;
+  --busy-soft: rgba(235, 151, 0, 0.15);
+  --bad: #ff6b6b;
+  --bad-soft: rgba(230, 0, 0, 0.16);
+
+  --code-bg: #1a1c1e;
+  --code-text: #e2e0dc;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.3), 0 12px 28px -8px rgba(0, 0, 0, 0.45);
+  --shadow-float: 0 50px 100px -30px rgba(0, 0, 0, 0.7), 0 20px 40px -20px rgba(0, 0, 0, 0.5);
+}
+
+/* The landing page always uses this dark palette (owner's choice), whatever the theme. */
+.landing {
   color-scheme: dark;
 
   --bg: #0e0f10;
@@ -210,8 +245,6 @@ a { color: var(--accent-text); }
   padding-right: max(5vw, 16px, calc((100vw - 1240px) / 2));
 }
 .lp-nav { display: flex; align-items: center; justify-content: space-between; height: 76px; }
-.lp-nav .theme-toggle { color: #fff; background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.24); }
-.lp-nav .theme-toggle:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
 .lp-brand { display: flex; align-items: center; gap: 0.6rem; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; }
 
 .lp-hero {
