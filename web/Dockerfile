@@ -14,6 +14,6 @@ LABEL org.opencontainers.image.title="catalyx-web" \
       org.opencontainers.image.revision="${GIT_COMMIT}"
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /src/dist /usr/share/nginx/html
-# config.json is replaced at runtime by a ConfigMap mount.
+# /config.json comes at runtime from the ConfigMap catalyx-web-config (mounted by the chart).
 USER 101:0
 EXPOSE 8080

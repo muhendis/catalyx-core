@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-// APP_URL comes from .build/env-<env>; tests/e2e/run.sh sets it.
+// APP_URL comes from the installed release (tests/lib.sh); tests/e2e/run.sh sets it.
 export default defineConfig({
   testDir: ".",
   timeout: 60_000,

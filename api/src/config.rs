@@ -13,7 +13,7 @@ pub struct Config {
     pub jwks_url: String,
     /// Keycloak client whose client roles carry the Catalyx roles (`resource_access.<client>.roles`).
     pub role_client: String,
-    /// Deployment environment label shown by the admin status endpoint (`k3s`, `openshift`, ...).
+    /// Environment name shown by the admin status endpoint (chart value `environment`, default the app address).
     pub environment: String,
     /// Allowed clock skew when checking `exp`.
     pub leeway: Duration,

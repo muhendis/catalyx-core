@@ -1,6 +1,5 @@
-# Secrets and generated local state
+# Secrets
 .env
-.build/
 
 # Build outputs
 api/target/
