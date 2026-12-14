@@ -88,6 +88,7 @@
 body { margin: 0; background: var(--bg); overflow-x: clip; }
 h1, h2, h3 { margin: 0; letter-spacing: -0.02em; line-height: 1.15; }
 p { margin: 0; }
+.lp-flow, .lp-facts, .change-steps { margin: 0; padding-left: 0; }
 code, pre, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.86em; }
 :not(pre) > code {
   background: var(--surface-2);
@@ -303,6 +304,7 @@ a { color: var(--accent-text); }
   border-bottom: 1px solid var(--border);
 }
 .change-head svg { color: var(--accent-text); flex: none; }
+.change-head b { flex: none; white-space: nowrap; }
 .change-name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .change-diff { display: grid; gap: 0.15rem; padding: 0.6rem 0.85rem; }
 .change-diff code { background: none; border: none; padding: 0; font-size: 0.8rem; color: var(--text); }
