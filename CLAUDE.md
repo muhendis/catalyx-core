@@ -17,6 +17,7 @@ agreed with the owner, including the ones that look odd.
 | `charts/catalyx/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm) |
 | `scripts/infra-k3s.sh` | K3s platform only: Traefik (default IngressClass, HTTP→HTTPS) + wildcard TLS as its default certificate |
 | `scripts/build.sh` | Build + push api/web, write the digests into `values.yaml` |
+| `scripts/build-openshift.sh` | Same on OpenShift: ImageStream + BuildConfig per image, source = `git archive` of the commit, internal-registry digests into `values.yaml` (D35) |
 | `scripts/registry-local.sh` | Dev registry on 127.0.0.1:5000 |
 | `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/identity.sh`, `e2e/` (Playwright in a container) |
 | `docs/` | `README.md` (index), `overview.md` (what it does today), `architecture.md` (design, objects), `install.md`, `openshift.md`, `access.md` (roles: grant, add a new one), `operations.md` (passwords, backup/restore, external DB, metrics), `development.md` (build, tests), `decisions.md` (why), `versions.md` (pins) |

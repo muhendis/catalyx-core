@@ -10,7 +10,7 @@ adding a permission see [access.md](access.md#add-a-new-permission).
 | [`api/`](../api) | Rust/axum API. `src/main.rs` routes and handlers, `src/auth.rs` token and role checks, `src/jwks.rs` Keycloak key cache, `src/config.rs` settings from the environment |
 | [`web/`](../web) | React + Vite + TypeScript single-page app. `src/auth.ts` sign-in (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` panels, `src/api.ts` API calls, `nginx.conf` |
 | [`charts/catalyx/`](../charts/catalyx) | The Helm chart: `values.yaml` (the one settings file), `values.schema.json`, one template per component, `files/realm-catalyx.json` (the Keycloak realm) |
-| [`scripts/`](../scripts) | `infra-k3s.sh` (K3s platform: Traefik and TLS), `registry-local.sh` (dev registry), `build.sh` (build and push images, write digests) |
+| [`scripts/`](../scripts) | `infra-k3s.sh` (K3s platform: Traefik and TLS), `registry-local.sh` (dev registry), `build.sh` (build and push images, write digests), `build-openshift.sh` (the same, built inside OpenShift) |
 | [`tests/`](../tests) | `lib.sh` (settings from the installed release), `acceptance/` (API and identity tests), `e2e/` (browser tests) |
 | [`docs/`](.) | This documentation |
 | [`Makefile`](../Makefile) | The dev laptop loop |
@@ -54,6 +54,11 @@ Images: `scripts/build.sh` builds both images for `linux/amd64`, tags them with 
 `api/` or `web/` has uncommitted changes), pushes them, and writes the pushed digests into `values.yaml`.
 Commit `values.yaml` afterwards, so every cluster runs exactly the built image. The registry is
 `localhost:5000/catalyx-core` by default; `REGISTRY=docker.io/<account> scripts/build.sh` pushes elsewhere.
+
+On OpenShift, `scripts/build-openshift.sh` does the same inside the cluster: OpenShift Builds from the same
+Dockerfiles and the committed source, images in the internal registry, digests into `values.yaml`
+([openshift.md](openshift.md#2-build-the-api-and-web-images-on-openshift)). `values.yaml` then points at the
+cluster of the last build.
 
 The Admin panel shows the version and commit the running API was built from.
 

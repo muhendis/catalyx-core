@@ -222,5 +222,5 @@ Some things belong to the cluster, not the application, and are deliberately not
 | --- | --- | --- |
 | Ingress controller | Traefik from its official chart, installed by [`scripts/infra-k3s.sh`](../scripts/infra-k3s.sh) as the default IngressClass, HTTP → HTTPS | The OpenShift router |
 | TLS certificate | Wildcard `*.<laptop-ip>.sslip.io` from a local CA (Secret `catalyx-ingress-tls`), Traefik's default certificate | The router's wildcard certificate |
-| Image registry | Dev registry container `catalyx-registry` on `127.0.0.1:5000` | Docker Hub (planned) |
+| Image registry and builds | Dev registry container `catalyx-registry` on `127.0.0.1:5000`; `scripts/build.sh` builds with Docker | The internal registry; `scripts/build-openshift.sh` builds with OpenShift Builds (ImageStream + BuildConfig per image) |
 | Off-cluster backup copies | Not set up | The platform's backup tool |

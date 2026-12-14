@@ -46,7 +46,7 @@ and works on small screens.
 | Cluster | Status |
 | --- | --- |
 | K3s on the dev laptop | Installed and fully tested |
-| OpenShift, project `ai-platfom-poc` | Next. First Keycloak and PostgreSQL; the API and web once their images are on Docker Hub ([openshift.md](openshift.md)) |
+| OpenShift, project `ai-platfom-poc` | Next. The API and web images are built on OpenShift itself ([openshift.md](openshift.md)) |
 
 ## Known limits
 
@@ -55,8 +55,8 @@ and works on small screens.
 - **Realm changes are applied by hand.** The realm file in Git is imported only into a new Keycloak. Running
   ones are changed by the super admin ([access.md](access.md#changing-the-realm-on-a-live-install)).
 - **Backups stay on the cluster.** Copying them elsewhere is the platform's backup tool's job.
-- **Images are in the laptop's registry.** Other clusters need them on a registry they can reach (Docker Hub
-  is planned).
+- **One registry per cluster.** `values.yaml` holds the image digests of the last build (the laptop's registry
+  or OpenShift's), so build for the cluster you install to. One registry for every cluster removes this.
 
 ## What comes next
 
@@ -65,4 +65,5 @@ Not started; each needs a decision first:
 - Model hosting, behind `catalyx-model-host`.
 - A Catalyx console in the Admin panel that grants only allowed permissions through the API, replacing the
   Keycloak console for admins.
-- Images on Docker Hub, then the full install on OpenShift.
+- The full install on OpenShift, with images built there.
+- One image registry for every cluster, so all of them run the same digest.

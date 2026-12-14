@@ -25,7 +25,8 @@ ingress:
     route.openshift.io/termination: edge   # OpenShift; other controllers ignore it
 
 # ---------------------------------------------------------------- components
-# image:     point it at a mirror when the cluster cannot reach the public registries.
+# image:     api/web are written by scripts/build.sh (laptop) or scripts/build-openshift.sh (OpenShift);
+#            point the others at a mirror when the cluster cannot reach the public registries.
 # resources: per pod; raise for real load or to fit a namespace quota.
 
 api:

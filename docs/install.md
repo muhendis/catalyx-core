@@ -30,7 +30,7 @@ The chart installs the application. The cluster provides the basics around it, s
 | An ingress controller (the default IngressClass) with a TLS certificate for your addresses | `make platform` installs Traefik with a wildcard certificate | Already there: the OpenShift router and its certificate | Yours. No default certificate? Put a TLS Secret's name in `ingress.tlsSecret` |
 | DNS for the two addresses | Nothing to do: `sslip.io` | Nothing to do: `*.apps.<cluster>` | Point both names at the ingress controller |
 | Disk space (a default StorageClass) | Built in (`local-path`) | Built in | Built in, or set `postgres.storage.className` |
-| Images it can pull | The dev registry `localhost:5000` | A registry it can reach (Docker Hub) and a pull secret | Same as OpenShift |
+| Images it can pull | The dev registry `localhost:5000` (`make build`) | Its internal registry (`scripts/build-openshift.sh` builds there), or a registry it can reach | A registry it can reach, and a pull secret in `imagePullSecrets` |
 
 The chart needs no cluster-admin rights: it creates no CRDs, no cluster roles and no cluster-wide objects.
 
@@ -70,7 +70,7 @@ The same command also upgrades an existing install. Add a flag only when it appl
 | --- | --- |
 | `--set testUsers=true` | Test clusters. Creates the users `dev1`, `admin1`, `both1`, `norole1`, which the automated tests use. Never in production |
 | `--set passwords.existingSecret=<name>` | Production. Passwords come from your own Secret instead of the built-in defaults ([details](operations.md#passwords)) |
-| `--set api.enabled=false --set web.enabled=false` | OpenShift, until the API and web images are on Docker Hub. Installs only Keycloak and PostgreSQL |
+| `--set api.enabled=false --set web.enabled=false` | The cluster cannot pull the API and web images yet. Installs only Keycloak and PostgreSQL |
 
 If something is wrong, the chart stops before changing anything and says what to fix: a missing address,
 a placeholder like `<apps-domain>`, a misspelled setting, a malformed image name, or a passwords Secret

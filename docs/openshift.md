@@ -1,31 +1,84 @@
 # OpenShift (`ai-platfom-poc`)
 
-Same chart, templates and `values.yaml` as every other cluster; only the hostnames come from the install command. The chart's Ingresses become edge Routes on the router certificate
-(D32). Namespace-admin is enough (no CRDs, no cluster objects, no fixed UIDs). The Rust API is the token check,
-as on every cluster (D30).
+Installing Catalyx Core on OpenShift, step by step. Same chart, templates and `values.yaml` as every other
+cluster; only the addresses come from the install command. The chart's Ingresses become edge Routes on the
+router certificate (D32). Namespace-admin is enough: no CRDs, no cluster objects, no fixed UIDs. The general
+install guide is [install.md](install.md).
 
-## Phase 1 — Keycloak + Postgres (now)
+The API and web images are built **inside OpenShift** from the same Dockerfiles as on the laptop
+(`scripts/build-openshift.sh`, D35). Keycloak and PostgreSQL use their official public images.
 
-`api` and `web` stay off (`--set api.enabled=false --set web.enabled=false`) until their images are on Docker Hub (D11).
+## 1. Log in
 
-1. `export KUBECONFIG=~/.kube/openshift && oc login --web --server=https://api.<cluster>:6443`
-2. Apps domain: `APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')`
-3. Install and check:
-   ```bash
-   helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
-     --set hosts.app=catalyx-ai-platfom-poc.$APPS --set hosts.identity=id-ai-platfom-poc.$APPS \
-     --set testUsers=true --set api.enabled=false --set web.enabled=false --wait --timeout 15m
-   tests/acceptance/identity.sh          # CA_CERT=<file> if the router certificate is not publicly trusted
-   ```
-4. The router made one edge Route per Ingress path: `oc get routes` (termination `edge`, `Redirect`).
-5. Pods must show SCC `restricted-v2`:
-   `oc get pod -o custom-columns=NAME:.metadata.name,SCC:.metadata.annotations.openshift\.io/scc`
+```bash
+export KUBECONFIG=~/.kube/openshift
+oc login --web --server=https://api.<cluster>:6443
+oc project ai-platfom-poc
+APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')   # the apps domain
+```
 
-## Phase 2 — API and web (after Docker Hub)
+A separate kubeconfig keeps OpenShift and the laptop's K3s apart.
 
-1. `docker login`, then `REGISTRY=docker.io/<account> scripts/build.sh`: writes the digests into `values.yaml`,
-   so every cluster runs the same digest.
-2. Pull secret `dockerhub-pull` (read-only token) in the namespace of every cluster:
-   `kubectl create secret docker-registry dockerhub-pull --docker-server=docker.io --docker-username=<account> --docker-password=<token>`;
-   in `values.yaml`: `imagePullSecrets: [{ name: dockerhub-pull }]`. Drop the `api`/`web` flags from the command.
-3. Same helm command, then `tests/acceptance/api.sh` (401s must come from `api`) and `tests/e2e/run.sh`.
+## 2. Build the API and web images on OpenShift
+
+```bash
+scripts/build-openshift.sh
+```
+
+It does on OpenShift what `scripts/build.sh` does on the laptop:
+
+| Step | How |
+| --- | --- |
+| Checks | Stops if `KUBECONFIG` is not an OpenShift cluster, if you may not create builds in the namespace, or if `api/` or `web/` has uncommitted changes |
+| Build objects | Creates or updates, per image, an ImageStream and a BuildConfig `catalyx-api` / `catalyx-web` (Docker strategy, binary source) |
+| Source | `git archive` of the committed `api/` and `web/` folders is uploaded, so each image matches a commit exactly |
+| Build | OpenShift builds the image with the repository's Dockerfile and the same build args (`APP_VERSION`, `GIT_COMMIT`); the log streams to your terminal |
+| Result | The image goes to OpenShift's internal registry, tagged `latest` and with the commit. Its digest is written into `charts/catalyx/values.yaml`, e.g. `image-registry.openshift-image-registry.svc:5000/ai-platfom-poc/catalyx-api@sha256:…` |
+
+Then commit `values.yaml`. Pods in the same namespace pull from the internal registry without a pull secret.
+
+Settings, as environment variables: `NAMESPACE` (default `ai-platfom-poc`), `BUILD_MEMORY` (memory limit of a
+build pod, default `4Gi`, the Rust build needs it), `BUILD_TIMEOUT` (seconds per build, default 3600).
+
+What the cluster must allow (usual defaults; ask the cluster admins if a check fails):
+
+- Docker-strategy builds for project users (the `system:build-strategy-docker` cluster role).
+- Builds that pull the base images from `docker.io` and `gcr.io` (`rust`, `node`, `nginx-unprivileged`,
+  `distroless`). Without internet access, point the `FROM` lines at a mirror.
+- A build pod with 4 GiB of memory within the namespace quota, or a smaller `BUILD_MEMORY`.
+
+See the builds: `oc get builds`, `oc logs -f build/<name>`, `oc get istag`.
+
+## 3. Install
+
+```bash
+helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
+  --set hosts.app=catalyx-ai-platfom-poc.$APPS \
+  --set hosts.identity=id-ai-platfom-poc.$APPS \
+  --set testUsers=true \
+  --wait --timeout 15m
+```
+
+`testUsers=true` only on a test project (the automated tests need it). Without built images, add
+`--set api.enabled=false --set web.enabled=false` to install only Keycloak and PostgreSQL.
+
+## 4. Check
+
+```bash
+helm test catalyx -n ai-platfom-poc
+tests/acceptance/identity.sh        # CA_CERT=<file> if the router certificate is not publicly trusted
+tests/acceptance/api.sh             # every 401 must come from the API
+tests/e2e/run.sh                    # browser tests
+oc get routes                       # one edge Route per Ingress path, http redirected
+oc get pod -o custom-columns=NAME:.metadata.name,SCC:.metadata.annotations.openshift\.io/scc   # restricted-v2
+```
+
+## Laptop and OpenShift share one values.yaml
+
+`values.yaml` holds the image digests of the **last build**: `make build` writes the laptop's registry
+(`localhost:5000`), `scripts/build-openshift.sh` writes OpenShift's internal registry. Neither cluster can
+pull from the other's registry, so build for the cluster you install to, then install.
+
+The long-term fix is one registry that every cluster can reach (Docker Hub or the company registry, D11):
+build once with `REGISTRY=<registry>/<account> scripts/build.sh`, add a pull secret to `imagePullSecrets`, and
+every cluster runs the same digest.
