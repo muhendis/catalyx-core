@@ -12,7 +12,9 @@ panel, behind a company sign-in. It provides the parts every later feature needs
 - **An API that enforces them** (Rust).
 - **One way to install it** on any cluster (a Helm chart).
 
-Model hosting and workspaces will be built on top of it.
+The goal built on top of it: developers **deploy by chat**. They ask Catalyx for a model, an agent, an MCP
+server, a REST API or a workspace; Catalyx prepares the change, a Catalyx admin approves it, and only then is
+it merged and rolled out.
 
 ## What a user sees today
 
@@ -23,8 +25,9 @@ Model hosting and workspaces will be built on top of it.
 | Someone with both roles | Both panels |
 | Someone without a role | A "No access" page that says which role to ask for |
 
-Before signing in, the landing page explains what developers build on Catalyx: models, agents, MCP servers and
-REST APIs. The menu lists **Models**, **Agents**, **MCP servers**, **REST APIs** and **Workspace**, marked *Coming
+Before signing in, a one-screen landing page states the goal (ask in chat, an admin approves, the change is
+merged and rolled out) with a sample conversation marked *Preview*. The menu lists **Chat**, **Models**,
+**Agents**, **MCP servers**, **REST APIs** and **Workspaces**, and **Approvals** for admins, all marked *Coming
 soon*. The UI uses the Vodafone palette, has a day/night toggle (it follows the system until the user picks one)
 and works on small screens.
 
@@ -63,6 +66,8 @@ and works on small screens.
 
 Not started; each needs a decision first:
 
+- Deploy by chat with admin approval: a chat that turns a request into a change, an approval queue for Catalyx
+  admins, and a merge that rolls the approved change out.
 - Model hosting, behind `catalyx-model-host`.
 - A Catalyx console in the Admin panel that grants only allowed permissions through the API, replacing the
   Keycloak console for admins.

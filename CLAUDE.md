@@ -101,5 +101,5 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
 - Changing the realm JSON does not update an existing realm (`--import-realm` skips it). Change it in Keycloak
   too, or delete the realm and restart Keycloak.
 - Commit messages end with the Co-Authored-By line the harness provides.
-- Web UI (D37): Vodafone palette via the CSS variables in `styles.css` (light and dark), no web fonts/CDNs/external
-  images, never redraw the Vodafone logo, keep `data-testid`s (the e2e tests use them). Rules: `docs/development.md`.
+- Web UI (D37): Vodafone palette via the CSS variables in `styles.css` (light and dark), nothing loaded from the internet (the
+  Inter font is bundled), no external images, never redraw the Vodafone logo, keep `data-testid`s (the e2e tests use them). Rules: `docs/development.md`.

@@ -18,6 +18,7 @@ import {
   ArrowRightIcon,
   BotIcon,
   BoxIcon,
+  ChatIcon,
   CheckIcon,
   CodeIcon,
   CommitIcon,
@@ -29,11 +30,13 @@ import {
   LockIcon,
   Logo,
   LogOutIcon,
+  MergeIcon,
   MinusIcon,
   MoonIcon,
   PlayIcon,
   PlugIcon,
   RefreshIcon,
+  SendIcon,
   ServerIcon,
   ShieldIcon,
   SunIcon,
@@ -94,28 +97,27 @@ export function App() {
 
 // ------------------------------------------------------------------ landing
 
-/** What developers deploy on Catalyx. */
-const CAPABILITIES = [
-  { icon: <BoxIcon />, title: "Models", text: "Serve open and in-house models behind a secure, versioned endpoint, sized to the GPUs they need." },
-  { icon: <BotIcon />, title: "Agents", text: "Run AI agents that call your models, tools and data, with the same sign-in and permissions." },
-  { icon: <PlugIcon />, title: "MCP servers", text: "Publish tools and data sources to agents over the Model Context Protocol." },
-  { icon: <ServerIcon />, title: "REST APIs", text: "Ship services with token checks and roles built in, from a commit to a running endpoint." },
+/** How a deployment happens on Catalyx: asked for in chat, approved by an admin, then merged and rolled out. */
+const FLOW = [
+  { icon: <ChatIcon />, title: "Ask in chat", text: "Describe what you need" },
+  { icon: <ShieldIcon />, title: "Admin approves", text: "Every change is reviewed" },
+  { icon: <MergeIcon />, title: "Merged and live", text: "Rolled out on the cluster" },
 ];
 
-/** What every deployment gets from the platform. */
+/** What every change gets from the platform. */
 const FOUNDATIONS = [
-  { icon: <KeyIcon />, title: "One company sign-in", text: "Keycloak with OpenID Connect; tokens stay in the browser's memory." },
-  { icon: <UsersIcon />, title: "Roles per person", text: "Admins grant each permission, such as hosting a model, to the people who need it." },
-  { icon: <HistoryIcon />, title: "Every change on record", text: "Who granted what and when is kept for 90 days." },
-  { icon: <HexIcon />, title: "Kubernetes and OpenShift", text: "One Helm chart, standard objects, namespace rights only." },
+  { icon: <KeyIcon />, text: "One company sign-in" },
+  { icon: <UsersIcon />, text: "Roles per person" },
+  { icon: <HistoryIcon />, text: "Every change on record" },
+  { icon: <HexIcon />, text: "Kubernetes and OpenShift" },
 ];
 
-/** The product preview on the landing page: sample deployments, not live data. */
-const PREVIEW = [
-  { icon: <BoxIcon />, name: "assistant-8b", kind: "Model", meta: "2 replicas · 1 GPU each", state: "Running" },
-  { icon: <BotIcon />, name: "support-agent", kind: "Agent", meta: "assistant-8b · 4 tools", state: "Running" },
-  { icon: <PlugIcon />, name: "crm-tools", kind: "MCP server", meta: "6 tools · read only", state: "Deploying" },
-  { icon: <ServerIcon />, name: "pricing-api", kind: "REST API", meta: "v1.4 · 2 replicas", state: "Running" },
+/** The sample change in the landing preview: not live data. */
+const SAMPLE_CHANGE = [
+  ["model", "assistant-8b"],
+  ["team", "support"],
+  ["replicas", "2"],
+  ["gpu", "1 per replica"],
 ];
 
 function Landing({ onSignIn }: { onSignIn: () => void }) {
@@ -129,13 +131,24 @@ function Landing({ onSignIn }: { onSignIn: () => void }) {
         <ThemeToggle />
       </header>
 
-      <section className="lp-hero">
+      <main className="lp-hero">
         <div className="lp-copy">
-          <h1>Build, deploy and run AI services in one place.</h1>
+          <h1>Deploy AI by chatting.</h1>
           <p className="lp-lead">
-            Catalyx takes models, agents, MCP servers and REST APIs from a commit to a running deployment on
-            Kubernetes and OpenShift, with sign-in and permissions built in.
+            Ask Catalyx for a model, an agent, an MCP server, a REST API or a workspace. It prepares the change, a
+            Catalyx admin approves it, and it is merged and rolled out on Kubernetes or OpenShift.
           </p>
+          <ol className="lp-flow">
+            {FLOW.map((f) => (
+              <li key={f.title}>
+                <span className="lp-flow-icon">{f.icon}</span>
+                <span>
+                  <b>{f.title}</b>
+                  <small>{f.text}</small>
+                </span>
+              </li>
+            ))}
+          </ol>
           <div className="lp-cta">
             <button className="btn btn-light btn-lg" data-testid="sign-in" onClick={onSignIn}>
               Sign in
@@ -147,79 +160,75 @@ function Landing({ onSignIn }: { onSignIn: () => void }) {
           </div>
         </div>
 
-        <figure className="preview" aria-label="Preview of the deployments view">
-          <div className="pv-bar">
+        <figure className="chat" aria-label="Preview: a model deployment asked for in chat">
+          <div className="chat-bar">
             <span className="pv-dots" aria-hidden="true">
               <i />
               <i />
               <i />
             </span>
-            <span className="pv-title">Deployments</span>
+            <span className="chat-title">Catalyx chat</span>
             <span className="pv-tag">Preview</span>
           </div>
-          <div className="pv-body">
-            <div className="pv-head">
-              <span>Name</span>
-              <span>Type</span>
-              <span>Status</span>
-            </div>
-            {PREVIEW.map((d) => (
-              <div className="pv-row" key={d.name}>
-                <span className="pv-name">
-                  <span className="pv-icon">{d.icon}</span>
-                  <span>
-                    <b>{d.name}</b>
-                    <small>{d.meta}</small>
-                  </span>
-                </span>
-                <span className="pv-kind">{d.kind}</span>
-                <span className={`pv-state${d.state === "Running" ? " ok" : " busy"}`}>
-                  <i />
-                  {d.state}
-                </span>
+          <div className="chat-body">
+            <div className="msg msg-user">Deploy assistant-8b for the support team: 2 replicas, 1 GPU each.</div>
+            <div className="msg msg-bot">
+              <span className="msg-avatar">
+                <Logo size={26} />
+              </span>
+              <div className="msg-content">
+                <p>Here is the change. It runs once a Catalyx admin approves it.</p>
+                <div className="change">
+                  <div className="change-head">
+                    <MergeIcon width={16} height={16} />
+                    <b>Change #142</b>
+                    <span className="change-name">Deploy model assistant-8b</span>
+                  </div>
+                  <div className="change-diff">
+                    {SAMPLE_CHANGE.map(([k, v]) => (
+                      <code key={k}>
+                        <i>+</i> {k}: {v}
+                      </code>
+                    ))}
+                  </div>
+                  <ol className="change-steps">
+                    <li className="done">
+                      <CheckIcon width={12} height={12} /> Requested
+                    </li>
+                    <li className="done">
+                      <CheckIcon width={12} height={12} /> Approved by an admin
+                    </li>
+                    <li className="done">
+                      <CheckIcon width={12} height={12} /> Merged
+                    </li>
+                    <li className="busy">
+                      <i /> Rolling out
+                    </li>
+                  </ol>
+                </div>
               </div>
-            ))}
+            </div>
           </div>
-          <figcaption>Sample deployments. Model, agent, MCP and API deployments roll out in stages.</figcaption>
+          <div className="chat-input" aria-hidden="true">
+            <span>Ask Catalyx to deploy a model, an agent or a workspace…</span>
+            <span className="chat-send">
+              <SendIcon width={15} height={15} />
+            </span>
+          </div>
+          <figcaption>Sample conversation. Deploying by chat, with admin approval, is coming next.</figcaption>
         </figure>
-      </section>
-
-      <section className="lp-band">
-        <div className="lp-inner">
-          <h2>What you deploy</h2>
-          <div className="lp-grid">
-            {CAPABILITIES.map((c) => (
-              <article key={c.title} className="lp-item">
-                <span className="lp-icon">{c.icon}</span>
-                <h3>{c.title}</h3>
-                <p>{c.text}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="lp-band lp-band-alt">
-        <div className="lp-inner">
-          <h2>What every deployment gets</h2>
-          <div className="lp-grid">
-            {FOUNDATIONS.map((c) => (
-              <article key={c.title} className="lp-item">
-                <span className="lp-icon lp-icon-quiet">{c.icon}</span>
-                <h3>{c.title}</h3>
-                <p>{c.text}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
+      </main>
 
       <footer className="lp-footer">
-        <div className="lp-brand">
-          <Logo size={24} />
-          <span>Catalyx</span>
-        </div>
-        <span>AI platform for developers</span>
+        <ul className="lp-facts">
+          {FOUNDATIONS.map((f) => (
+            <li key={f.text}>
+              {f.icon}
+              {f.text}
+            </li>
+          ))}
+        </ul>
+        <span className="lp-footer-note">AI platform for developers</span>
       </footer>
     </div>
   );
@@ -276,7 +285,15 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
               Admin
             </NavItem>
           )}
+          {isAdmin && (
+            <NavItem testId="nav-approvals" icon={<MergeIcon />} disabled>
+              Approvals
+            </NavItem>
+          )}
           <div className="nav-label">Deploy</div>
+          <NavItem testId="nav-chat" icon={<ChatIcon />} disabled>
+            Chat
+          </NavItem>
           <NavItem testId="nav-models" icon={<BoxIcon />} disabled>
             Models
           </NavItem>
@@ -290,7 +307,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
             REST APIs
           </NavItem>
           <NavItem testId="nav-workspace" icon={<LayersIcon />} disabled>
-            Workspace
+            Workspaces
           </NavItem>
         </nav>
 

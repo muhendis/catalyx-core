@@ -14,5 +14,6 @@ Latest stable on 2026-12-14. Infrastructure pins live in `scripts/infra-k3s.sh`;
 | Node (build) | 22 | `web/Dockerfile` |
 | Web runtime | `nginxinc/nginx-unprivileged:1-alpine` | `web/Dockerfile` |
 | React / Vite / TypeScript / oidc-client-ts | 19.3 / 8.4 / 7.0 / 3.5 | `web/package.json` |
+| Inter font (`@fontsource-variable/inter`, OFL) | 5.3.0 | `web/package.json` |
 | Playwright | 1.66.0 | `tests/e2e/package.json` |
 | Helm (laptop) | v4.3.3 | installed |

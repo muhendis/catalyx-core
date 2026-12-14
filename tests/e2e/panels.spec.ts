@@ -13,7 +13,7 @@ async function signIn(page: Page, username: string) {
 }
 
 async function expectComingSoon(page: Page) {
-  for (const id of ["nav-models", "nav-agents", "nav-mcp", "nav-apis", "nav-workspace"]) {
+  for (const id of ["nav-chat", "nav-models", "nav-agents", "nav-mcp", "nav-apis", "nav-workspace"]) {
     const item = page.getByTestId(id);
     await expect(item).toBeDisabled();
     await expect(item).toContainText("Coming soon");
@@ -24,6 +24,7 @@ test("developer sees Developer Panel and the Core API returns 200", async ({ pag
   await signIn(page, "dev1");
   await expect(page.getByTestId("developer-panel")).toBeVisible();
   await expect(page.getByTestId("nav-admin")).toHaveCount(0);
+  await expect(page.getByTestId("nav-approvals")).toHaveCount(0);
   await expect(page.getByTestId("roles")).toContainText("catalyx-developer");
   await page.getByTestId("run-core-check").click();
   await expect(page.getByTestId("core-result-status")).toHaveText("HTTP 200");
@@ -37,6 +38,7 @@ test("admin sees Admin Panel and the Admin API returns 200", async ({ page }) =>
   await expect(page.getByTestId("admin-result-status")).toHaveText("HTTP 200");
   await expect(page.getByTestId("admin-environment")).toHaveText(process.env.ENVIRONMENT ?? /.+/);
   await expect(page.getByTestId("keycloak-admin-link")).toHaveAttribute("href", /\/admin\/catalyx\/console\//);
+  await expect(page.getByTestId("nav-approvals")).toBeDisabled();
   await expectComingSoon(page);
 });
 

@@ -110,8 +110,9 @@ Two things the tests rely on:
 | --- | --- |
 | Colours only through the variables at the top of [`styles.css`](../web/src/styles.css) (Vodafone palette: VF Red for accents, greys for structure, secondary colours only for status), each defined for `light` and `dark` | One place to change the look; both themes stay complete |
 | The theme is `<html data-theme>`: set before the first paint by `index.html`, changed by the toggle ([`theme.ts`](../web/src/theme.ts)), stored in `localStorage` | No flash of the wrong theme; follows the system until the user picks one |
-| No web fonts, CDNs or external images: system fonts (the Vodafone typeface when installed, else Arial), inline SVG icons ([`icons.tsx`](../web/src/icons.tsx)) | The page works on clusters without internet access |
+| Nothing from the internet: the font is bundled into the build (the Vodafone typeface when installed, else Inter from `@fontsource-variable/inter`), icons are inline SVG ([`icons.tsx`](../web/src/icons.tsx)), no CDNs or external images | The page works on clusters without internet access |
 | The Vodafone logo is never redrawn; the Catalyx mark is our own. The official logo file goes in as an asset when we have it | Brand rules |
+| The landing page fits one screen on a desktop (no scrolling); smaller screens flow naturally | The first screen says everything: what Catalyx does and where to sign in |
 | Keep the `data-testid` attributes when changing the markup | The browser tests find elements by them |
 | Showing or hiding something by role is display only | The API checks every role again |
 

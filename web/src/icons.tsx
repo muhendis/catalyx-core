@@ -180,6 +180,25 @@ export const HexIcon = (p: P) => (
   </Icon>
 );
 
+export const ChatIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+  </Icon>
+);
+export const MergeIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="18" cy="18" r="3" />
+    <circle cx="6" cy="6" r="3" />
+    <path d="M6 21V9a9 9 0 0 0 9 9" />
+  </Icon>
+);
+export const SendIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M22 2 11 13" />
+    <path d="M22 2 15 22l-4-9-9-4z" />
+  </Icon>
+);
+
 /** The Catalyx mark: a dark tile with an open ring around a red core. Not the Vodafone logo. */
 export function Logo({ size = 32 }: { size?: number }) {
   return (

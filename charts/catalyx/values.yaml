@@ -39,7 +39,7 @@ imageRegistry: ""
 
 api:
   enabled: true
-  image: catalyx-api:b9fa9447934c
+  image: catalyx-api:661cddb3045a
   replicas: 1
   resources:
     requests: { cpu: 50m, memory: 32Mi }
@@ -47,7 +47,7 @@ api:
 
 web:
   enabled: true
-  image: catalyx-web:b9fa9447934c
+  image: catalyx-web:661cddb3045a
   replicas: 1
   resources:
     requests: { cpu: 25m, memory: 32Mi }
