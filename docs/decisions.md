@@ -24,7 +24,7 @@ Each line is a decision, the reason, and what would change it.
 | D10 | Images built locally with multi-stage Dockerfiles (`linux/amd64`), pushed to a local registry for K3s | No Rust toolchain needed on the laptop. |
 | D11 | **Later (deferred on 2026-12-14): push the same images to Docker Hub (private repos)** and point **both** K3s and OpenShift at them by digest; `localhost:5000` is for dev iterations only | Harbor was dropped. Private because the code is internal; clusters pull with a read-only token pull secret. Both clusters on Docker Hub makes the "same digest" requirement literal. Fallback if OpenShift cannot reach docker.io: build from the same Dockerfiles inside OpenShift (BuildConfig) and compare by commit instead of digest. |
 | D12 | Dockerfiles are OpenShift-safe: non-root numeric UID, group 0, ports > 1024 | Same image everywhere. |
-| D13 | **The chart generates its secrets** (Secret `catalyx-secrets`, `lookup` keeps them across upgrades, `resource-policy: keep` on uninstall); no `.env`, no Sealed/External Secrets | One `helm upgrade --install`, nothing to prepare. |
+| D13 | **Static default passwords in values** (`passwords` in `values.yaml`, overridden per environment) written to Secret `catalyx-secrets`; no random generation, no `.env`, no Sealed/External Secrets. Changing a password on a live install: `docs/operations.md` | Owner (2026-12-14): known passwords, the same on every install, no secret lookups. Was: generated once with `lookup`. Trade-off accepted: the defaults are in Git, so real environments override them. |
 | D14 | Versions pinned to latest stable at start, recorded in `docs/versions.md` | Reproducibility. |
 
 ## Identity

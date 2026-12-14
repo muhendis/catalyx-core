@@ -2,6 +2,4 @@ Catalyx ({{ .Values.environment }})
   App:       https://{{ .Values.hosts.app }}
   Keycloak:  https://{{ .Values.hosts.identity }}/admin   (user catalyx-kc-admin)
 
-Passwords (Keycloak admin, test users dev1/admin1/both1/norole1):
-  kubectl -n {{ .Release.Namespace }} get secret catalyx-secrets -o jsonpath='{.data.keycloak-admin-password}' | base64 -d
-  kubectl -n {{ .Release.Namespace }} get secret catalyx-secrets -o jsonpath='{.data.test-password}' | base64 -d
+Passwords: values "passwords" (Secret catalyx-secrets)

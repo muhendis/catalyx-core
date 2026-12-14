@@ -11,7 +11,8 @@
     "web",
     "keycloak",
     "postgres",
-    "testUsers"
+    "testUsers",
+    "passwords"
   ],
   "definitions": {
     "host": {
@@ -79,6 +80,11 @@
       "additionalProperties": {
         "type": "string"
       }
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "pattern": "^[^\\s'\"\\\\$`]+$"
     }
   },
   "properties": {
@@ -354,6 +360,30 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        }
+      }
+    },
+    "passwords": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "postgres",
+        "keycloakAdmin",
+        "keycloakBootstrap",
+        "testUsers"
+      ],
+      "properties": {
+        "postgres": {
+          "$ref": "#/definitions/password"
+        },
+        "keycloakAdmin": {
+          "$ref": "#/definitions/password"
+        },
+        "keycloakBootstrap": {
+          "$ref": "#/definitions/password"
+        },
+        "testUsers": {
+          "$ref": "#/definitions/password"
         }
       }
     }

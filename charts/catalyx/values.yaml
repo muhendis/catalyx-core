@@ -65,6 +65,15 @@ postgres:
     size: 2Gi
     className: ""            # "" = the cluster's default StorageClass
 
+# Static default passwords; override them in the environment file outside a POC.
+# Postgres and Keycloak take them at first install. To change one later, change it in
+# the running service as well (docs/operations.md), then here.
+passwords:
+  postgres: Catalyx-Postgres-2026          # database user keycloak
+  keycloakAdmin: Catalyx-Admin-2026        # Keycloak admin console, user catalyx-kc-admin
+  keycloakBootstrap: Catalyx-Bootstrap-2026  # temporary admin, deleted by the admin job
+  testUsers: Catalyx-Test-2026             # dev1, admin1, both1, norole1 (with testUsers: true)
+
 # Test users dev1/admin1/both1/norole1 and the acceptance clients in the realm.
 # tests/acceptance and tests/e2e need them. Keep off in production.
 testUsers: false

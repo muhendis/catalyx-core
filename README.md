@@ -36,8 +36,9 @@ anything is applied. An environment file sets only what differs.
 | Security | `podSecurityContext` (empty: OpenShift assigns UIDs; set `fsGroup` only where storage needs it), `networkPolicy` (Postgres only from Keycloak) |
 | Metadata | `commonLabels`, `podAnnotations` |
 | Test data | `testUsers` (off by default; the acceptance and e2e tests need it) |
+| Passwords | `passwords` (static defaults; override per environment) |
 
-Check an install with `helm test catalyx -n ai-platfom-poc`. Passwords are generated on install; `helm status catalyx -n ai-platfom-poc` shows how to read them.
+Check an install with `helm test catalyx -n ai-platfom-poc`. Passwords are static defaults in `values.yaml` (`passwords`); see [docs/operations.md](docs/operations.md).
 
 ## K3s on this laptop
 

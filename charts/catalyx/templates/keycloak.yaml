@@ -28,7 +28,7 @@ spec:
   selector:
     matchLabels: {{- include "catalyx.select" "keycloak" | nindent 6 }}
   template:
-    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "keycloak" "annotations" (dict "checksum/realm" ($realmJson | sha256sum))) | nindent 6 }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "keycloak" "annotations" (dict "checksum/realm" ($realmJson | sha256sum) "checksum/passwords" (.Values.passwords | toJson | sha256sum))) | nindent 6 }}
     spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
       {{- include "catalyx.spread" (dict "name" "keycloak" "replicas" .Values.keycloak.replicas) | nindent 6 }}

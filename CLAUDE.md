@@ -19,7 +19,7 @@ agreed with the owner, including the ones that look odd.
 | `scripts/build.sh` | Build + push api/web, write the digests into `values-k3s.yaml` (or `VALUES=...`) |
 | `scripts/registry-local.sh` | Dev registry on 127.0.0.1:5000 |
 | `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/identity.sh`, `e2e/` (Playwright in a container) |
-| `docs/` | `decisions.md` (why), `versions.md` (pins), `openshift.md` (OpenShift steps) |
+| `docs/` | `decisions.md` (why), `versions.md` (pins), `openshift.md` (OpenShift steps), `operations.md` (passwords) |
 
 ## Install
 
@@ -52,8 +52,9 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx -f charts/catal
   purpose (official image adapts). `podSecurityContext` (e.g. `fsGroup`) is only for Kubernetes storage that
   needs it; never set it in `values-openshift.yaml`. Do not add a subchart that pins UIDs (why keycloakx was dropped: D15).
 - **Fixed resource names `catalyx-*`**, one install per namespace. Scripts, tests and the realm rely on them.
-- **The chart owns its secrets** (`catalyx-secrets`, generated once, kept by `lookup` and `resource-policy: keep`).
-  Never put credentials in values or Git.
+- **Static passwords from values** (`passwords`, defaults in `values.yaml`, owner's choice 2026-12-14). The chart
+  writes them to Secret `catalyx-secrets`; no random generation, no `lookup`. Postgres and Keycloak keep the
+  password they started with: changing one on a live install follows `docs/operations.md`.
 - **The Gateway and its TLS are platform, not app.** The chart only attaches HTTPRoutes to an existing Gateway
   (`httpRoute.gateway`, default `catalyx-gateway`/listener `https` in the release namespace).
 - **Role checks live in Rust.** kgateway (`httpRoute.kgatewayJwt`) checks signature/iss/aud/exp; Rust validates
