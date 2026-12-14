@@ -93,6 +93,39 @@ test("a task typed on Home opens a draft chat with the preview reply", async ({ 
   await expect(conversation.getByTestId("message-bot")).toContainText("This is a preview, so nothing was started.");
 });
 
+test("the user menu shows account items, admin settings only to admins, and signs out", async ({ page }) => {
+  await signIn(page, "dev1");
+  const button = page.getByTestId("user-menu-button");
+  await button.click();
+  const menu = page.getByTestId("user-menu");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByTestId("menu-my-access")).toBeFocused();
+  await expect(menu.getByTestId("menu-account")).toHaveAttribute("href", /\/realms\/catalyx\/account\/$/);
+  await expect(menu.getByTestId("menu-systems")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await button.click();
+  await page.getByTestId("menu-my-access").click();
+  await expect(page.getByTestId("developer-panel")).toBeVisible();
+  await button.click();
+  await page.getByTestId("sign-out").click();
+  await expect(page.getByTestId("sign-in")).toBeVisible();
+});
+
+test("admin opens Connected systems from the user menu and sees live status", async ({ page }) => {
+  await signIn(page, "admin1");
+  await page.getByTestId("user-menu-button").click();
+  await expect(page.getByTestId("menu-users")).toHaveAttribute("href", /\/admin\/catalyx\/console\//);
+  await page.getByTestId("menu-systems").click();
+  await expect(page.getByTestId("connected-systems")).toBeVisible();
+  await expect(page.getByTestId("system-identity-status")).toHaveText("Connected");
+  await expect(page.getByTestId("system-api-status")).toHaveText("Connected");
+  for (const id of ["git", "rollout", "llm"]) {
+    await expect(page.getByTestId(`system-${id}-status`)).toHaveText("Not connected yet");
+  }
+});
+
 test("day/night toggle switches the theme and remembers it", async ({ page }) => {
   // The toggle is in the signed-in app; the landing page always uses its own dark look.
   await signIn(page, "dev1");

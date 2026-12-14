@@ -6,13 +6,15 @@ import {
   ROLE_DEVELOPER,
   completeSignIn,
   createUserManager,
+  keycloakAccountUrl,
   keycloakAdminUrl,
   loadConfig,
   rolesFromToken,
   type RuntimeConfig,
 } from "./auth";
-import { callApi, type ApiResult } from "./api";
+import { callApi, type AdminStatus, type ApiResult } from "./api";
 import { useTheme } from "./theme";
+import { ConnectedSystems, UserMenu } from "./account";
 import {
   ActivityIcon,
   ArrowRightIcon,
@@ -31,7 +33,6 @@ import {
   LayersIcon,
   LockIcon,
   Logo,
-  LogOutIcon,
   MergeIcon,
   MinusIcon,
   MoonIcon,
@@ -380,7 +381,8 @@ type View =
   | "admin"
   | "agents"
   | "software"
-  | "hardware";
+  | "hardware"
+  | "systems";
 
 const TITLES: Record<View, string> = {
   home: "Home",
@@ -393,10 +395,11 @@ const TITLES: Record<View, string> = {
   agents: "Platform agents",
   software: "Software layer",
   hardware: "Hardware layer",
+  systems: "Connected systems",
 };
 
 /** Views wired to the API today; every other view shows sample data. */
-const LIVE: View[] = ["developer", "admin"];
+const LIVE: View[] = ["developer", "admin", "systems"];
 
 function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user: User }) {
   const roles = useMemo(() => rolesFromToken(user.access_token, cfg.roleClient), [user, cfg]);
@@ -481,24 +484,21 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
         </nav>
 
         <div className="sidebar-footer">
-          <div className="user-card">
-            <Avatar name={username} />
-            <div className="user-meta">
-              <div className="user-name" data-testid="username">{username}</div>
-              <div className="user-sub">
-                {roles.length} {roles.length === 1 ? "role" : "roles"}
-              </div>
-            </div>
-            <button
-              className="icon-btn"
-              data-testid="sign-out"
-              title="Sign out"
-              aria-label="Sign out"
-              onClick={() => mgr.signoutRedirect()}
-            >
-              <LogOutIcon />
-            </button>
-          </div>
+          <UserMenu
+            username={username}
+            email={user.profile.email}
+            roles={roles}
+            roleLabel={isDev && isAdmin ? "Developer · Admin" : isAdmin ? "Admin" : isDev ? "Developer" : "No role yet"}
+            isDev={isDev}
+            isAdmin={isAdmin}
+            environment={cfg.environment}
+            accountUrl={keycloakAccountUrl(cfg)}
+            adminUrl={keycloakAdminUrl(cfg)}
+            onMyAccess={() => go("developer")}
+            onSystems={() => go("systems")}
+            onOverview={() => go("admin")}
+            onSignOut={() => mgr.signoutRedirect()}
+          />
         </div>
       </aside>
 
@@ -552,6 +552,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           {isAdmin && view === "agents" && <PlatformAgents />}
           {isAdmin && view === "software" && <SoftwareLayer />}
           {isAdmin && view === "hardware" && <HardwareLayer />}
+          {isAdmin && view === "systems" && <ConnectedSystems user={user} cfg={cfg} />}
         </div>
         <PreviewToast />
       </main>
@@ -734,13 +735,6 @@ function AdminPanel({ user, cfg }: { user: User; cfg: RuntimeConfig }) {
       </div>
     </section>
   );
-}
-
-interface AdminStatus {
-  environment: string;
-  version: string;
-  commit: string;
-  core: { api: string; keycloak_jwks: string; keycloak_jwks_keys?: number };
 }
 
 const ROLE_ICONS: Record<string, ReactNode> = {

@@ -1,6 +1,6 @@
 # Overview
 
-What Catalyx Core is, what it does today, and what comes next. Status as of 2026-12-14.
+What Catalyx Core is, what it does today, and what comes next. Status as of 2026-12-15.
 
 ## What it is
 
@@ -28,6 +28,13 @@ for changes that wait for approval. A **New task** button in the sidebar always 
 | Catalyx admin (group `catalyx-admins`) | **Overview**: the environment, the API's version and commit, whether the API and Keycloak are healthy, and an *Access management* card that opens Keycloak's console to grant permissions | Home, **Chats**, **Approvals** (approve or reject a prod change), **Platform agents**, **Software layer**, **Hardware layer** |
 | Someone with both roles | Both | Both |
 | Someone without a role | A "No access" page that says which role to ask for, and no menu | — |
+
+The **user card** at the bottom of the sidebar opens a menu: the user's name, email and roles, *My access*
+(developers), *Password and sessions* (Keycloak's account page), and *Sign out*. For Catalyx admins it also
+holds **Admin settings**: **Connected systems**, *Users and roles* (Keycloak's admin console) and *Platform
+overview*. Connected systems is live: it shows whether the API reaches Keycloak (signing keys loaded), the
+API's version and commit, what PostgreSQL holds, and lists the Git server, rollout and LLM endpoint as *not
+connected yet* until deploying by chat gets its backend.
 
 **Preview screens** show how deploying by chat will work, with sample data: a *Preview* tag in the top bar,
 a note on every screen, and actions that only say nothing changed. A task typed on Home opens a draft chat that says nothing

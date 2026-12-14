@@ -13,6 +13,12 @@ const NAV: [string, string][] = [
   ["nav-software", "software-layer"],
   ["nav-hardware", "hardware-layer"],
 ];
+/** Items of the user menu that open a screen in the app: [menu item testid, screen testid]. */
+const MENU: [string, string][] = [
+  ["menu-systems", "connected-systems"],
+  ["menu-overview", "admin-panel"],
+  ["menu-my-access", "developer-panel"],
+];
 const OUT = process.env.OUT ?? "out";
 
 async function signIn(page: Page) {
@@ -72,6 +78,22 @@ for (const run of RUNS) {
       await page.mouse.move(2, run.viewport.height - 2);
       await page.waitForTimeout(400);
       await page.screenshot({ path: `${OUT}/${run.name}-${view}.png`, fullPage: view !== "chats" });
+    }
+
+    // The user menu: open, screenshot, then each in-app admin setting it leads to.
+    await page.getByTestId("user-menu-button").click();
+    await expect(page.getByTestId("user-menu")).toBeVisible();
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: `${OUT}/${run.name}-user-menu.png` });
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("user-menu")).toHaveCount(0);
+    for (const [item, view] of MENU) {
+      await page.getByTestId("user-menu-button").click();
+      await page.getByTestId(item).click();
+      await expect(page.getByTestId(view), `menu ${item}`).toBeVisible();
+      await page.mouse.move(2, run.viewport.height - 2);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${OUT}/${run.name}-${view}.png`, fullPage: true });
     }
 
     console.log(`${run.name}: ${nav.length} screens, ${nav.length ** 2} transitions, ${actions} preview actions, ${errors.length} errors`);

@@ -569,18 +569,86 @@ nav { display: flex; flex-direction: column; gap: 2px; }
 .nav-text { flex: 1; }
 
 .sidebar-footer { margin-top: auto; }
+.user-menu { position: relative; }
 .user-card {
   display: flex;
   align-items: center;
   gap: 0.7rem;
-  padding: 0.65rem;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  padding: 0.6rem 0.65rem;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
 }
-.user-meta { flex: 1; min-width: 0; }
+.user-card:hover, .user-card[aria-expanded="true"] { border-color: var(--border-strong); background: var(--surface); }
+.user-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .user-name { font-weight: 650; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-sub { font-size: 0.78rem; color: var(--muted); }
+.user-chevron { flex: none; width: 16px; height: 16px; color: var(--subtle); transform: rotate(-90deg); transition: transform 0.15s; }
+.user-card[aria-expanded="true"] .user-chevron { transform: rotate(90deg); }
+
+.menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 40;
+  width: 288px;
+  max-width: calc(100vw - 24px);
+  padding: 0.4rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 24px 48px -16px rgba(0, 0, 0, 0.32);
+  animation: menu-in 0.14s ease-out;
+}
+@keyframes menu-in { from { opacity: 0; transform: translateY(6px); } }
+.menu-profile { display: flex; gap: 0.75rem; padding: 0.6rem 0.55rem 0.7rem; }
+.menu-profile .min0 { display: flex; flex-direction: column; gap: 0.15rem; }
+.menu-profile .chips { margin-top: 0.4rem; }
+.menu-name { font-weight: 700; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-sep { height: 1px; margin: 0.35rem 0.2rem; background: var(--border); }
+.menu-label { font-size: 0.74rem; font-weight: 650; color: var(--subtle); padding: 0.35rem 0.6rem 0.25rem; }
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  min-height: 38px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 550;
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  background: none;
+  border: none;
+  border-radius: 9px;
+  padding: 0 0.6rem;
+  cursor: pointer;
+}
+.menu-item > svg { flex: none; width: 17px; height: 17px; color: var(--muted); }
+.menu-item > span { flex: 1; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--surface-2); outline: none; }
+.menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.menu-item > .menu-ext { width: 14px; height: 14px; color: var(--subtle); }
+.menu-danger, .menu-danger > svg { color: var(--bad); }
+.menu-foot { display: flex; align-items: center; gap: 0.45rem; font-size: 0.76rem; color: var(--subtle); padding: 0.45rem 0.6rem 0.3rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.menu-foot .dot { background: var(--ok-dot); }
+
+/* connected systems */
+.sys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.25rem; }
+.sys-card { display: flex; flex-direction: column; gap: 0.9rem; padding: 1.1rem 1.2rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.sys-head { display: flex; align-items: center; gap: 0.75rem; }
+.sys-head .min0 { flex: 1; display: flex; flex-direction: column; }
+.sys-head b { font-weight: 680; }
+.sys-head small { font-size: 0.82rem; }
+.sys-props { grid-template-columns: 104px minmax(0, 1fr); gap: 0.45rem 0.9rem; font-size: 0.86rem; padding-top: 0.85rem; border-top: 1px solid var(--border); }
+.sys-link { align-self: flex-start; }
 
 .avatar {
   display: inline-grid;
@@ -1207,6 +1275,7 @@ button.banner:hover { border-color: var(--busy-dot); }
   .nav-label { display: none; }
   .nav-item { width: auto; flex: none; }
   .env-badge { display: none; }
+  .menu { bottom: auto; top: calc(100% + 8px); width: 100%; }
   .chats { grid-template-columns: minmax(0, 1fr); height: auto; }
   .chat-list { border-right: none; border-bottom: 1px solid var(--border); max-height: 220px; }
   .conv-body { overflow: visible; }

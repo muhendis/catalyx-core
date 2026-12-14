@@ -72,3 +72,8 @@ export function keycloakAdminUrl(cfg: RuntimeConfig): string {
   // The catalyx realm's own admin console: Catalyx admins sign in with their Catalyx account.
   return `${base}/admin/catalyx/console/#/catalyx/users`;
 }
+
+/** Keycloak's account console for the signed-in user: password, sign-in sessions, two-factor. */
+export function keycloakAccountUrl(cfg: RuntimeConfig): string {
+  return `${cfg.authority.replace(/\/$/, "")}/account/`;
+}
