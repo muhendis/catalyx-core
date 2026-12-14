@@ -10,28 +10,13 @@
     "api",
     "web",
     "keycloak",
-    "postgres"
+    "postgres",
+    "testUsers"
   ],
   "definitions": {
     "host": {
       "type": "string",
       "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
-    },
-    "component": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "enabled",
-        "image"
-      ],
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "image": {
-          "$ref": "#/definitions/image"
-        }
-      }
     },
     "image": {
       "type": "string",
@@ -40,6 +25,60 @@
     "name": {
       "type": "string",
       "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"
+    },
+    "quantity": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "pattern": "^[0-9]+(\\.[0-9]+)?(m|Mi|Gi|Ki|Ti|M|G|K)?$"
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cpu": {
+              "$ref": "#/definitions/quantity"
+            },
+            "memory": {
+              "$ref": "#/definitions/quantity"
+            },
+            "ephemeral-storage": {
+              "$ref": "#/definitions/quantity"
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cpu": {
+              "$ref": "#/definitions/quantity"
+            },
+            "memory": {
+              "$ref": "#/definitions/quantity"
+            },
+            "ephemeral-storage": {
+              "$ref": "#/definitions/quantity"
+            }
+          }
+        }
+      }
+    },
+    "replicas": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+    },
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
     }
   },
   "properties": {
@@ -106,14 +145,59 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "annotations": {
+          "$ref": "#/definitions/stringMap"
         }
       }
     },
     "api": {
-      "$ref": "#/definitions/component"
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "image",
+        "replicas",
+        "resources"
+      ],
+      "properties": {
+        "image": {
+          "$ref": "#/definitions/image"
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "replicas": {
+          "$ref": "#/definitions/replicas"
+        }
+      }
     },
     "web": {
-      "$ref": "#/definitions/component"
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "image",
+        "replicas",
+        "resources"
+      ],
+      "properties": {
+        "image": {
+          "$ref": "#/definitions/image"
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "replicas": {
+          "$ref": "#/definitions/replicas"
+        }
+      }
     },
     "imagePullSecrets": {
       "type": "array",
@@ -134,11 +218,36 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "image"
+        "image",
+        "replicas",
+        "logLevel",
+        "resources"
       ],
       "properties": {
         "image": {
           "$ref": "#/definitions/image"
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "replicas": {
+          "$ref": "#/definitions/replicas"
+        },
+        "logLevel": {
+          "enum": [
+            "fatal",
+            "error",
+            "warn",
+            "info",
+            "debug",
+            "trace",
+            "FATAL",
+            "ERROR",
+            "WARN",
+            "INFO",
+            "DEBUG",
+            "TRACE"
+          ]
         }
       }
     },
@@ -147,6 +256,7 @@
       "additionalProperties": false,
       "required": [
         "image",
+        "resources",
         "storage"
       ],
       "properties": {
@@ -168,6 +278,9 @@
               "type": "string"
             }
           }
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
         }
       }
     },
@@ -198,6 +311,49 @@
             "Always",
             "OnRootMismatch"
           ]
+        }
+      }
+    },
+    "testUsers": {
+      "type": "boolean"
+    },
+    "imagePullPolicy": {
+      "enum": [
+        "IfNotPresent",
+        "Always",
+        "Never"
+      ]
+    },
+    "priorityClassName": {
+      "type": "string"
+    },
+    "nodeSelector": {
+      "$ref": "#/definitions/stringMap"
+    },
+    "tolerations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "affinity": {
+      "type": "object"
+    },
+    "commonLabels": {
+      "$ref": "#/definitions/stringMap"
+    },
+    "podAnnotations": {
+      "$ref": "#/definitions/stringMap"
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
         }
       }
     }

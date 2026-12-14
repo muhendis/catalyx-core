@@ -11,6 +11,7 @@ spec:
   backoffLimit: 3
   activeDeadlineSeconds: 900
   template:
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "keycloak-admin") | nindent 6 }}
     spec:
       restartPolicy: Never
       {{- include "catalyx.podSecurity" . | nindent 6 }}

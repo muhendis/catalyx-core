@@ -15,14 +15,14 @@ metadata:
   name: catalyx-api
   labels: {{- include "catalyx.labels" . | nindent 4 }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.api.replicas }}
   selector:
     matchLabels: {{- include "catalyx.select" "api" | nindent 6 }}
   template:
-    metadata:
-      labels: {{- include "catalyx.select" "api" | nindent 8 }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "api") | nindent 6 }}
     spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
+      {{- include "catalyx.spread" (dict "name" "api" "replicas" .Values.api.replicas) | nindent 6 }}
       containers:
         - name: api
           image: {{ .Values.api.image }}
@@ -40,7 +40,5 @@ spec:
           readinessProbe:
             httpGet: { path: /readyz, port: 8081 }   # ready once Keycloak keys are loaded
             periodSeconds: 5
-          resources:
-            requests: { cpu: 50m, memory: 32Mi }
-            limits: { memory: 128Mi }
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
 {{- end }}

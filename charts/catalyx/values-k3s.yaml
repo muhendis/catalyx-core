@@ -9,6 +9,8 @@ httpRoute:
   enabled: true
   jwt: true
 
+testUsers: true              # tests/acceptance and tests/e2e
+
 api:
   image: localhost:5000/catalyx-core/api@sha256:7d388ee2f30861e47c0a9aa8aac35d2911d3cf8eabf4a8e51946c579fad29776
 

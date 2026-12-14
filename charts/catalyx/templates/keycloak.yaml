@@ -1,3 +1,12 @@
+{{- /* Realm from Git; without testUsers, the test users and acceptance clients are left out. */ -}}
+{{- $realm := .Files.Get "files/realm-catalyx.json" | fromJson -}}
+{{- if not .Values.testUsers -}}
+{{- $_ := unset $realm "users" -}}
+{{- $clients := list -}}
+{{- range $realm.clients }}{{ if not (hasPrefix "catalyx-acceptance" .clientId) }}{{ $clients = append $clients . }}{{ end }}{{ end -}}
+{{- $_ := set $realm "clients" $clients -}}
+{{- end -}}
+{{- $realmJson := toPrettyJson $realm -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -14,17 +23,15 @@ metadata:
   name: catalyx-keycloak
   labels: {{- include "catalyx.labels" . | nindent 4 }}
 spec:
-  replicas: 1
-  strategy: { type: Recreate }
+  replicas: {{ .Values.keycloak.replicas }}
+  strategy: { type: Recreate }   # one Keycloak version on the database at a time (schema migrations)
   selector:
     matchLabels: {{- include "catalyx.select" "keycloak" | nindent 6 }}
   template:
-    metadata:
-      labels: {{- include "catalyx.select" "keycloak" | nindent 8 }}
-      annotations:
-        checksum/realm: {{ .Files.Get "files/realm-catalyx.json" | sha256sum }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "keycloak" "annotations" (dict "checksum/realm" ($realmJson | sha256sum))) | nindent 6 }}
     spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
+      {{- include "catalyx.spread" (dict "name" "keycloak" "replicas" .Values.keycloak.replicas) | nindent 6 }}
       containers:
         - name: keycloak
           image: {{ .Values.keycloak.image }}
@@ -33,6 +40,7 @@ spec:
           ports:
             - containerPort: 8080
             - containerPort: 9000             # health
+            - containerPort: 7800             # cluster (jdbc-ping), used when replicas > 1
           env:
             - { name: KC_DB, value: postgres }
             - { name: KC_DB_URL, value: "jdbc:postgresql://catalyx-postgres:5432/keycloak" }
@@ -43,6 +51,7 @@ spec:
             - { name: KC_HTTP_ENABLED, value: "true" }        # TLS ends at the Gateway / Route
             - { name: KC_PROXY_HEADERS, value: xforwarded }
             - { name: KC_HEALTH_ENABLED, value: "true" }
+            - { name: KC_LOG_LEVEL, value: {{ .Values.keycloak.logLevel | quote }} }
             - name: KC_BOOTSTRAP_ADMIN_USERNAME
               valueFrom: { secretKeyRef: { name: catalyx-secrets, key: keycloak-bootstrap-username } }
             - name: KC_BOOTSTRAP_ADMIN_PASSWORD
@@ -59,9 +68,7 @@ spec:
             httpGet: { path: /health/ready, port: 9000 }
           livenessProbe:
             httpGet: { path: /health/live, port: 9000 }
-          resources:
-            requests: { cpu: 250m, memory: 768Mi }
-            limits: { memory: 1536Mi }
+          resources: {{- toYaml .Values.keycloak.resources | nindent 12 }}
           volumeMounts:
             - { name: realm, mountPath: /opt/keycloak/data/import, readOnly: true }
       volumes:
@@ -75,4 +82,4 @@ metadata:
   labels: {{- include "catalyx.labels" . | nindent 4 }}
 data:
   realm-catalyx.json: |-
-    {{- .Files.Get "files/realm-catalyx.json" | nindent 4 }}
+    {{- $realmJson | nindent 4 }}

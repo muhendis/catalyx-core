@@ -21,6 +21,22 @@ helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/cataly
 | K3s (laptop) | `values-k3s.yaml` | HTTPRoutes on Gateway `catalyx-gateway` (kgateway, edge JWT check) |
 | OpenShift | `values-openshift.yaml` | Routes, edge TLS on the router certificate |
 
+## Settings
+
+Every install-time choice is in [`charts/catalyx/values.yaml`](charts/catalyx/values.yaml), commented, with safe
+defaults; [`values.schema.json`](charts/catalyx/values.schema.json) rejects unknown keys and bad values before
+anything is applied. An environment file sets only what differs.
+
+| Area | Keys |
+|---|---|
+| Names and exposure | `hosts`, `httpRoute` (Gateway ref, `jwt`) or `route` (annotations) |
+| Components | `api`, `web`, `keycloak`, `postgres`: `image`, `replicas`, `resources`; `postgres.storage` (size, class: set once) |
+| Images | `imagePullPolicy`, `imagePullSecrets` (all four images can point at a mirror) |
+| Scheduling | `nodeSelector`, `tolerations`, `affinity`, `priorityClassName`; replicas > 1 adds a PDB and topology spread |
+| Security | `podSecurityContext` (empty: OpenShift assigns UIDs; set `fsGroup` only where storage needs it), `networkPolicy` (Postgres only from Keycloak) |
+| Metadata | `commonLabels`, `podAnnotations` |
+| Test data | `testUsers` (off by default; the acceptance and e2e tests need it) |
+
 Check an install with `helm test catalyx -n ai-platfom-poc`. Passwords are generated on install; `helm status catalyx -n ai-platfom-poc` shows how to read them.
 
 ## K3s on this laptop

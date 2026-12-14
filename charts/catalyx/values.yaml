@@ -1,42 +1,91 @@
-# Defaults. Each environment overrides what it needs in values-<env>.yaml
-# (checked by values.schema.json):
+# Catalyx: defaults. Each environment overrides only what differs, in values-<env>.yaml.
+# Every key is checked by values.schema.json at install time.
+#
 #   helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/catalyx/values-<env>.yaml
 #   helm test catalyx -n ai-platfom-poc
 
-environment: ""          # shown in the Admin Panel
+# Shown in the Admin Panel.
+environment: ""
 
-hosts:                   # public DNS names (TLS is terminated by the Gateway or the router)
-  app: ""                # web UI and /api
-  identity: ""           # Keycloak
+# Public DNS names. TLS ends at the Gateway or the OpenShift router.
+hosts:
+  app: ""                    # web UI and /api
+  identity: ""               # Keycloak
 
-# Exactly one way in:
-httpRoute:               # Gateway API HTTPRoutes
+# ---------------------------------------------------------------- exposure (exactly one)
+
+# Gateway API HTTPRoutes, attached to an existing Gateway (platform, not this chart).
+httpRoute:
   enabled: false
-  jwt: false             # kgateway: also check JWTs at the Gateway
+  jwt: false                 # kgateway only: also check JWTs at the Gateway
   gateway:
     name: catalyx-gateway
-    namespace: ""        # "" = the release namespace
-    sectionName: https   # the HTTPS listener
-route:                   # OpenShift Routes, edge TLS on the router certificate
-  enabled: false
+    namespace: ""            # "" = the release namespace
+    sectionName: https       # the HTTPS listener
 
-# Images. Point these at a mirror when the cluster cannot reach the public registries.
+# OpenShift Routes, edge TLS on the router certificate.
+route:
+  enabled: false
+  annotations: {}            # e.g. haproxy.router.openshift.io/timeout: 60s
+
+# ---------------------------------------------------------------- components
+# image:     point it at a mirror when the cluster cannot reach the public registries.
+# resources: per pod; raise for real load or to fit a namespace quota.
+
 api:
   enabled: true
   image: localhost:5000/catalyx-core/api:latest
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
 web:
   enabled: true
   image: localhost:5000/catalyx-core/web:latest
+  replicas: 1
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { memory: 64Mi }
+
 keycloak:
   image: quay.io/keycloak/keycloak:26.8.2
+  replicas: 1                # >1: the pods form a cluster through the database (jdbc-ping)
+  logLevel: info
+  resources:
+    requests: { cpu: 250m, memory: 768Mi }
+    limits: { memory: 1536Mi }
+
 postgres:
   image: docker.io/library/postgres:17.12
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
   storage:
     size: 2Gi
-    className: ""        # "" = the cluster's default StorageClass
+    className: ""            # "" = the cluster's default StorageClass
 
-imagePullSecrets: []     # e.g. [{ name: dockerhub-pull }], created beforehand in the namespace
+# Test users dev1/admin1/both1/norole1 and the acceptance clients in the realm.
+# tests/acceptance and tests/e2e need them. Keep off in production.
+testUsers: false
+
+# ---------------------------------------------------------------- every pod
+
+imagePullPolicy: IfNotPresent
+imagePullSecrets: []         # e.g. [{ name: registry-pull }], created beforehand in the namespace
 
 # Added to every pod's securityContext. Leave empty on OpenShift (it assigns UID and
 # fsGroup itself). On Kubernetes, set fsGroup when the storage needs it, e.g. { fsGroup: 999 }.
 podSecurityContext: {}
+
+priorityClassName: ""
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+commonLabels: {}             # on every resource and pod, e.g. { cost-center: "1234" }
+podAnnotations: {}           # on every pod
+
+# Only Keycloak may reach Postgres.
+networkPolicy:
+  enabled: true

@@ -1,0 +1,15 @@
+{{- /* Keep one pod up during node drains, for every component that runs more than one. */ -}}
+{{- range $name, $c := dict "api" .Values.api "web" .Values.web "keycloak" .Values.keycloak }}
+{{- if and (dig "enabled" true $c) (gt (int $c.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: catalyx-{{ $name }}
+  labels: {{- include "catalyx.labels" $ | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {{- include "catalyx.select" $name | nindent 6 }}
+{{- end }}
+{{- end }}

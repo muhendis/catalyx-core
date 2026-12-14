@@ -4,6 +4,9 @@ kind: Route
 metadata:
   name: catalyx-keycloak
   labels: {{- include "catalyx.labels" . | nindent 4 }}
+  {{- with .Values.route.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   host: {{ .Values.hosts.identity }}
   to: { kind: Service, name: catalyx-keycloak }
@@ -16,6 +19,9 @@ kind: Route
 metadata:
   name: catalyx-web
   labels: {{- include "catalyx.labels" . | nindent 4 }}
+  {{- with .Values.route.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   host: {{ .Values.hosts.app }}
   to: { kind: Service, name: catalyx-web }
@@ -29,6 +35,9 @@ kind: Route
 metadata:
   name: catalyx-api
   labels: {{- include "catalyx.labels" . | nindent 4 }}
+  {{- with .Values.route.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   host: {{ .Values.hosts.app }}
   path: /api

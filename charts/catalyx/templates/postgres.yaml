@@ -19,21 +19,18 @@ spec:
   selector:
     matchLabels: {{- include "catalyx.select" "postgres" | nindent 6 }}
   template:
-    metadata:
-      labels: {{- include "catalyx.select" "postgres" | nindent 8 }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "postgres") | nindent 6 }}
     spec:
-      automountServiceAccountToken: false
+      {{- include "catalyx.podCommon" . | nindent 6 }}
       # No securityContext by default: the official image drops from root to its
       # postgres user on Kubernetes and runs as the assigned UID on OpenShift.
       {{- with .Values.podSecurityContext }}
       securityContext: {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets: {{- toYaml . | nindent 8 }}
-      {{- end }}
       containers:
         - name: postgres
           image: {{ .Values.postgres.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
           ports:
             - containerPort: 5432
           env:
@@ -48,14 +45,12 @@ spec:
           livenessProbe:
             exec: { command: ["pg_isready", "-h", "127.0.0.1", "-U", "keycloak"] }
             initialDelaySeconds: 30
-          resources:
-            requests: { cpu: 100m, memory: 256Mi }
-            limits: { memory: 512Mi }
+          resources: {{- toYaml .Values.postgres.resources | nindent 12 }}
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
   volumeClaimTemplates:
     - metadata:
-        name: data
+        name: data   # volumeClaimTemplates cannot change after install: size/className are set once
       spec:
         accessModes: [ReadWriteOnce]
         {{- with .Values.postgres.storage.className }}

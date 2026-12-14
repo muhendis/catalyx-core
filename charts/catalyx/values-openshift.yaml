@@ -9,6 +9,8 @@ hosts:
 route:
   enabled: true
 
+testUsers: true              # POC: tests/acceptance/identity.sh
+
 # Off until the images are on Docker Hub.
 api:
   enabled: false

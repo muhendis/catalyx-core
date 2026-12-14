@@ -39,10 +39,14 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx -f charts/catal
 
 ## Invariants — keep these true
 
-- **Minimal and static.** No auto-detection, no computed values, no `--set`. Values are only what an install
-  needs to choose (see `values.yaml`): hosts, `httpRoute` (with Gateway ref) or `route`, images for all four
-  components, `imagePullSecrets`, Postgres storage size/class, `podSecurityContext` (empty by default).
-  An environment file overrides only what differs. Resources and ports stay fixed in the templates.
+- **Static, enterprise-ready values.** No auto-detection, no computed values, no `--set`. `values.yaml` holds
+  every install-time choice with safe defaults (hosts, exposure, images, replicas, resources, storage,
+  scheduling, pull secrets, labels, `podSecurityContext`, `testUsers`, `networkPolicy`); `values.schema.json`
+  checks every key. An environment file overrides only what differs. Ports stay fixed in the templates.
+  A new value needs: `values.yaml` (with a comment), the schema, the template, a render check.
+- **`testUsers` is off by default.** The realm ConfigMap drops the test users and acceptance clients unless it
+  is on; the acceptance/e2e tests need it on (`values-k3s.yaml`, `values-openshift.yaml` for the POC).
+- **Postgres volumeClaimTemplates never change** (Kubernetes forbids it): storage size/class are set once.
 - **No fixed UID/fsGroup by default.** Images run as non-root numeric UID with group 0 and work with any UID,
   so OpenShift restricted-v2 and plain Kubernetes accept the same spec. Postgres has no securityContext on
   purpose (official image adapts). `podSecurityContext` (e.g. `fsGroup`) is only for Kubernetes storage that
