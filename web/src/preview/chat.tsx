@@ -112,7 +112,9 @@ export function Chats(props: {
   const all = [...props.drafts, ...CHATS];
   const chat = all.find((c) => c.id === props.selected) ?? all[0];
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [chat.id]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [chat.id]);
 
   return (
     <section className="chats" data-testid="chats">
