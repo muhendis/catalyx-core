@@ -79,6 +79,7 @@ oc get pod -o custom-columns=NAME:.metadata.name,SCC:.metadata.annotations.opens
 (`localhost:5000`), `scripts/build-openshift.sh` writes OpenShift's internal registry. Neither cluster can
 pull from the other's registry, so build for the cluster you install to, then install.
 
-The long-term fix is one registry that every cluster can reach (Docker Hub or the company registry, D11):
+When there are several production clusters (test, then prod), use one registry that every cluster can reach
+(Docker Hub or the company registry, D11), so prod runs the exact digest that was tested:
 build once with `REGISTRY=<registry>/<account> scripts/build.sh`, add a pull secret to `imagePullSecrets`, and
 every cluster runs the same digest.
