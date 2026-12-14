@@ -152,7 +152,6 @@ export function PreviewButton({ children, primary }: { children: ReactNode; prim
     <button
       type="button"
       className={`btn ${primary ? "btn-primary" : "btn-ghost"} btn-sm`}
-      aria-disabled="true"
       data-preview-action=""
       title="Preview: available once this screen is connected"
       onClick={(e) => window.dispatchEvent(new CustomEvent(PREVIEW_EVENT, { detail: e.currentTarget.textContent?.trim() ?? "" }))}
