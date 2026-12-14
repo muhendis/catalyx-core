@@ -1,14 +1,11 @@
-{{- /* What was deployed, for people and for the acceptance tests (tests/lib.sh). */ -}}
+{{- /* Read by the tests (tests/lib.sh). */ -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: catalyx-info
-  labels:
-    {{- include "catalyx.labels" . | nindent 4 }}
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
 data:
   environment: {{ .Values.environment | quote }}
-  appUrl: https://{{ include "catalyx.appHost" . }}
-  identityUrl: https://{{ include "catalyx.identityHost" . }}
-  edgeJwt: {{ include "catalyx.edgeJwt" . | default "false" | quote }}
-  apiEnabled: {{ .Values.api.enabled | quote }}
-  webEnabled: {{ .Values.web.enabled | quote }}
+  appUrl: https://{{ .Values.hosts.app }}
+  identityUrl: https://{{ .Values.hosts.identity }}
+  edgeJwt: {{ and .Values.httpRoute.enabled .Values.httpRoute.jwt .Values.api.enabled | quote }}

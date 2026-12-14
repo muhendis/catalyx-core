@@ -1,21 +1,39 @@
 {{- if .Values.route.enabled -}}
-{{- range $i, $b := include "catalyx.backends" . | fromJsonArray }}
-{{- if $i }}
----
-{{- end }}
 apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
-  name: catalyx-{{ index $b 0 }}
-  labels:
-    {{- include "catalyx.labels" $ | nindent 4 }}
+  name: catalyx-keycloak
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
 spec:
-  host: {{ index $b 1 }}
-  path: {{ index $b 2 }}
-  to: { kind: Service, name: {{ index $b 3 }} }
+  host: {{ .Values.hosts.identity }}
+  to: { kind: Service, name: catalyx-keycloak }
   port: { targetPort: http }
-  tls:
-    termination: edge
-    insecureEdgeTerminationPolicy: Redirect
+  tls: { termination: edge, insecureEdgeTerminationPolicy: Redirect }
+{{- if .Values.web.enabled }}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: catalyx-web
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+spec:
+  host: {{ .Values.hosts.app }}
+  to: { kind: Service, name: catalyx-web }
+  port: { targetPort: http }
+  tls: { termination: edge, insecureEdgeTerminationPolicy: Redirect }
+{{- end }}
+{{- if .Values.api.enabled }}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: catalyx-api
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+spec:
+  host: {{ .Values.hosts.app }}
+  path: /api
+  to: { kind: Service, name: catalyx-api }
+  port: { targetPort: http }
+  tls: { termination: edge, insecureEdgeTerminationPolicy: Redirect }
 {{- end }}
 {{- end }}

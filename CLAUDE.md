@@ -1,8 +1,8 @@
 # Catalyx Core
 
 Developer and Admin panels behind Keycloak sign-in, a Rust/axum API and
-PostgreSQL, shipped as **one generic Helm chart** that installs the same way on
-K3s, Kubernetes and OpenShift. Target namespace `ai-platfom-poc` (spelled this
+PostgreSQL, shipped as **one Helm chart** plus one small static values file per
+environment. Target namespace `ai-platfom-poc` (spelled this
 way on purpose; do not "fix" it).
 
 Read `docs/decisions.md` before changing architecture: every choice there was
@@ -14,23 +14,21 @@ agreed with the owner, including the ones that look odd.
 |---|---|
 | `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes |
 | `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` panels |
-| `charts/catalyx/` | The chart. One `values.yaml`; one template per component; `files/realm-catalyx.json` is the Keycloak realm |
+| `charts/catalyx/` | The chart: `values.yaml` (defaults), `values-k3s.yaml`, `values-openshift.yaml`, one template per component, `files/realm-catalyx.json` (Keycloak realm) |
 | `scripts/infra-k3s.sh` | K3s platform only: Gateway API CRDs, kgateway, Gateway `catalyx-gateway` + wildcard TLS |
-| `scripts/build.sh` | Build + push api/web, write digests to `.build/images.yaml` (a Helm values file) |
+| `scripts/build.sh` | Build + push api/web, write the digests into `values-k3s.yaml` (or `VALUES=...`) |
 | `scripts/registry-local.sh` | Dev registry on 127.0.0.1:5000 |
 | `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/identity.sh`, `e2e/` (Playwright in a container) |
 | `docs/` | `decisions.md` (why), `versions.md` (pins), `openshift.md` (OpenShift steps) |
 
-## Install (any cluster)
+## Install
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n <ns> \
-  --set global.hosts.app=<app-host> --set global.hosts.identity=<identity-host> \
-  --set route.enabled=true            # OpenShift; or httpRoute.enabled=true / ingress.enabled=true
+helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/catalyx/values-<env>.yaml
 ```
 
-K3s on this laptop: `make up` (= platform, registry, build, deploy, test). `make deploy` is that same
-helm command with `httpRoute.enabled=true httpRoute.kgatewayJwt=true` and `-f .build/images.yaml`.
+That is the only install command; there are no `--set` flags. K3s on this laptop: `make up`
+(platform, registry, build, deploy, test). A new environment = a new `values-<env>.yaml`.
 
 Compile without a local Rust toolchain (there is none here):
 `docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v <cache>:/cargo -v $PWD/api:/src -w /src rust:1-slim-trixie cargo build`.
@@ -38,8 +36,9 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set global.ho
 
 ## Invariants — keep these true
 
-- **Generic chart.** No platform auto-detection, no per-environment values files. Differences are only the
-  two hostnames and which exposure block is enabled (`httpRoute`, `route`, `ingress`, shaped like `helm create`).
+- **Minimal and static.** No auto-detection, no computed values, no `--set`. An environment file holds only
+  hosts, `httpRoute` or `route`, image refs and on/off flags. Resources, ports and the Keycloak/Postgres
+  images are fixed in the templates; do not turn them into values unless an environment really needs it.
 - **No fixed UID/fsGroup in any pod.** Images run as non-root numeric UID with group 0 and work with any UID,
   so OpenShift restricted-v2 and plain Kubernetes accept the same spec. Postgres has no securityContext on
   purpose (official image adapts). Do not add a subchart that pins UIDs (why keycloakx was dropped: D15).
@@ -60,8 +59,8 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set global.ho
 - K3s single-node, Traefik disabled, not started at boot: `sudo systemctl start k3s`. Use `~/.kube/config`
   (K3s's own kubeconfig is root-only). OpenShift uses a separate `~/.kube/openshift`.
 - K3s pulls `localhost:5000/...` directly from the dev registry container `catalyx-registry`.
-- Hosts on K3s: `catalyx.<laptop-ip>.sslip.io`, `id.<laptop-ip>.sslip.io`. If the IP changes, rerun
-  `make platform deploy`. CA for browsers/tests: Secret `catalyx-gateway-tls` key `ca.crt`.
+- Hosts on K3s: `catalyx.<laptop-ip>.sslip.io`, `id.<laptop-ip>.sslip.io`. If the IP changes, edit
+  `values-k3s.yaml` and rerun `make platform deploy`. CA for browsers/tests: Secret `catalyx-gateway-tls` key `ca.crt`.
 - An older project's namespaces, webhooks, CRDs and RBAC were removed on 2026-12-14. The RuntimeClasses
   (crun, nvidia, wasm*) are created by K3s itself.
 

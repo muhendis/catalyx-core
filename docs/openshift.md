@@ -6,38 +6,23 @@ fixed UIDs). The Rust API is the only token check (no kgateway, D6).
 
 ## Phase 1 — Keycloak + Postgres (now)
 
-API and web images are not on a registry OpenShift can reach yet (Docker Hub
-push is deferred, D11), so they are switched off.
+`values-openshift.yaml` has `api` and `web` off until their images are on Docker Hub (D11).
 
-```bash
-export KUBECONFIG=~/.kube/openshift
-oc login --web --server=https://api.<cluster>:6443          # once
-APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
-# without permission to read that: create any Route without a host and look at the host it gets
-
-helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
-  --set global.hosts.app=catalyx-ai-platfom-poc.$APPS \
-  --set global.hosts.identity=id-ai-platfom-poc.$APPS \
-  --set environment=openshift \
-  --set route.enabled=true \
-  --set api.enabled=false --set web.enabled=false \
-  --wait --timeout 15m
-
-NAMESPACE=ai-platfom-poc tests/acceptance/identity.sh
-```
-
-If the router certificate is not publicly trusted, run the tests with
-`CA_CERT=<ingress CA file>`.
-
-Check the pods got project UIDs, not fixed ones:
-`oc get pod -o custom-columns=NAME:.metadata.name,SCC:.metadata.annotations.openshift\.io/scc` → `restricted-v2`.
+1. `export KUBECONFIG=~/.kube/openshift && oc login --web --server=https://api.<cluster>:6443`
+2. Put the apps domain into `values-openshift.yaml` (`oc get ingresses.config cluster -o jsonpath='{.spec.domain}'`).
+3. Install and check:
+   ```bash
+   helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/catalyx/values-openshift.yaml --wait --timeout 15m
+   tests/acceptance/identity.sh          # CA_CERT=<file> if the router certificate is not publicly trusted
+   ```
+4. Pods must show SCC `restricted-v2`:
+   `oc get pod -o custom-columns=NAME:.metadata.name,SCC:.metadata.annotations.openshift\.io/scc`
 
 ## Phase 2 — API and web (after Docker Hub)
 
-1. From the commit that passed on K3s: `docker login`, then `REGISTRY=docker.io/<account> scripts/build.sh`.
-2. Pull secret (private repos, read-only token), in each cluster:
-   `kubectl -n ai-platfom-poc create secret docker-registry dockerhub-pull --docker-server=docker.io --docker-username=<account> --docker-password=<token>`
-3. Rerun the helm command without `api.enabled=false web.enabled=false`, adding
-   `-f .build/images.yaml --set 'imagePullSecrets[0].name=dockerhub-pull'`.
-4. `NAMESPACE=ai-platfom-poc tests/acceptance/api.sh` (401s must come from `api`) and `tests/e2e/run.sh`.
-   The printed `commit` must equal the K3s run.
+1. `docker login`, then `REGISTRY=docker.io/<account> VALUES=charts/catalyx/values-openshift.yaml scripts/build.sh`
+   (writes the digests into the file; do the same for `values-k3s.yaml` so both run the same digest).
+2. Pull secret in the project:
+   `oc create secret docker-registry dockerhub-pull --docker-server=docker.io --docker-username=<account> --docker-password=<read-only token>`
+   and in `values-openshift.yaml`: `imagePullSecrets: [{ name: dockerhub-pull }]`, `api.enabled: true`, `web.enabled: true`.
+3. Same helm command, then `tests/acceptance/api.sh` (401s must come from `api`) and `tests/e2e/run.sh`.

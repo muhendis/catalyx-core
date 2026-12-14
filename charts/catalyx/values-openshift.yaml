@@ -1,0 +1,16 @@
+# OpenShift, project ai-platfom-poc.
+# <apps-domain>: oc get ingresses.config cluster -o jsonpath='{.spec.domain}'
+environment: openshift
+
+hosts:
+  app: catalyx-ai-platfom-poc.<apps-domain>
+  identity: id-ai-platfom-poc.<apps-domain>
+
+route:
+  enabled: true
+
+# Off until the images are on Docker Hub.
+api:
+  enabled: false
+web:
+  enabled: false

@@ -1,13 +1,9 @@
-{{- /*
-After install/upgrade: ensure the permanent master-realm admin exists and
-Keycloak's temporary bootstrap admin is gone. Idempotent.
-*/ -}}
+{{- /* After install/upgrade: create the permanent admin, delete the bootstrap admin. Idempotent. */ -}}
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: catalyx-keycloak-admin
-  labels:
-    {{- include "catalyx.componentLabels" (list . "keycloak-admin") | nindent 4 }}
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
   annotations:
     helm.sh/hook: post-install,post-upgrade
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
@@ -15,57 +11,44 @@ spec:
   backoffLimit: 3
   activeDeadlineSeconds: 900
   template:
-    metadata:
-      labels:
-        {{- include "catalyx.componentLabels" (list . "keycloak-admin") | nindent 8 }}
     spec:
       restartPolicy: Never
-      {{- include "catalyx.imagePullSecrets" . | nindent 6 }}
-      securityContext:
-        {{- include "catalyx.podSecurityContext" . | nindent 8 }}
+      {{- include "catalyx.podSecurity" . | nindent 6 }}
       containers:
         - name: kcadm
-          image: {{ .Values.keycloak.image.repository }}:{{ .Values.keycloak.image.tag }}
-          securityContext:
-            {{- include "catalyx.containerSecurityContext" . | nindent 12 }}
+          image: quay.io/keycloak/keycloak:26.8.2
+          {{- include "catalyx.containerSecurity" . | nindent 10 }}
           env:
-            - name: SERVER
-              value: http://catalyx-keycloak:8080
-            - name: HOME
-              value: /tmp
+            - { name: HOME, value: /tmp }
             {{- range $var, $key := dict "BOOT_USER" "keycloak-bootstrap-username" "BOOT_PASS" "keycloak-bootstrap-password" "ADMIN_USER" "keycloak-admin-username" "ADMIN_PASS" "keycloak-admin-password" }}
             - name: {{ $var }}
-              valueFrom:
-                secretKeyRef: { name: catalyx-secrets, key: {{ $key }} }
+              valueFrom: { secretKeyRef: { name: catalyx-secrets, key: {{ $key }} } }
             {{- end }}
           command: ["/bin/bash", "-c"]
           args:
             - |
               set -euo pipefail
               kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
-              login() { kc config credentials --server "$SERVER" --realm master --user "$1" --password "$2" >/dev/null 2>&1; }
+              login() { kc config credentials --server http://catalyx-keycloak:8080 --realm master --user "$1" --password "$2" >/dev/null 2>&1; }
 
-              echo "waiting for Keycloak"
               for i in $(seq 1 120); do
                 login "$ADMIN_USER" "$ADMIN_PASS" && break
                 login "$BOOT_USER" "$BOOT_PASS" && break
                 sleep 5
               done
 
-              if login "$ADMIN_USER" "$ADMIN_PASS"; then
-                echo "admin $ADMIN_USER already exists"
-              else
+              if ! login "$ADMIN_USER" "$ADMIN_PASS"; then
                 login "$BOOT_USER" "$BOOT_PASS"
                 kc create users -r master -s "username=$ADMIN_USER" -s enabled=true \
                   -s firstName=Catalyx -s lastName=Admin -s "email=$ADMIN_USER@catalyx.local" -s emailVerified=true
                 kc set-password -r master --username "$ADMIN_USER" --new-password "$ADMIN_PASS"
                 kc add-roles -r master --uusername "$ADMIN_USER" --rolename admin
                 login "$ADMIN_USER" "$ADMIN_PASS"
-                echo "created admin $ADMIN_USER"
+                echo "created $ADMIN_USER"
               fi
 
               id="$(kc get users -r master -q "username=$BOOT_USER" -q exact=true --fields id --format csv --noquotes)"
-              if [ -n "$id" ]; then kc delete "users/$id" -r master; echo "deleted bootstrap admin"; fi
+              if [ -n "$id" ]; then kc delete "users/$id" -r master; echo "deleted $BOOT_USER"; fi
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { memory: 384Mi }

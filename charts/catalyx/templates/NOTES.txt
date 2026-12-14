@@ -1,14 +1,7 @@
-Catalyx Core ({{ .Values.environment }})
-{{- if not (or .Values.httpRoute.enabled .Values.route.enabled .Values.ingress.enabled) }}
+Catalyx ({{ .Values.environment }})
+  App:       https://{{ .Values.hosts.app }}
+  Keycloak:  https://{{ .Values.hosts.identity }}/admin   (user catalyx-kc-admin)
 
-WARNING: no exposure enabled. Set one of httpRoute.enabled, route.enabled, ingress.enabled.
-{{- end }}
-
-  App:       https://{{ include "catalyx.appHost" . }}{{ if not .Values.web.enabled }}  (web disabled){{ end }}
-  Keycloak:  https://{{ include "catalyx.identityHost" . }}/admin
-
-Keycloak admin {{ .Values.keycloakAdmin.username }}:
+Passwords (Keycloak admin, test users dev1/admin1/both1/norole1):
   kubectl -n {{ .Release.Namespace }} get secret catalyx-secrets -o jsonpath='{.data.keycloak-admin-password}' | base64 -d
-
-Test users dev1, admin1, both1, norole1:
   kubectl -n {{ .Release.Namespace }} get secret catalyx-secrets -o jsonpath='{.data.test-password}' | base64 -d

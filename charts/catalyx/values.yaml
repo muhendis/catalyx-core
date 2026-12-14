@@ -1,101 +1,28 @@
-# Catalyx Core — one chart, same manifests on K3s, Kubernetes and OpenShift.
-#
-#   helm dependency build charts/catalyx
-#   helm upgrade --install catalyx charts/catalyx -n <namespace> \
-#     --set global.hosts.app=catalyx.example.com \
-#     --set global.hosts.identity=id.example.com \
-#     --set httpRoute.enabled=true        # or route.enabled=true, or ingress.enabled=true
-#
-# Every pod runs as non-root with no fixed UID, so the same values work under
-# OpenShift's restricted-v2 SCC and on plain Kubernetes. Passwords are generated
-# on first install (Secret catalyx-secrets) and kept across upgrades.
+# Defaults. Each environment overrides these in its own file:
+#   helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/catalyx/values-<env>.yaml
 
-global:
-  hosts:
-    app: ""        # required: web UI and /api
-    identity: ""   # required: Keycloak
+environment: ""          # shown in the Admin Panel
 
-# Label shown in the Admin Panel.
-environment: kubernetes
+hosts:
+  app: ""                # web UI and /api
+  identity: ""           # Keycloak
 
-imagePullSecrets: []
-# - name: dockerhub-pull
-
-# ---------------------------------------------------------------------------
-# Exposure: enable exactly one (same shape as `helm create` charts).
-# ---------------------------------------------------------------------------
-
-# Gateway API. Attaches to a Gateway that already exists (platform-owned).
+# Gateway API (K3s, Kubernetes): HTTPRoutes on an existing Gateway.
 httpRoute:
   enabled: false
-  parentRefs:
-    - name: catalyx-gateway
-      sectionName: https
-  # kgateway only: check JWTs at the Gateway for /api (the API checks them too).
-  kgatewayJwt: false
+  gateway: catalyx-gateway
+  jwt: false             # kgateway: also check JWTs at the Gateway
 
-# OpenShift Route, edge TLS on the router's default certificate.
+# OpenShift: Routes with edge TLS.
 route:
   enabled: false
 
-# Kubernetes Ingress.
-ingress:
-  enabled: false
-  className: ""
-  annotations: {}
-  tls: []
-  # - secretName: catalyx-tls
-  #   hosts: [catalyx.example.com, id.example.com]
-
-# ---------------------------------------------------------------------------
-# Components
-# ---------------------------------------------------------------------------
-
 api:
   enabled: true
-  image:
-    repository: localhost:5000/catalyx-core/api
-    tag: latest
-    digest: ""       # when set, the image is pulled by digest
-  resources:
-    requests: { cpu: 50m, memory: 32Mi }
-    limits: { memory: 128Mi }
+  image: localhost:5000/catalyx-core/api:latest
 
 web:
   enabled: true
-  image:
-    repository: localhost:5000/catalyx-core/web
-    tag: latest
-    digest: ""
-  resources:
-    requests: { cpu: 25m, memory: 32Mi }
-    limits: { memory: 64Mi }
+  image: localhost:5000/catalyx-core/web:latest
 
-# Keycloak's database. Official postgres image (there is no official Helm chart); it adapts to the UID it
-# is given (OpenShift) or drops from root to its postgres user (Kubernetes).
-postgres:
-  image:
-    repository: docker.io/library/postgres
-    tag: "17"
-  storage:
-    size: 2Gi
-    storageClassName: ""   # empty = cluster default
-  resources:
-    requests: { cpu: 100m, memory: 256Mi }
-    limits: { memory: 512Mi }
-
-# Keycloak, official image. (The Keycloak project publishes no Helm chart,
-# only an operator; the community keycloakx chart pins UID 1000, which
-# OpenShift rejects, so this chart renders Keycloak itself.)
-keycloak:
-  image:
-    repository: quay.io/keycloak/keycloak
-    tag: "26.8.2"
-  resources:
-    requests: { cpu: 250m, memory: 768Mi }
-    limits: { memory: 1536Mi }
-
-# Permanent master-realm admin. A post-install job creates it and deletes
-# Keycloak's temporary bootstrap admin. Password: Secret catalyx-secrets.
-keycloakAdmin:
-  username: catalyx-kc-admin
+imagePullSecrets: []

@@ -2,7 +2,7 @@
 # K3s platform setup (once per cluster). Everything an app chart expects to
 # already exist on a cluster: Gateway API CRDs, kgateway, and an HTTPS Gateway.
 #   - Gateway catalyx-gateway, listeners: http (redirects to https) and https
-#   - TLS: wildcard certificate for *.<laptop-ip>.sslip.io signed by a local CA
+#   - TLS: wildcard certificate for *.<domain> (from values-k3s.yaml) signed by a local CA
 #     (Secret catalyx-gateway-tls, ca.crt included for browsers and tests)
 # OpenShift does not need this: the chart uses Routes there.
 set -euo pipefail
@@ -10,8 +10,9 @@ NAMESPACE="${NAMESPACE:-ai-platfom-poc}"
 GATEWAY_API_VERSION=v1.7.0
 KGATEWAY_VERSION=v2.5.2
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
-IP="$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')"
-DOMAIN="${DOMAIN:-$IP.sslip.io}"
+# Wildcard domain = the identity host from values-k3s.yaml without its first label.
+ID_HOST="$(awk '/^hosts:/ {h=1} h && /identity:/ {print $2; exit}' "$(dirname "$0")/../charts/catalyx/values-k3s.yaml")"
+DOMAIN="${ID_HOST#*.}"
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 
 log "Gateway API CRDs $GATEWAY_API_VERSION"

@@ -1,31 +1,49 @@
 {{- if .Values.httpRoute.enabled -}}
-{{- range $i, $b := include "catalyx.backends" . | fromJsonArray }}
-{{- if $i }}
----
-{{- end }}
+{{- $parent := printf "[{ name: %s, sectionName: https }]" .Values.httpRoute.gateway -}}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: catalyx-{{ index $b 0 }}
-  labels:
-    {{- include "catalyx.labels" $ | nindent 4 }}
+  name: catalyx-keycloak
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
 spec:
-  parentRefs:
-    {{- toYaml $.Values.httpRoute.parentRefs | nindent 4 }}
-  hostnames: [{{ index $b 1 | quote }}]
+  parentRefs: {{ $parent }}
+  hostnames: [{{ .Values.hosts.identity | quote }}]
   rules:
-    - matches: [{ path: { type: PathPrefix, value: {{ index $b 2 }} } }]
-      backendRefs: [{ name: {{ index $b 3 }}, port: {{ index $b 4 }} }]
-{{- end }}
-{{- if include "catalyx.edgeJwt" . }}
+    - backendRefs: [{ name: catalyx-keycloak, port: 8080 }]
+{{- if .Values.web.enabled }}
 ---
-# kgateway: check JWTs on /api at the edge (signature, iss, aud, exp).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: catalyx-web
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+spec:
+  parentRefs: {{ $parent }}
+  hostnames: [{{ .Values.hosts.app | quote }}]
+  rules:
+    - backendRefs: [{ name: catalyx-web, port: 8080 }]
+{{- end }}
+{{- if .Values.api.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: catalyx-api
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+spec:
+  parentRefs: {{ $parent }}
+  hostnames: [{{ .Values.hosts.app | quote }}]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /api } }]
+      backendRefs: [{ name: catalyx-api, port: 8080 }]
+{{- if .Values.httpRoute.jwt }}
+---
+# kgateway: reject bad tokens on /api at the edge. The API checks them again.
 apiVersion: gateway.kgateway.dev/v1alpha1
 kind: GatewayExtension
 metadata:
   name: catalyx-jwt
-  labels:
-    {{- include "catalyx.labels" . | nindent 4 }}
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
 spec:
   type: JWT
   jwt:
@@ -33,25 +51,23 @@ spec:
     providers:
       - name: keycloak
         issuer: {{ include "catalyx.issuer" . }}
-        audiences: ["catalyx-api"]
+        audiences: [catalyx-api]
         clockSkew: 5s
         forwardToken: true
         jwks:
           remote:
             url: {{ include "catalyx.jwksUrl" . }}
             backendRef: { name: catalyx-keycloak, port: 8080 }
-            cacheDuration: 5m
 ---
 apiVersion: gateway.kgateway.dev/v1alpha1
 kind: TrafficPolicy
 metadata:
   name: catalyx-api-jwt
-  labels:
-    {{- include "catalyx.labels" . | nindent 4 }}
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
 spec:
-  targetRefs:
-    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: catalyx-api }
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: HTTPRoute, name: catalyx-api }]
   jwtAuth:
     extensionRef: { name: catalyx-jwt }
+{{- end }}
 {{- end }}
 {{- end }}

@@ -13,23 +13,15 @@ browser ──HTTPS──► Gateway (HTTPRoute) | OpenShift Route | Ingress
 ## Install
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n <namespace> \
-  --set global.hosts.app=catalyx.example.com \
-  --set global.hosts.identity=id.example.com \
-  --set route.enabled=true
+helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/catalyx/values-<env>.yaml
 ```
 
-Pick one way in:
+| Environment | File | Way in |
+| --- | --- | --- |
+| K3s (laptop) | `values-k3s.yaml` | HTTPRoutes on Gateway `catalyx-gateway` (kgateway, edge JWT check) |
+| OpenShift | `values-openshift.yaml` | Routes, edge TLS on the router certificate |
 
-| Cluster | Flag |
-| --- | --- |
-| OpenShift | `--set route.enabled=true` (edge TLS on the router certificate) |
-| Gateway API (e.g. kgateway) | `--set httpRoute.enabled=true` (attaches to Gateway `catalyx-gateway`, listener `https`; change with `httpRoute.parentRefs`). Add `--set httpRoute.kgatewayJwt=true` for the edge JWT check on kgateway. |
-| Ingress controller | `--set ingress.enabled=true --set ingress.className=<class>` (+ `ingress.tls`) |
-
-Images default to the dev registry `localhost:5000`; point them elsewhere with
-`api.image.*` / `web.image.*` (or `-f .build/images.yaml` from `scripts/build.sh`).
-Passwords are generated on install; `helm status catalyx` prints how to read them.
+Passwords are generated on install; `helm status catalyx -n ai-platfom-poc` shows how to read them.
 
 ## K3s on this laptop
 
