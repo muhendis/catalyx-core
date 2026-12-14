@@ -55,6 +55,91 @@ What happens when someone uses the app:
 
 Keycloak keeps all its data in PostgreSQL. A backup job copies the database every night.
 
+## The components
+
+Each component below has one job. For each: the problem it solves, the Kubernetes objects it runs as, why it
+is built this way, and what is different on OpenShift.
+
+### Ingress: the way in
+
+| | |
+| --- | --- |
+| Solves | Brings HTTPS traffic from outside the cluster to the right service, by address and path |
+| Runs as | Ingress `catalyx-app` (`/api` → API, `/` → web) and Ingress `catalyx-keycloak` (→ Keycloak) |
+| Why this way | Ingress is the one exposure object that every cluster serves with only namespace rights. Gateway API needs a GatewayClass that a cluster-admin installs on OpenShift; a Route exists only on OpenShift. TLS ends at the ingress controller: `tls: [{}]` means "use the controller's default certificate", so the chart holds no certificates. `ingress.tlsSecret` names one when a cluster has no default |
+| On OpenShift | The router turns each Ingress into edge Routes (one per path) on the router's wildcard certificate, with `http` redirected to `https`. The annotation `route.openshift.io/termination: edge` asks for that; other controllers ignore it. `oc get routes` shows them |
+
+### Web UI: `catalyx-web`
+
+| | |
+| --- | --- |
+| Solves | The Developer and Admin panels in the browser |
+| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-web-config` mounted as `/config.json` |
+| Why this way | A static React build served by `nginx-unprivileged`: no root, any user ID. The page reads its settings (Keycloak address, client id) from `/config.json` at runtime, so the same image runs on every cluster without a rebuild. Sign-in uses the standard browser flow with PKCE; tokens stay in memory only, never in `localStorage`. The API is on the same address under `/api`, so the browser needs no CORS |
+| On OpenShift | Nothing different: the image works with the random user ID OpenShift assigns |
+
+### API: `catalyx-api`
+
+| | |
+| --- | --- |
+| Solves | Decides who may call what: the only place that enforces roles |
+| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-api-config`. Health checks on port 8081, which is not in the Service and never exposed |
+| Why this way | Every request is checked here: the token's signature against Keycloak's keys, issuer = the identity address, audience = `catalyx-api`, expiry (5 s tolerance), then the role from `resource_access.catalyx-api.roles`. It trusts nothing in front of it, so security is the same whatever ingress a cluster has. Keycloak's keys come from the in-cluster Service, not the public address (no hairpin traffic, no certificate trust needed inside the cluster); they are cached, refreshed every 5 minutes and refetched when a token names a new key. The pod reports ready only once it has the keys. Error responses carry `"source":"catalyx-api"`, so a test can tell an API refusal from a proxy's. Small distroless image, read-only root filesystem |
+| On OpenShift | Nothing different |
+
+### Keycloak: `catalyx-keycloak`
+
+| | |
+| --- | --- |
+| Solves | Sign-in, users, roles and tokens (OpenID Connect) |
+| Runs as | Deployment + Service (8080); Service `catalyx-keycloak-management` (9000: health, `/metrics`); ConfigMaps `catalyx-keycloak-config` and `catalyx-keycloak-realm`; Job `catalyx-keycloak-admin` |
+| Why this way | The official image (`quay.io/keycloak/keycloak`). Keycloak publishes no Helm chart (only an operator, which needs cluster-admin), and the community chart fixes user IDs that OpenShift rejects. Its hostname is fixed to the identity address, so the token issuer never changes. It speaks plain HTTP inside the cluster and trusts the ingress's `X-Forwarded-*` headers. The realm comes from Git and is imported on the first start: client `catalyx-web` (public, PKCE), client `catalyx-api` (holds the roles; an audience mapper puts `catalyx-api` into every token), and the test users and clients only with `testUsers`. Keycloak starts with a temporary admin; after every install or upgrade the Job creates the permanent admin `catalyx-kc-admin` and deletes the temporary one, as Keycloak recommends. Upgrades replace pods all at once (`Recreate`) so that only one Keycloak version changes the database schema; with two or more replicas the pods form a cluster through the database |
+| On OpenShift | Nothing different: no fixed user ID, the router provides TLS |
+
+### PostgreSQL: `catalyx-postgres`
+
+| | |
+| --- | --- |
+| Solves | Keeps Keycloak's data: realm, users, sessions |
+| Runs as | StatefulSet (1 pod) + Service; its disk comes from a PVC template (`data-catalyx-postgres-0`); ConfigMap `catalyx-database`; NetworkPolicy `catalyx-postgres` |
+| Why this way | A StatefulSet gives the database a stable name and its own disk that survives restarts. The PVC is kept when the StatefulSet is deleted, scaled down or uninstalled. The official `postgres` image: Bitnami's images became paid in 2025, and CloudNativePG needs an operator (cluster-admin). The pod sets no user ID: on Kubernetes the image starts as root and switches to its own `postgres` user; on OpenShift it runs as the assigned one. Only Keycloak and the backup job may connect (NetworkPolicy). A company PostgreSQL can replace it: `postgres.enabled: false` + `externalDatabase` |
+| On OpenShift | Runs under the restricted SCC with the assigned user ID; the disk comes from the cluster's default StorageClass |
+
+### Backup: `catalyx-postgres-backup`
+
+| | |
+| --- | --- |
+| Solves | Recovering from lost data or a bad change |
+| Runs as | CronJob (02:00 every night) + PVC `catalyx-postgres-backup` |
+| Why this way | `pg_dump` in custom format: portable across clusters and PostgreSQL versions, and restorable in part. Dumps older than 7 days are deleted. The PostgreSQL pod mounts the backup disk too: that makes the disk bind at install time (many StorageClasses wait for the first pod, which would leave `helm --wait` hanging) and lets a restore run right there. The job runs on the database's node, so a ReadWriteOnce disk works on any storage. It waits until the database is reachable, because new pods can start before their network policy is in place. Copying the dumps off the cluster is the platform backup tool's job |
+| On OpenShift | Nothing different |
+
+### Settings and passwords
+
+| | |
+| --- | --- |
+| Solves | Keeping configuration out of the images, and passwords out of configuration |
+| Runs as | ConfigMaps (`catalyx-database`, `catalyx-keycloak-config`, `catalyx-api-config`, `catalyx-web-config`, `catalyx-keycloak-realm`, `catalyx-info`) and Secret `catalyx-secrets` |
+| Why this way | The same images run everywhere; each pod reads its settings from its own ConfigMap (`envFrom`) and its passwords from the Secret only. Each pod carries a checksum of its settings, so changing them restarts exactly the pods that use them. In production the passwords come from a Secret you manage (`passwords.existingSecret`, filled by Vault or External Secrets); the install stops if that Secret lacks a key |
+| On OpenShift | Nothing different |
+
+## Built for Kubernetes and OpenShift
+
+Rules that hold for the whole chart, and why:
+
+| Rule | Why |
+| --- | --- |
+| Only namespace-scoped objects; no CRDs, no cluster roles | Namespace-admin rights are enough to install, as on the OpenShift project |
+| Only standard Kubernetes objects (Ingress, Deployment, StatefulSet, CronJob, Service, ConfigMap, Secret, PVC, NetworkPolicy, PodDisruptionBudget) | No vendor lock-in; every cluster understands them |
+| No pod sets a fixed user ID. The web, API, Keycloak and job pods also run non-root, without privilege escalation, with all Linux capabilities dropped and the default seccomp profile. PostgreSQL and its backup job use the official image unchanged and set no user: on Kubernetes they start as root; PostgreSQL then switches to its own `postgres` user, and the backup job has all capabilities dropped | OpenShift's default `restricted-v2` SCC accepts the same spec it runs on Kubernetes (there every pod gets an assigned non-root user ID); a fixed UID would be rejected |
+| No pod mounts a service account token | No pod talks to the Kubernetes API, so none gets credentials for it |
+| Fixed names `catalyx-*`, one install per namespace | Scripts, tests and the realm can rely on them |
+| Data only on PVCs from the cluster's default StorageClass; no hostPath, no node directories | Runs the same on a laptop and in a data center; the PVCs survive uninstall |
+| Settings in ConfigMaps, passwords in Secrets, checksums on pods | Same images everywhere; changes roll out by themselves |
+| Readiness and liveness checks on every long-running pod; Keycloak also has a startup check | Traffic goes only to pods that are ready; stuck pods restart; a slow Keycloak start is not mistaken for a hang |
+| With `replicas` > 1: a PodDisruptionBudget and spreading over nodes | Node maintenance never takes a component fully down |
+| `values.schema.json` checks every setting; `helm test` checks the running install | Mistakes stop before anything changes; a finished install proves itself |
+
 ## Install
 
 ### 1. Prepare the cluster
@@ -133,60 +218,25 @@ helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
   --wait --timeout 15m
 ```
 
-## What gets installed
+## All objects at a glance
 
-Every object is called `catalyx-…`, so one namespace holds one Catalyx.
+Everything the chart creates, all named `catalyx-…` (one Catalyx per namespace). The sections under
+[The components](#the-components) explain each one.
 
-### The way in
-
-| Object | What it does |
-| --- | --- |
-| Ingress `catalyx-app` | Sends the app address to the web UI, and `/api` to the API |
-| Ingress `catalyx-keycloak` | Sends the identity address to Keycloak |
-
-These are plain Kubernetes Ingresses, so every cluster handles them with what it already has. On OpenShift the
-router turns each one into a secure Route with its own certificate and redirects `http` to `https`.
-
-### The applications
-
-| Object | What it does |
-| --- | --- |
-| Deployment + Service `catalyx-web` | The web UI (React, served by nginx) |
-| Deployment + Service `catalyx-api` | The Rust API that checks tokens and roles |
-| Deployment + Service `catalyx-keycloak` | Keycloak: sign-in, users, roles. Loads the `catalyx` realm on first start |
-| Service `catalyx-keycloak-management` | Keycloak's health checks and metrics (`/metrics`), inside the cluster only |
-| Job `catalyx-keycloak-admin` | Runs after each install or upgrade: creates the permanent admin `catalyx-kc-admin` and removes Keycloak's temporary first admin |
-
-### The data
-
-| Object | What it does |
-| --- | --- |
-| StatefulSet + Service `catalyx-postgres` | PostgreSQL, Keycloak's database |
-| PVC `data-catalyx-postgres-0` | The database's disk |
-| CronJob `catalyx-postgres-backup` | Copies the database (`pg_dump`) every night at 02:00 and keeps 7 days |
-| PVC `catalyx-postgres-backup` | The backups' disk |
-
-Both disks stay when Catalyx is uninstalled, so no data is lost by accident.
-
-### Settings and passwords
-
-| Object | What it holds |
-| --- | --- |
-| Secret `catalyx-secrets` | The passwords (not created when you bring your own Secret) |
-| ConfigMap `catalyx-database` | How to reach the database |
-| ConfigMaps `catalyx-keycloak-config`, `catalyx-api-config`, `catalyx-web-config` | Each component's settings. A pod restarts by itself when its settings change |
-| ConfigMap `catalyx-keycloak-realm` | The Keycloak realm: clients, roles and, with `testUsers`, the test users |
-| ConfigMap `catalyx-info` | Facts about the install that the tests read |
-
-### Protection
-
-| Object | What it does |
-| --- | --- |
-| NetworkPolicy `catalyx-postgres` | Only Keycloak and the backup job may connect to PostgreSQL |
-| PodDisruptionBudget `catalyx-…` | Keeps one pod running during node maintenance; created only for components with more than one replica |
-
-All pods run as an ordinary (non-root) user without a fixed user ID, so OpenShift's strictest default
-security rules accept them unchanged. They get no Kubernetes API access and no extra Linux privileges.
+| Kind | Name | Component |
+| --- | --- | --- |
+| Ingress | `catalyx-app`, `catalyx-keycloak` | The way in |
+| Deployment, Service | `catalyx-web` | Web UI |
+| Deployment, Service | `catalyx-api` | API |
+| Deployment, Service | `catalyx-keycloak`, `catalyx-keycloak-management` | Keycloak |
+| Job (after install/upgrade) | `catalyx-keycloak-admin` | Keycloak: permanent admin |
+| StatefulSet, Service, PVC | `catalyx-postgres`, `data-catalyx-postgres-0` | PostgreSQL (PVC kept on uninstall) |
+| NetworkPolicy | `catalyx-postgres` | PostgreSQL: only Keycloak and the backup job connect |
+| CronJob, PVC | `catalyx-postgres-backup` | Backup (PVC kept on uninstall) |
+| Secret | `catalyx-secrets` | Passwords (not with `passwords.existingSecret`) |
+| ConfigMap | `catalyx-database`, `catalyx-keycloak-config`, `catalyx-keycloak-realm`, `catalyx-api-config`, `catalyx-web-config`, `catalyx-info` | Settings |
+| PodDisruptionBudget | `catalyx-api`, `catalyx-web`, `catalyx-keycloak` | Only for components with more than one replica |
+| Pod (`helm test` only) | `catalyx-smoke-test` | Install check |
 
 ## Everyday tasks
 
