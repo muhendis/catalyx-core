@@ -19,7 +19,7 @@ Model hosting and workspaces will be built on top of it.
 | Who | After signing in |
 | --- | --- |
 | Developer (`catalyx-developer`) | **Developer panel**: which Catalyx roles they have, their account (name, email, roles), and a *Run check* button that calls the API and shows the answer and its time |
-| Catalyx admin (group `catalyx-admins`) | **Admin panel**: the environment, the API's version and commit, whether the API and Keycloak are healthy, and a *Permissions* card that opens Keycloak's console to grant permissions |
+| Catalyx admin (group `catalyx-admins`) | **Admin panel**: the environment, the API's version and commit, whether the API and Keycloak are healthy, and an *Access management* card that opens Keycloak's console to grant permissions |
 | Someone with both roles | Both panels |
 | Someone without a role | A "No access" page that says which role to ask for |
 
