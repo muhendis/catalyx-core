@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { User, UserManager } from "oidc-client-ts";
 import {
   ROLES,
@@ -20,6 +20,7 @@ import {
   BoxIcon,
   ChatIcon,
   CheckIcon,
+  CloseIcon,
   CodeIcon,
   CommitIcon,
   ExternalIcon,
@@ -120,7 +121,37 @@ const SAMPLE_CHANGE = [
   ["gpu", "1 per replica"],
 ];
 
+/** The AI for AI manifesto: the principles behind how Catalyx builds. */
+const THESES = [
+  {
+    title: "Say what, not how.",
+    text: "You describe the outcome. The assistant writes the steps, the manifests and the checks. No one fills in a form a machine can fill in.",
+  },
+  {
+    title: "The machine proposes. People decide.",
+    text: "Every change starts as a proposal and runs only after a Catalyx admin approves it. Automation makes the work fast; it never makes the call.",
+  },
+  {
+    title: "Every change is a diff.",
+    text: "What runs is what was written, reviewed and merged. Nothing is changed by hand, and nothing changes in the dark.",
+  },
+  {
+    title: "Nothing is forgotten.",
+    text: "Who asked, who approved, what changed and when stays on record, ready for any audit.",
+  },
+  {
+    title: "One way, everywhere.",
+    text: "The same chart, the same checks and the same result, from a laptop to production.",
+  },
+  {
+    title: "Least power by default.",
+    text: "Each person holds only the permissions their work needs, and every call proves them again.",
+  },
+];
+const NUMERALS = ["I", "II", "III", "IV", "V", "VI"];
+
 function Landing({ onSignIn }: { onSignIn: () => void }) {
+  const [manifesto, setManifesto] = useState(false);
   return (
     <div className="landing">
       <header className="lp-nav">
@@ -128,15 +159,31 @@ function Landing({ onSignIn }: { onSignIn: () => void }) {
           <Logo size={32} />
           <span>Catalyx</span>
         </div>
+        <button className="lp-nav-link" onClick={() => setManifesto(true)}>
+          Manifesto
+        </button>
       </header>
 
       <main className="lp-hero">
         <div className="lp-copy">
-          <span className="lp-motto">AI for AI</span>
+          <div className="lp-movement">
+            <p className="lp-mark" aria-label="AI for AI">
+              <span aria-hidden="true">AI</span>
+              <em aria-hidden="true">for</em>
+              <span aria-hidden="true">AI</span>
+            </p>
+            <p className="lp-thesis">
+              A way of building where the machine does the work and people make the calls.{" "}
+              <button className="lp-manifesto-link" data-testid="manifesto-open" onClick={() => setManifesto(true)}>
+                Read the manifesto
+                <ArrowRightIcon width={15} height={15} />
+              </button>
+            </p>
+          </div>
           <h1>Deploy AI by chatting.</h1>
           <p className="lp-lead">
-            Ask Catalyx for a model, an agent, an MCP server, a REST API or a workspace. It prepares the change, a
-            Catalyx admin approves it, and it is merged and rolled out on Kubernetes or OpenShift.
+            Ask for a model, an agent, an MCP server, a REST API or a workspace. Catalyx prepares the change, an admin
+            approves it, and it is merged and rolled out on Kubernetes or OpenShift.
           </p>
           <ol className="lp-flow">
             {FLOW.map((f) => (
@@ -230,6 +277,66 @@ function Landing({ onSignIn }: { onSignIn: () => void }) {
         </ul>
         <span className="lp-footer-note">Catalyx · AI for AI</span>
       </footer>
+
+      {manifesto && <Manifesto onClose={() => setManifesto(false)} />}
+    </div>
+  );
+}
+
+function Manifesto({ onClose }: { onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const opener = document.activeElement as HTMLElement | null;
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    close.current?.focus();
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+      opener?.focus();
+    };
+  }, [onClose]);
+
+  return (
+    <div className="manifesto" role="dialog" aria-modal="true" aria-labelledby="manifesto-title" data-testid="manifesto">
+      <div className="mf-inner">
+        <div className="mf-top">
+          <div className="lp-brand">
+            <Logo size={28} />
+            <span>Catalyx</span>
+          </div>
+          <button ref={close} className="mf-close" aria-label="Close the manifesto" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </div>
+
+        <p className="mf-kicker">The manifesto</p>
+        <h2 id="manifesto-title" className="mf-title">
+          AI <em>for</em> AI
+        </h2>
+        <p className="mf-lead">
+          We build AI with AI. On Catalyx the work of shipping models, agents and tools is done by a model, and every
+          decision stays with people. These are the rules we hold ourselves to.
+        </p>
+
+        <ol className="mf-theses">
+          {THESES.map((t, i) => (
+            <li key={t.title}>
+              <span className="mf-num">{NUMERALS[i]}</span>
+              <h3>{t.title}</h3>
+              <p>{t.text}</p>
+            </li>
+          ))}
+        </ol>
+
+        <p className="mf-closing">
+          The process gets smarter with every change.
+          <br />
+          The people stay in charge.
+        </p>
+        <p className="mf-sign">Catalyx · AI for AI · 2026</p>
+      </div>
     </div>
   );
 }

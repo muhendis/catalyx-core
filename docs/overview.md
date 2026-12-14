@@ -25,7 +25,7 @@ it merged and rolled out.
 | Someone with both roles | Both panels |
 | Someone without a role | A "No access" page that says which role to ask for |
 
-Before signing in, a one-screen landing page states the goal (ask in chat, an admin approves, the change is
+Before signing in, a one-screen landing page leads with the **AI for AI** motto (a link opens the manifesto: six rules for how Catalyx builds) and states the goal (ask in chat, an admin approves, the change is
 merged and rolled out) with a sample conversation marked *Preview*. The menu lists **Chat**, **Models**,
 **Agents**, **MCP servers**, **REST APIs** and **Workspaces**, and **Approvals** for admins, all marked *Coming
 soon*. The UI uses the Vodafone palette: the landing page is always dark; inside, a day/night toggle (it follows

@@ -68,6 +68,17 @@ test("day/night toggle switches the theme and remembers it", async ({ page }) =>
   await expect(html).toHaveAttribute("data-theme", after);
 });
 
+test("landing page opens and closes the AI for AI manifesto", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("manifesto-open").click();
+  const manifesto = page.getByTestId("manifesto");
+  await expect(manifesto).toBeVisible();
+  await expect(manifesto.getByRole("listitem")).toHaveCount(6);
+  await page.keyboard.press("Escape");
+  await expect(manifesto).toHaveCount(0);
+  await expect(page.getByTestId("sign-in")).toBeVisible();
+});
+
 test("Catalyx admin manages permissions in the catalyx realm's Keycloak console", async ({ page }) => {
   await page.goto(`${process.env.ID_URL}/admin/catalyx/console/#/catalyx/users`);
   await page.locator("#username").fill("admin1");

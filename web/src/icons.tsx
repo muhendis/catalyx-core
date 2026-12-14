@@ -192,6 +192,12 @@ export const MergeIcon = (p: P) => (
     <path d="M6 21V9a9 9 0 0 0 9 9" />
   </Icon>
 );
+export const CloseIcon = (p: P) => (
+  <Icon {...p}>
+    <line x1="18" y1="6" x2="6" y2="18" />
+    <line x1="6" y1="6" x2="18" y2="18" />
+  </Icon>
+);
 export const SendIcon = (p: P) => (
   <Icon {...p}>
     <path d="M22 2 11 13" />

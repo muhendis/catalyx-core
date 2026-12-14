@@ -77,7 +77,7 @@ K3s the CA is found by itself.
 | Smoke | `helm test catalyx -n ai-platfom-poc` | From inside the cluster: Keycloak's issuer, the API answers `401` without a token, the web serves its config. No test users needed |
 | API | `make test` ([`tests/acceptance/api.sh`](../tests/acceptance/api.sh)) | Each role gets `200` on its endpoint and `403` elsewhere; grant and revoke of `catalyx-model-host` through Keycloak; missing, malformed, tampered and expired tokens get `401` from the API itself |
 | Identity | [`tests/acceptance/identity.sh`](../tests/acceptance/identity.sh) | Keycloak only: reachable, tokens carry the right issuer, audience and roles. For installs without the API and web |
-| Browser | `make e2e` ([`tests/e2e/`](../tests/e2e)) | Playwright in a container: each test user sees the right panels and the *Coming soon* menu items; the API calls from the panels succeed; the day/night toggle switches the theme and remembers it; a Catalyx admin can manage users in Keycloak's console |
+| Browser | `make e2e` ([`tests/e2e/`](../tests/e2e)) | Playwright in a container: each test user sees the right panels and the *Coming soon* menu items; the API calls from the panels succeed; the day/night toggle switches the theme and remembers it; the manifesto opens and closes; a Catalyx admin can manage users in Keycloak's console |
 
 The test users all have the password from `passwords.testUsers` (or `test-password` in your Secret):
 
