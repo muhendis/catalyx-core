@@ -30,7 +30,7 @@ ingress:
 
 api:
   enabled: true
-  image: localhost:5000/catalyx-core/api@sha256:2fcfc7a74d0076450cbb1edd7a16d7390fb507b29679e2c9f0a6ff41fa7e5403
+  image: localhost:5000/catalyx-core/api@sha256:39eaaeba2f5001daffcb0cd5172ad577cff335f60a149cf0aa0ce052b606bc92
   replicas: 1
   resources:
     requests: { cpu: 50m, memory: 32Mi }
@@ -38,7 +38,7 @@ api:
 
 web:
   enabled: true
-  image: localhost:5000/catalyx-core/web@sha256:3934dfdde09dcd7b248ccdcbd097d06f27a1fa96dc43571b5e8cf72f85a0aa3f
+  image: localhost:5000/catalyx-core/web@sha256:aba5cb25d5db05222992a4ec866ad2994366e2d4ff2fb5cfcb2b8dd50eb3e955
   replicas: 1
   resources:
     requests: { cpu: 25m, memory: 32Mi }
