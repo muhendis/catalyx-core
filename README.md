@@ -1,10 +1,10 @@
 # Catalyx Core
 
 Developer and Admin panels with Keycloak sign-in and a Rust API, as one Helm
-chart that installs the same way on K3s, Kubernetes and OpenShift.
+chart that runs unchanged on a laptop (K3s) and on servers (Kubernetes, OpenShift).
 
 ```text
-browser ──HTTPS──► Gateway (HTTPRoute) | OpenShift Route | Ingress
+browser ──HTTPS──► Gateway (HTTPRoute) | OpenShift Route
                      ├─ app host  /     → web (React, nginx)
                      ├─ app host  /api  → api (Rust, validates token + role)
                      └─ identity host   → Keycloak ──► PostgreSQL
@@ -20,6 +20,22 @@ helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/cataly
 | --- | --- | --- |
 | K3s (laptop) | `values-k3s.yaml` | HTTPRoutes on Gateway `catalyx-gateway` (kgateway, edge JWT check) |
 | OpenShift | `values-openshift.yaml` | Routes, edge TLS on the router certificate |
+
+## Laptop and server
+
+The same chart and templates run in both places; only the environment file differs.
+
+| | Laptop (K3s, single node) | Server (Kubernetes / OpenShift) |
+|---|---|---|
+| Way in | Gateway API + kgateway, local CA | Gateway API, or OpenShift Routes on the router certificate |
+| Storage | Postgres PVC on the cluster's default StorageClass (`local-path`) | Postgres PVC on the cluster's default StorageClass (CSI: ODF/Ceph, vSphere, cloud disks) or `postgres.storage.className` |
+| Images | Dev registry `localhost:5000` | Registry or mirror + `imagePullSecrets` |
+| Scale | 1 replica each | `replicas`, `resources`, scheduling keys; PDBs and spread come with replicas > 1 |
+| Security | Non-root, no fixed UID | Same spec passes OpenShift restricted-v2 |
+
+Persistent data lives only in PVCs: Postgres is the only component that keeps state (Keycloak keeps
+everything in Postgres; API and web are stateless). The chart names no StorageClass, hostPath or local
+directory, so it uses whatever storage the cluster provides. The PVC is kept on `helm uninstall`.
 
 ## Settings
 

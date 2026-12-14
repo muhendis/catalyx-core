@@ -61,9 +61,9 @@ postgres:
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
-  storage:
+  storage:                   # the only persistent data: a PVC, set once at first install
     size: 2Gi
-    className: ""            # "" = the cluster's default StorageClass
+    className: ""            # "" = the cluster's default StorageClass (laptop: local-path, server: its CSI class)
 
 # Static default passwords; override them in the environment file outside a POC.
 # Postgres and Keycloak take them at first install. To change one later, change it in

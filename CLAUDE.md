@@ -46,6 +46,9 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx -f charts/catal
   A new value needs: `values.yaml` (with a comment), the schema, the template, a render check.
 - **`testUsers` is off by default.** The realm ConfigMap drops the test users and acceptance clients unless it
   is on; the acceptance/e2e tests need it on (`values-k3s.yaml`, `values-openshift.yaml` for the POC).
+- **Runs on laptop and server alike.** Persistent data only in PVCs (Postgres is the only stateful component);
+  never hostPath, local directories or a hard-coded StorageClass: the cluster's default class or
+  `postgres.storage.className`. The PVC is retained on uninstall/scale-down.
 - **Postgres volumeClaimTemplates never change** (Kubernetes forbids it): storage size/class are set once.
 - **No fixed UID/fsGroup by default.** Images run as non-root numeric UID with group 0 and work with any UID,
   so OpenShift restricted-v2 and plain Kubernetes accept the same spec. Postgres has no securityContext on
