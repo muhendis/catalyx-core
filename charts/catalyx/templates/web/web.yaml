@@ -1,3 +1,4 @@
+{{- if .Values.web.enabled }}
 {{- $ctx := dict "root" . "component" "web" -}}
 {{- $name := include "catalyx.name" $ctx -}}
 {{- $w := .Values.web -}}
@@ -66,3 +67,4 @@ spec:
         - name: config
           configMap:
             name: {{ $name }}-config
+{{- end }}

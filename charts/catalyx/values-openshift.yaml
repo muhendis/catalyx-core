@@ -1,8 +1,8 @@
 # OpenShift, namespace ai-platfom-poc. Namespace-admin only: no kgateway, no CRDs.
-# TODO before first OpenShift deploy:
-#   - replace <apps-domain> (oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
-#   - set images.*.repository/digest to the Docker Hub images pushed from K3s
-#   - add the Docker Hub pull secret to imagePullSecrets
+# hosts.* are passed by scripts/deploy-openshift.sh, which detects the apps domain.
+# Phase 1 (now): Postgres + Keycloak only. api/web stay off until their images
+# are on Docker Hub (D11). Then: set images.*.repository/digest, add the pull
+# secret to imagePullSecrets, and flip api.enabled/web.enabled to true.
 environment: openshift
 
 hosts:
@@ -25,6 +25,12 @@ images:
 
 imagePullSecrets: []
 #  - name: dockerhub-pull
+
+api:
+  enabled: false
+
+web:
+  enabled: false
 
 # No runAsUser/fsGroup anywhere: the restricted-v2 SCC assigns them.
 postgres:

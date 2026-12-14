@@ -4,39 +4,40 @@ Namespace-admin is assumed (decision D6): no kgateway, no CRDs. Exposure is
 two edge Routes on the router's default certificate; the Rust API is the only
 token check.
 
-## Checklist
+## Phase 1 — identity only (now)
 
-1. **Images to Docker Hub** (D11), from the same commit that passed on K3s:
+API and web images are not on a registry OpenShift can reach yet (Docker Hub push
+is deferred, D11), so `values-openshift.yaml` has `api.enabled: false` and
+`web.enabled: false`. Phase 1 installs Postgres + Keycloak and proves sign-in works.
+
+```bash
+KUBECONFIG=~/.kube/openshift oc login --web --server=https://api.<cluster>:6443   # once
+scripts/deploy-openshift.sh            # checks access, finds the apps domain, secrets, helm, Keycloak admin
+tests/acceptance/identity.sh --env openshift
+```
+
+`deploy-openshift.sh` uses `~/.kube/openshift` only (override with `OPENSHIFT_KUBECONFIG`),
+refuses to run against a cluster without the Routes API, and writes `.build/env-openshift`.
+The apps domain is read from `ingresses.config` or, without that permission, from a
+throwaway Route.
+
+## Phase 2 — API and web (after Docker Hub)
+
+1. Push from the commit that passed on K3s:
    ```bash
-   docker login                                    # account chosen at this step
+   docker login
    REGISTRY=docker.io/<account> NAME_PREFIX=catalyx- TARGET=dockerhub scripts/build.sh
    ```
-   Copy `repository`/`digest` from `.build/images-dockerhub.yaml` into `values-openshift.yaml`
-   (and into `values-k3s.yaml` if K3s should run the Docker Hub images too).
-   Private repos: create a pull secret and add it to `imagePullSecrets`:
+   Put `repository`/`digest` from `.build/images-dockerhub.yaml` into `values-openshift.yaml`
+   and `values-k3s.yaml` (both clusters pull the same digest).
+2. Pull secret (private repos, read-only token), in both clusters:
    ```bash
-   oc -n ai-platfom-poc create secret docker-registry dockerhub-pull \
+   kubectl -n ai-platfom-poc create secret docker-registry dockerhub-pull \
      --docker-server=docker.io --docker-username=<account> --docker-password=<read-only token>
    ```
-2. **Check egress first.** OpenShift nodes must reach `docker.io`, `quay.io` (Keycloak) and `gcr.io`
-   is not needed at runtime. If pulls fail, fall back to building inside OpenShift (D11).
-3. **Hostnames.** `oc get ingresses.config cluster -o jsonpath='{.spec.domain}'` and replace
-   `<apps-domain>` in `values-openshift.yaml`.
-4. **Secrets.** `oc login`, then `KUBECONFIG=<oc kubeconfig> scripts/secrets.sh` (same `.env` or a new one).
-5. **Install.**
-   ```bash
-   helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/catalyx/values-openshift.yaml --wait
-   scripts/keycloak-admin.sh
-   ```
-6. **Verify random UIDs.** `oc -n ai-platfom-poc get pods -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].securityContext}{"\n"}{end}'`
-   and `oc get pod <pod> -o jsonpath='{.metadata.annotations.openshift\.io/scc}'` → `restricted-v2`.
-7. **Acceptance.** Write `.build/env-openshift`:
-   ```
-   ENVIRONMENT=openshift
-   APP_URL=https://catalyx-ai-platfom-poc.<apps-domain>
-   ID_URL=https://id-ai-platfom-poc.<apps-domain>
-   CA_CERT=            # empty if the router cert is publicly trusted, else the ingress CA
-   EXPECT_401_FROM=api
-   ```
-   then `tests/acceptance/api.sh --env openshift` and `tests/e2e/run.sh --env openshift`.
-   Compare the `commit` printed by both runs: it must be the same.
+   and `imagePullSecrets: [{name: dockerhub-pull}]` in both values files.
+3. Set `api.enabled: true`, `web.enabled: true` in `values-openshift.yaml`, rerun `scripts/deploy-openshift.sh`.
+4. Verify random UIDs: `oc -n ai-platfom-poc get pod -o custom-columns=NAME:.metadata.name,SCC:.metadata.annotations.openshift\.io/scc,UID:.spec.containers[0].securityContext.runAsUser`
+   → `restricted-v2` and a UID from the project range.
+5. Acceptance: `tests/acceptance/api.sh --env openshift` (401s must come from `api`) and
+   `tests/e2e/run.sh --env openshift`. The `commit` printed must equal the K3s run.

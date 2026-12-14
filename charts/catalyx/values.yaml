@@ -70,6 +70,8 @@ keycloak:
     limits: { memory: 1536Mi }
 
 api:
+  # Set false where the image is not reachable yet (OpenShift until Docker Hub, D11).
+  enabled: true
   replicas: 1
   audience: catalyx-api
   roleClient: catalyx-api
@@ -81,6 +83,7 @@ api:
     limits: { memory: 128Mi }
 
 web:
+  enabled: true
   replicas: 1
   clientId: catalyx-web
   podSecurityContext: {}

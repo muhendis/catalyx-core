@@ -34,6 +34,9 @@ make test         # tests/acceptance/api.sh --env k3s
 make e2e          # Playwright
 ```
 
+OpenShift: `scripts/deploy-openshift.sh` (own kubeconfig `~/.kube/openshift`), then
+`tests/acceptance/identity.sh --env openshift`. Phase 1 = Postgres + Keycloak only; see `docs/openshift.md`.
+
 `make up` runs infra, registry, build, deploy, kc-admin, test in order.
 
 Compile checks without a local Rust toolchain (there is none on this machine):

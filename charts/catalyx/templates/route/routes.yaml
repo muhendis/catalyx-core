@@ -6,6 +6,7 @@
 {{- $tls := dict "termination" "edge" "insecureEdgeTerminationPolicy" "Redirect" -}}
 # OpenShift: edge TLS with the router's default wildcard certificate.
 # There is no edge JWT check here; the Rust API is the only token check.
+{{- if .Values.web.enabled }}
 apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
@@ -17,6 +18,8 @@ spec:
   to: { kind: Service, name: {{ $web }} }
   port: { targetPort: http }
   tls: {{- toYaml $tls | nindent 4 }}
+{{- end }}
+{{- if .Values.api.enabled }}
 ---
 apiVersion: route.openshift.io/v1
 kind: Route
@@ -29,6 +32,7 @@ spec:
   to: { kind: Service, name: {{ $api }} }
   port: { targetPort: http }
   tls: {{- toYaml $tls | nindent 4 }}
+{{- end }}
 ---
 apiVersion: route.openshift.io/v1
 kind: Route

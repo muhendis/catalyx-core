@@ -1,4 +1,4 @@
-{{- if and .Values.gateway.enabled .Values.gateway.jwt.enabled -}}
+{{- if and .Values.gateway.enabled .Values.gateway.jwt.enabled .Values.api.enabled -}}
 {{- $api := include "catalyx.name" (dict "root" . "component" "api") -}}
 {{- $kc := include "catalyx.name" (dict "root" . "component" "keycloak") -}}
 {{- $ctx := dict "root" . "component" "gateway" -}}

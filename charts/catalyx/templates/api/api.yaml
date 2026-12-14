@@ -1,3 +1,4 @@
+{{- if .Values.api.enabled }}
 {{- $ctx := dict "root" . "component" "api" -}}
 {{- $name := include "catalyx.name" $ctx -}}
 {{- $a := .Values.api -}}
@@ -63,3 +64,4 @@ spec:
             httpGet: { path: /readyz, port: health }
             periodSeconds: 5
           resources: {{- toYaml $a.resources | nindent 12 }}
+{{- end }}

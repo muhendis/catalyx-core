@@ -24,7 +24,8 @@ EOF
 fi
 load_env
 
-kubectl get ns "$NAMESPACE" >/dev/null 2>&1 || kubectl create ns "$NAMESPACE"
+# On OpenShift the project already exists and a namespace-admin may not even read Namespaces.
+kubectl get ns "$NAMESPACE" >/dev/null 2>&1 || kubectl create ns "$NAMESPACE" >/dev/null 2>&1 || true
 
 apply_secret() { # name key=value...
   local name="$1"; shift
