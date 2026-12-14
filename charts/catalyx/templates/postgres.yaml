@@ -16,6 +16,8 @@ metadata:
 spec:
   serviceName: catalyx-postgres
   replicas: 1
+  # The data PVC outlives the StatefulSet and helm uninstall; delete it by hand to drop the data.
+  persistentVolumeClaimRetentionPolicy: { whenDeleted: Retain, whenScaled: Retain }
   selector:
     matchLabels: {{- include "catalyx.select" "postgres" | nindent 6 }}
   template:
