@@ -99,7 +99,7 @@ topologySpreadConstraints:
 {{/* Checks the schema cannot express. */}}
 {{- define "catalyx.validate" -}}
 {{- if not (and .Values.hosts.app .Values.hosts.identity) -}}
-{{- fail "set hosts.app and hosts.identity (values-<env>.yaml)" -}}
+{{- fail "set the cluster's hostnames: --set hosts.app=catalyx.<domain> --set hosts.identity=id.<domain>" -}}
 {{- end -}}
 {{- if and (not .Values.postgres.enabled) (not .Values.externalDatabase.host) -}}
 {{- fail "postgres.enabled is false: set externalDatabase.host" -}}

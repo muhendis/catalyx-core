@@ -1,6 +1,0 @@
-# K3s on the dev laptop (192.168.1.107). Only what differs from values.yaml.
-hosts:
-  app: catalyx.192.168.1.107.sslip.io
-  identity: id.192.168.1.107.sslip.io
-
-testUsers: true              # tests/acceptance and tests/e2e

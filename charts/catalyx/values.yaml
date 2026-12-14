@@ -1,13 +1,15 @@
-# Catalyx: defaults. Each environment overrides only what differs, in values-<env>.yaml.
-# Every key is checked by values.schema.json at install time.
+# Catalyx: the one values file for every cluster (K3s, Kubernetes, OpenShift).
+# Every key is checked by values.schema.json at install time. Only the cluster's own
+# hostnames come from the install command:
 #
-#   helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/catalyx/values-<env>.yaml
+#   helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
+#     --set hosts.app=catalyx.<domain> --set hosts.identity=id.<domain>
 #   helm test catalyx -n ai-platfom-poc
 
 # Shown in the Admin Panel; "" = the app host.
 environment: ""
 
-# Public DNS names. TLS ends at the Gateway or the OpenShift router.
+# This cluster's public DNS names; set them in the install command (--set hosts.app=...).
 hosts:
   app: ""                    # web UI and /api
   identity: ""               # Keycloak
@@ -28,7 +30,7 @@ ingress:
 
 api:
   enabled: true
-  image: localhost:5000/catalyx-core/api@sha256:7d388ee2f30861e47c0a9aa8aac35d2911d3cf8eabf4a8e51946c579fad29776
+  image: localhost:5000/catalyx-core/api@sha256:d9052e781435894e0a69af91a0e724011f205839b3d6f620887f1e07433140f8
   replicas: 1
   resources:
     requests: { cpu: 50m, memory: 32Mi }
@@ -36,7 +38,7 @@ api:
 
 web:
   enabled: true
-  image: localhost:5000/catalyx-core/web@sha256:04dd51c5500e69ff49ca38033e075202390758a6d3accbbc1b24a2c21ee57664
+  image: localhost:5000/catalyx-core/web@sha256:7d1ccbd7bf7c2a52b0ec5f612f22e30a738274747a3615cb422befbb0b343e3e
   replicas: 1
   resources:
     requests: { cpu: 25m, memory: 32Mi }

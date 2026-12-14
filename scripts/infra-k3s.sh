@@ -2,16 +2,15 @@
 # K3s platform setup (once per cluster): what the chart expects any cluster to have.
 #   - an ingress controller with the default IngressClass: Traefik (official chart),
 #     HTTP redirects to HTTPS
-#   - its default certificate: wildcard *.<domain> (from values-k3s.yaml) signed by a local CA
+#   - its default certificate: wildcard *.$DOMAIN signed by a local CA
 #     (Secret catalyx-ingress-tls, ca.crt included for browsers and tests)
 # OpenShift does not need this: its router serves Ingresses on the router certificate.
 set -euo pipefail
 NAMESPACE="${NAMESPACE:-ai-platfom-poc}"
 TRAEFIK_CHART_VERSION=43.3.0   # Traefik v3.8.2
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
-# Wildcard domain = the identity host from values-k3s.yaml without its first label.
-ID_HOST="$(awk '/^hosts:/ {h=1} h && /identity:/ {print $2; exit}' "$(dirname "$0")/../charts/catalyx/values-k3s.yaml")"
-DOMAIN="${ID_HOST#*.}"
+# DOMAIN: the wildcard domain of the hostnames, e.g. 192.168.1.107.sslip.io (set by the Makefile).
+DOMAIN="${DOMAIN:?set DOMAIN, e.g. DOMAIN=192.168.1.107.sslip.io}"
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 
 kubectl get ns "$NAMESPACE" >/dev/null 2>&1 || kubectl create ns "$NAMESPACE"

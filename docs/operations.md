@@ -40,7 +40,7 @@ kubectl -n $NS exec -it deploy/catalyx-keycloak -- bash -c '
 # Postgres (local socket, no password needed)
 kubectl -n $NS exec catalyx-postgres-0 -- psql -U keycloak -d keycloak -c "ALTER USER keycloak PASSWORD '<new postgres password>'"
 
-# then set the same values in values-<env>.yaml (or your Secret) and run the usual helm upgrade --install
+# then set the same values in values.yaml (or your Secret) and run the usual helm upgrade --install
 ```
 
 `passwords.keycloakBootstrap` needs no migration: it is only used on a fresh database.
