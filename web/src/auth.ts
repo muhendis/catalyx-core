@@ -10,6 +10,14 @@ export interface RuntimeConfig {
 
 export const ROLE_DEVELOPER = "catalyx-developer";
 export const ROLE_ADMIN = "catalyx-admin";
+export const ROLE_MODEL_HOST = "catalyx-model-host";
+
+/** Catalyx roles (client roles of catalyx-api), for display. The API enforces them. */
+export const ROLES = [
+  { id: ROLE_DEVELOPER, label: "Developer", description: "Developer panel and the core API" },
+  { id: ROLE_ADMIN, label: "Admin", description: "Admin panel: deployment health and access" },
+  { id: ROLE_MODEL_HOST, label: "Model host", description: "May host models" },
+] as const;
 
 export async function loadConfig(): Promise<RuntimeConfig> {
   const res = await fetch("/config.json", { cache: "no-store" });

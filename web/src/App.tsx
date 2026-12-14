@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { User, UserManager } from "oidc-client-ts";
 import {
+  ROLES,
   ROLE_ADMIN,
   ROLE_DEVELOPER,
   completeSignIn,
@@ -11,6 +12,24 @@ import {
   type RuntimeConfig,
 } from "./auth";
 import { callApi, type ApiResult } from "./api";
+import {
+  ActivityIcon,
+  BoxIcon,
+  CheckIcon,
+  CodeIcon,
+  CommitIcon,
+  ExternalIcon,
+  KeyIcon,
+  LayersIcon,
+  LockIcon,
+  Logo,
+  LogOutIcon,
+  MinusIcon,
+  PlayIcon,
+  RefreshIcon,
+  ShieldIcon,
+  TagIcon,
+} from "./icons";
 
 type View = "developer" | "admin";
 
@@ -36,23 +55,41 @@ export function App() {
       .finally(() => setReady(true));
   }, []);
 
-  if (!ready) return <Centered>Loading…</Centered>;
+  if (!ready) {
+    return (
+      <Centered>
+        <div className="spinner" aria-label="Loading" />
+      </Centered>
+    );
+  }
   if (error || !cfg || !mgr) {
     return (
       <Centered>
-        <p className="error" data-testid="app-error">{error ?? "Configuration missing"}</p>
-        <button onClick={() => window.location.assign("/")}>Retry</button>
+        <div className="auth-card">
+          <Logo size={44} />
+          <h1>Something went wrong</h1>
+          <p className="error" data-testid="app-error">{error ?? "Configuration missing"}</p>
+          <button className="btn btn-primary btn-block" onClick={() => window.location.assign("/")}>
+            Retry
+          </button>
+        </div>
       </Centered>
     );
   }
   if (!user || user.expired) {
     return (
       <Centered>
-        <h1 className="brand">Catalyx</h1>
-        <p className="muted">Sign in with your Catalyx account.</p>
-        <button data-testid="sign-in" onClick={() => mgr.signinRedirect()}>
-          Sign in
-        </button>
+        <div className="auth-card">
+          <Logo size={48} />
+          <h1>Welcome to Catalyx</h1>
+          <p className="muted">Sign in with your Catalyx account to continue.</p>
+          <button className="btn btn-primary btn-block btn-lg" data-testid="sign-in" onClick={() => mgr.signinRedirect()}>
+            Sign in
+          </button>
+          <p className="auth-foot">
+            <LockIcon width={14} height={14} /> Secured by Keycloak · OpenID Connect
+          </p>
+        </div>
       </Centered>
     );
   }
@@ -66,48 +103,92 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
   const [view, setView] = useState<View | null>(isDev ? "developer" : isAdmin ? "admin" : null);
   const username = user.profile.preferred_username ?? user.profile.sub;
 
+  const titles: Record<View, [string, string]> = {
+    developer: ["Developer", `Welcome back, ${username}`],
+    admin: ["Admin", "Deployment health and access management"],
+  };
+  const [title, subtitle] = view ? titles[view] : ["Catalyx", "Your workspace"];
+
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">Catalyx</div>
-        <nav>
+        <div className="sidebar-brand">
+          <Logo size={30} />
+          <span className="brand">Catalyx</span>
+          <span className="brand-tag">Core</span>
+        </div>
+
+        <nav aria-label="Main">
+          <div className="nav-label">Panels</div>
           {isDev && (
-            <NavItem testId="nav-developer" active={view === "developer"} onClick={() => setView("developer")}>
+            <NavItem testId="nav-developer" icon={<CodeIcon />} active={view === "developer"} onClick={() => setView("developer")}>
               Developer
             </NavItem>
           )}
           {isAdmin && (
-            <NavItem testId="nav-admin" active={view === "admin"} onClick={() => setView("admin")}>
+            <NavItem testId="nav-admin" icon={<ShieldIcon />} active={view === "admin"} onClick={() => setView("admin")}>
               Admin
             </NavItem>
           )}
-          <NavItem testId="nav-models" disabled>
+          <div className="nav-label">Platform</div>
+          <NavItem testId="nav-models" icon={<BoxIcon />} disabled>
             Models
           </NavItem>
-          <NavItem testId="nav-workspace" disabled>
+          <NavItem testId="nav-workspace" icon={<LayersIcon />} disabled>
             Workspace
           </NavItem>
         </nav>
+
         <div className="sidebar-footer">
-          <span className="env" data-testid="environment">{cfg.environment}</span>
-          <div className="user" data-testid="username">{username}</div>
-          <button className="link" data-testid="sign-out" onClick={() => mgr.signoutRedirect()}>
-            Sign out
-          </button>
+          <div className="user-card">
+            <Avatar name={username} />
+            <div className="user-meta">
+              <div className="user-name" data-testid="username">{username}</div>
+              <div className="user-sub">
+                {roles.length} {roles.length === 1 ? "role" : "roles"}
+              </div>
+            </div>
+            <button
+              className="icon-btn"
+              data-testid="sign-out"
+              title="Sign out"
+              aria-label="Sign out"
+              onClick={() => mgr.signoutRedirect()}
+            >
+              <LogOutIcon />
+            </button>
+          </div>
         </div>
       </aside>
-      <main className="content">
-        {view === "developer" && <DeveloperPanel user={user} username={username} roles={roles} />}
-        {view === "admin" && <AdminPanel user={user} cfg={cfg} />}
-        {view === null && (
-          <section data-testid="no-access">
-            <h2>No access</h2>
-            <p className="muted">
-              Your account has no Catalyx role. Ask an administrator for <code>{ROLE_DEVELOPER}</code> or{" "}
-              <code>{ROLE_ADMIN}</code>.
-            </p>
-          </section>
-        )}
+
+      <main className="main">
+        <header className="topbar">
+          <div>
+            <h1 className="page-title">{title}</h1>
+            <p className="page-subtitle">{subtitle}</p>
+          </div>
+          <span className="env-badge" data-testid="environment" title="Environment">
+            <span className="dot" />
+            {cfg.environment}
+          </span>
+        </header>
+
+        <div className="content">
+          {view === "developer" && <DeveloperPanel user={user} username={username} roles={roles} />}
+          {view === "admin" && <AdminPanel user={user} cfg={cfg} />}
+          {view === null && (
+            <section className="empty" data-testid="no-access">
+              <div className="empty-icon">
+                <LockIcon width={28} height={28} />
+              </div>
+              <h2>No access</h2>
+              <p className="muted">
+                Your account has no Catalyx role yet. Ask a Catalyx admin for <code>{ROLE_DEVELOPER}</code> or{" "}
+                <code>{ROLE_ADMIN}</code>.
+              </p>
+            </section>
+          )}
+        </div>
       </main>
     </div>
   );
@@ -127,28 +208,50 @@ function DeveloperPanel({ user, username, roles }: { user: User; username: strin
   };
 
   return (
-    <section data-testid="developer-panel">
-      <h2>Developer Panel</h2>
-      <div className="card">
-        <h3>Signed-in account</h3>
-        <dl>
-          <dt>Username</dt>
-          <dd>{username}</dd>
-          <dt>Email</dt>
-          <dd>{user.profile.email ?? "—"}</dd>
-          <dt>Roles</dt>
-          <dd data-testid="roles">{roles.join(", ") || "—"}</dd>
-        </dl>
-      </div>
-      <div className="card">
-        <h3>Core API check</h3>
-        <p className="muted">
-          <code>GET /api/core/status</code>
-        </p>
-        <button data-testid="run-core-check" onClick={run} disabled={busy}>
-          {busy ? "Running…" : "Run check"}
-        </button>
-        {result && <ResultView testId="core-result" result={result} />}
+    <section className="stack" data-testid="developer-panel">
+      <AccessGrid roles={roles} />
+
+      <div className="grid-2">
+        <Card title="Account" icon={<KeyIcon />}>
+          <div className="account-head">
+            <Avatar name={username} large />
+            <div>
+              <div className="account-name">{username}</div>
+              <div className="muted small">{user.profile.email ?? "No email"}</div>
+            </div>
+          </div>
+          <dl className="props">
+            <dt>Subject</dt>
+            <dd>
+              <code className="truncate">{user.profile.sub}</code>
+            </dd>
+            <dt>Roles</dt>
+            <dd className="chips" data-testid="roles">
+              {roles.length ? roles.map((r) => <span key={r} className="chip">{r}</span>) : "—"}
+            </dd>
+          </dl>
+        </Card>
+
+        <Card
+          title="Core API check"
+          icon={<ActivityIcon />}
+          actions={
+            <button className="btn btn-primary" data-testid="run-core-check" onClick={run} disabled={busy}>
+              {busy ? <span className="spinner spinner-sm" /> : <PlayIcon width={14} height={14} />}
+              {busy ? "Running…" : "Run check"}
+            </button>
+          }
+        >
+          <Endpoint method="GET" path="/api/core/status" />
+          <p className="muted small">
+            Calls the API with your token. The API checks the signature, issuer, audience, expiry and your role.
+          </p>
+          {result ? (
+            <ResultView testId="core-result" result={result} />
+          ) : (
+            <div className="placeholder">Run the check to see the API's answer.</div>
+          )}
+        </Card>
       </div>
     </section>
   );
@@ -156,55 +259,101 @@ function DeveloperPanel({ user, username, roles }: { user: User; username: strin
 
 function AdminPanel({ user, cfg }: { user: User; cfg: RuntimeConfig }) {
   const [result, setResult] = useState<ApiResult | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const load = async () => setResult(await callApi("/api/admin/status", user.access_token));
+  const load = useCallback(async () => {
+    setBusy(true);
+    try {
+      setResult(await callApi("/api/admin/status", user.access_token));
+    } finally {
+      setBusy(false);
+    }
+  }, [user]);
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
 
   const body = result?.status === 200 ? (result.body as AdminStatus) : null;
 
   return (
-    <section data-testid="admin-panel">
-      <h2>Admin Panel</h2>
-      <div className="card">
-        <h3>Deployment</h3>
-        {body ? (
-          <dl>
-            <dt>Environment</dt>
-            <dd data-testid="admin-environment">{body.environment}</dd>
-            <dt>Version</dt>
-            <dd data-testid="admin-version">{body.version}</dd>
-            <dt>Commit</dt>
-            <dd data-testid="admin-commit">
-              <code>{body.commit}</code>
-            </dd>
-            <dt>Core API</dt>
-            <dd>
-              <Status value={body.core.api} />
-            </dd>
-            <dt>Keycloak JWKS</dt>
-            <dd>
-              <Status value={body.core.keycloak_jwks} />
-            </dd>
-          </dl>
-        ) : (
-          <p className="muted">Loading…</p>
-        )}
-        <button onClick={load}>Refresh</button>
-        {result && <ResultView testId="admin-result" result={result} />}
+    <section className="stack" data-testid="admin-panel">
+      <div className="stats">
+        <Stat icon={<ActivityIcon />} label="Core API" value={body ? <Status value={body.core.api} /> : <Skeleton />} />
+        <Stat
+          icon={<KeyIcon />}
+          label="Keycloak keys"
+          value={body ? <Status value={body.core.keycloak_jwks} /> : <Skeleton />}
+          hint={body ? `${body.core.keycloak_jwks_keys ?? 0} signing keys loaded` : undefined}
+        />
+        <Stat icon={<TagIcon />} label="Version" value={body ? <span className="stat-text">{body.version}</span> : <Skeleton />} />
+        <Stat
+          icon={<CommitIcon />}
+          label="Commit"
+          value={body ? <code className="stat-text">{body.commit.slice(0, 12)}</code> : <Skeleton />}
+        />
       </div>
-      <div className="card">
-        <h3>Permissions</h3>
-        <p className="muted">
-          Grant or revoke permissions such as <code>catalyx-model-host</code> in Keycloak: Users → the user →
-          Role mapping → Assign role → filter by clients → <code>catalyx-api</code>. Sign in with your Catalyx
-          account (members of the <code>catalyx-admins</code> group). Changes apply at the user's next token
-          refresh, within 5 minutes.
-        </p>
-        <a className="button" href={keycloakAdminUrl(cfg)} target="_blank" rel="noreferrer" data-testid="keycloak-admin-link">
-          Open Keycloak admin console
-        </a>
+
+      <div className="grid-2">
+        <Card
+          title="Deployment"
+          icon={<LayersIcon />}
+          actions={
+            <button className="btn btn-ghost" onClick={load} disabled={busy}>
+              <RefreshIcon width={14} height={14} className={busy ? "spin" : undefined} />
+              Refresh
+            </button>
+          }
+        >
+          {body ? (
+            <dl className="props">
+              <dt>Environment</dt>
+              <dd data-testid="admin-environment">{body.environment}</dd>
+              <dt>Version</dt>
+              <dd data-testid="admin-version">{body.version}</dd>
+              <dt>Commit</dt>
+              <dd data-testid="admin-commit">
+                <code>{body.commit}</code>
+              </dd>
+            </dl>
+          ) : (
+            <div className="placeholder">Loading…</div>
+          )}
+          {result && <ResultView testId="admin-result" result={result} collapsed />}
+        </Card>
+
+        <Card title="Access management" icon={<ShieldIcon />}>
+          <p className="muted small">
+            Permissions are client roles of <code>catalyx-api</code> in Keycloak. As a member of{" "}
+            <code>catalyx-admins</code>, grant or revoke them in the realm's admin console with your Catalyx account.
+          </p>
+          <ol className="steps">
+            <li>
+              <b>Users</b> → the user → <b>Role mapping</b>
+            </li>
+            <li>
+              <b>Assign role</b> → filter by clients → <code>catalyx-api</code>
+            </li>
+            <li>Choose the role. It applies at the user's next token refresh, within 5 minutes</li>
+          </ol>
+          <ul className="role-list">
+            {ROLES.map((r) => (
+              <li key={r.id}>
+                <code>{r.id}</code>
+                <span className="muted small">{r.description}</span>
+              </li>
+            ))}
+          </ul>
+          <a
+            className="btn btn-primary"
+            href={keycloakAdminUrl(cfg)}
+            target="_blank"
+            rel="noreferrer"
+            data-testid="keycloak-admin-link"
+          >
+            Open Keycloak admin console
+            <ExternalIcon width={14} height={14} />
+          </a>
+        </Card>
       </div>
     </section>
   );
@@ -214,27 +363,121 @@ interface AdminStatus {
   environment: string;
   version: string;
   commit: string;
-  core: { api: string; keycloak_jwks: string };
+  core: { api: string; keycloak_jwks: string; keycloak_jwks_keys?: number };
+}
+
+const ROLE_ICONS: Record<string, ReactNode> = {
+  "catalyx-developer": <CodeIcon />,
+  "catalyx-admin": <ShieldIcon />,
+  "catalyx-model-host": <BoxIcon />,
+};
+
+/** The user's access at a glance: every Catalyx role, granted or not. Display only. */
+function AccessGrid({ roles }: { roles: string[] }) {
+  return (
+    <div className="access-grid">
+      {ROLES.map((r) => {
+        const granted = roles.includes(r.id);
+        return (
+          <div key={r.id} className={`access-tile${granted ? " granted" : ""}`}>
+            <div className="access-icon">{ROLE_ICONS[r.id]}</div>
+            <div className="access-body">
+              <div className="access-label">{r.label}</div>
+              <div className="muted small">{r.description}</div>
+            </div>
+            <span className={`access-state${granted ? " on" : ""}`}>
+              {granted ? <CheckIcon width={14} height={14} /> : <MinusIcon width={14} height={14} />}
+              {granted ? "Granted" : "Not granted"}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Card(props: { title: string; icon?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="card">
+      <div className="card-head">
+        <div className="card-title">
+          {props.icon && <span className="card-icon">{props.icon}</span>}
+          <h3>{props.title}</h3>
+        </div>
+        {props.actions}
+      </div>
+      <div className="card-body">{props.children}</div>
+    </div>
+  );
+}
+
+function Stat(props: { icon: ReactNode; label: string; value: ReactNode; hint?: string }) {
+  return (
+    <div className="stat">
+      <div className="stat-head">
+        <span className="stat-icon">{props.icon}</span>
+        {props.label}
+      </div>
+      <div className="stat-value">{props.value}</div>
+      {props.hint && <div className="muted small">{props.hint}</div>}
+    </div>
+  );
+}
+
+function Endpoint({ method, path }: { method: string; path: string }) {
+  return (
+    <div className="endpoint">
+      <span className="method">{method}</span>
+      <code>{path}</code>
+    </div>
+  );
+}
+
+function Avatar({ name, large }: { name: string; large?: boolean }) {
+  const initials = name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
+  return <span className={`avatar${large ? " avatar-lg" : ""}`}>{initials}</span>;
+}
+
+function Skeleton() {
+  return <span className="skeleton" />;
 }
 
 function Status({ value }: { value: string }) {
-  return <span className={value === "ok" ? "pill ok" : "pill bad"}>{value}</span>;
+  const ok = value === "ok";
+  return (
+    <span className={ok ? "pill ok" : "pill bad"}>
+      <span className="dot" />
+      {ok ? "Healthy" : value}
+    </span>
+  );
 }
 
-function ResultView({ result, testId }: { result: ApiResult; testId: string }) {
+function ResultView({ result, testId, collapsed }: { result: ApiResult; testId: string; collapsed?: boolean }) {
   const ok = result.status >= 200 && result.status < 300;
+  const json = typeof result.body === "string" ? result.body : JSON.stringify(result.body, null, 2);
   return (
     <div className="result" data-testid={testId}>
-      <span className={ok ? "pill ok" : "pill bad"} data-testid={`${testId}-status`}>
-        HTTP {result.status}
-      </span>
-      <pre>{typeof result.body === "string" ? result.body : JSON.stringify(result.body, null, 2)}</pre>
+      <div className="result-head">
+        <span className={ok ? "pill ok" : "pill bad"} data-testid={`${testId}-status`}>
+          HTTP {result.status}
+        </span>
+        <span className="muted small">{result.ms} ms</span>
+      </div>
+      {collapsed ? (
+        <details>
+          <summary>Raw response</summary>
+          <pre>{json}</pre>
+        </details>
+      ) : (
+        <pre>{json}</pre>
+      )}
     </div>
   );
 }
 
 function NavItem(props: {
-  children: React.ReactNode;
+  children: ReactNode;
+  icon: ReactNode;
   testId: string;
   active?: boolean;
   disabled?: boolean;
@@ -246,14 +489,21 @@ function NavItem(props: {
       data-testid={props.testId}
       disabled={props.disabled}
       aria-disabled={props.disabled}
+      aria-current={props.active ? "page" : undefined}
       onClick={props.onClick}
     >
-      <span>{props.children}</span>
+      <span className="nav-icon">{props.icon}</span>
+      <span className="nav-text">{props.children}</span>
       {props.disabled && <span className="soon">Coming soon</span>}
     </button>
   );
 }
 
-function Centered({ children }: { children: React.ReactNode }) {
-  return <div className="centered">{children}</div>;
+function Centered({ children }: { children: ReactNode }) {
+  return (
+    <div className="centered">
+      <div className="backdrop" aria-hidden="true" />
+      {children}
+    </div>
+  );
 }
