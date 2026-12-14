@@ -63,7 +63,7 @@ async fn main() -> Result<()> {
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
 
-    // Probes live on their own port, which no Gateway or Route ever exposes.
+    // Probes live on their own port, which is not in the Service and never routed.
     let health = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(readyz))

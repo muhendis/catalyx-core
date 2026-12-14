@@ -22,7 +22,7 @@ data:
   KC_DB_URL: "jdbc:postgresql://{{ $db.host }}:{{ $db.port | int }}/{{ $db.database }}?sslmode={{ $db.sslMode }}"
   KC_DB_USERNAME: {{ $db.user | quote }}
   KC_HOSTNAME: "https://{{ .Values.hosts.identity }}"
-  KC_HTTP_ENABLED: "true"                # TLS ends at the Gateway / router
+  KC_HTTP_ENABLED: "true"                # TLS ends at the ingress controller
   KC_PROXY_HEADERS: xforwarded
   KC_HEALTH_ENABLED: "true"
   KC_METRICS_ENABLED: {{ .Values.metrics.enabled | quote }}

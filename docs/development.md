@@ -1,0 +1,97 @@
+# Development
+
+How the repository is laid out, how to build and run it on the dev laptop, and how the tests work. For
+adding a permission see [access.md](access.md#add-a-new-permission).
+
+## Repository layout
+
+| Path | What |
+| --- | --- |
+| [`api/`](../api) | Rust/axum API. `src/main.rs` routes and handlers, `src/auth.rs` token and role checks, `src/jwks.rs` Keycloak key cache, `src/config.rs` settings from the environment |
+| [`web/`](../web) | React + Vite + TypeScript single-page app. `src/auth.ts` sign-in (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` panels, `src/api.ts` API calls, `nginx.conf` |
+| [`charts/catalyx/`](../charts/catalyx) | The Helm chart: `values.yaml` (the one settings file), `values.schema.json`, one template per component, `files/realm-catalyx.json` (the Keycloak realm) |
+| [`scripts/`](../scripts) | `infra-k3s.sh` (K3s platform: Traefik and TLS), `registry-local.sh` (dev registry), `build.sh` (build and push images, write digests) |
+| [`tests/`](../tests) | `lib.sh` (settings from the installed release), `acceptance/` (API and identity tests), `e2e/` (browser tests) |
+| [`docs/`](.) | This documentation |
+| [`Makefile`](../Makefile) | The dev laptop loop |
+| [`CLAUDE.md`](../CLAUDE.md) | Rules for working on the repo with Claude Code |
+
+## The dev laptop
+
+K3s single node, Traefik as the ingress controller, a local registry, all in one Makefile:
+
+| Command | Does |
+| --- | --- |
+| `sudo systemctl start k3s` | Start K3s (not started at boot) |
+| `make up` | Everything below in order: `platform registry build deploy test` |
+| `make platform` | Traefik and the wildcard TLS certificate for `*.$(DOMAIN)` (once per cluster) |
+| `make registry` | Start the dev registry on `127.0.0.1:5000` |
+| `make build` | Build and push the API and web images; write their digests into `values.yaml` |
+| `make deploy` | The install command, with the laptop's addresses and `testUsers=true` |
+| `make test` | API acceptance tests |
+| `make test-quick` | The same, without the 18 s wait of the expired-token test |
+| `make e2e` | Browser tests |
+
+Use `~/.kube/config` (`export KUBECONFIG=$HOME/.kube/config`); K3s's own kubeconfig is readable only by root.
+`make` targets change the cluster or the registry. To see what one would run, use `make -n <target>`.
+
+`DOMAIN` in the Makefile is the laptop's IP as an `sslip.io` domain. When the IP changes, change it and run
+`make platform deploy`.
+
+## Build
+
+There is no local Rust toolchain; the API builds in a container:
+
+```bash
+docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v <cache dir>:/cargo \
+  -v $PWD/api:/src -w /src rust:1-slim-trixie cargo build
+```
+
+Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app=a.example.com --set hosts.identity=b.example.com`.
+To see what the chart would create without installing: `helm template` with the same `--set` flags.
+
+Images: `scripts/build.sh` builds both images for `linux/amd64`, tags them with the commit (`-dirty` when
+`api/` or `web/` has uncommitted changes), pushes them, and writes the pushed digests into `values.yaml`.
+Commit `values.yaml` afterwards, so every cluster runs exactly the built image. The registry is
+`localhost:5000/catalyx-core` by default; `REGISTRY=docker.io/<account> scripts/build.sh` pushes elsewhere.
+
+The Admin panel shows the version and commit the running API was built from.
+
+## Tests
+
+All test suites read their settings from the installed release (ConfigMap `catalyx-info` and the passwords
+Secret, through [`tests/lib.sh`](../tests/lib.sh)), so they run against any cluster without config files.
+They need `testUsers=true`. On a cluster whose certificate is not publicly trusted, pass `CA_CERT=<file>`; on
+K3s the CA is found by itself.
+
+| Suite | Command | Checks |
+| --- | --- | --- |
+| Smoke | `helm test catalyx -n ai-platfom-poc` | From inside the cluster: Keycloak's issuer, the API answers `401` without a token, the web serves its config. No test users needed |
+| API | `make test` ([`tests/acceptance/api.sh`](../tests/acceptance/api.sh)) | Each role gets `200` on its endpoint and `403` elsewhere; grant and revoke of `catalyx-model-host` through Keycloak; missing, malformed, tampered and expired tokens get `401` from the API itself |
+| Identity | [`tests/acceptance/identity.sh`](../tests/acceptance/identity.sh) | Keycloak only: reachable, tokens carry the right issuer, audience and roles. For installs without the API and web |
+| Browser | `make e2e` ([`tests/e2e/`](../tests/e2e)) | Playwright in a container: each test user sees the right panels; the API calls from the panels succeed; a Catalyx admin can manage users in Keycloak's console |
+
+The test users all have the password from `passwords.testUsers` (or `test-password` in your Secret):
+
+| User | Has |
+| --- | --- |
+| `dev1` | `catalyx-developer` |
+| `admin1` | Member of `catalyx-admins` (so `catalyx-admin`) |
+| `both1` | `catalyx-developer` and `catalyx-admin` |
+| `norole1` | Nothing |
+
+Two things the tests rely on:
+
+- Every `401` must come from the API: its error bodies carry `"source":"catalyx-api"`, so a refusal from an
+  ingress or router does not count as a pass.
+- Keycloak's admin API accepts tokens only from Keycloak's own clients. The permission tests get admin
+  tokens from `admin-cli`, not from the `catalyx-acceptance` client.
+
+## Conventions
+
+- Code, comments and docs in English.
+- One `values.yaml` for every cluster. A new setting needs: `values.yaml` (with a comment), the schema, the
+  template, a render check.
+- Before changing the architecture, read [decisions.md](decisions.md); add a decision when you make one.
+- Exact versions of everything are in [versions.md](versions.md).
+- The realm file changes running Keycloaks only by hand: [access.md](access.md#changing-the-realm-on-a-live-install).

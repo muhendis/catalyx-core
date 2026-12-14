@@ -1,0 +1,190 @@
+# Access: roles and permissions
+
+Who may do what in Catalyx, how admins grant and revoke access, and how developers add a new permission.
+
+Access is managed in **Keycloak**, realm `catalyx`. Every role is a **client role of `catalyx-api`**.
+Keycloak puts the user's roles into their token, and the API checks them on every request
+(`resource_access.catalyx-api.roles`). Decision: D34 in [decisions.md](decisions.md).
+
+## Roles today
+
+| Role | Gives | API endpoint that requires it |
+| --- | --- | --- |
+| `catalyx-developer` | Developer panel | `GET /api/core/status` |
+| `catalyx-admin` | Admin panel | `GET /api/admin/status` |
+| `catalyx-model-host` | Permission to host models (the model features will require it) | `GET /api/models/status` |
+
+A user can have any combination. A user with none sees "No access" after signing in.
+
+## Who is who
+
+| Person | Is | Can |
+| --- | --- | --- |
+| User | An account in realm `catalyx` | Sign in; use what their roles allow |
+| Catalyx admin | A member of group `catalyx-admins` | Admin panel; grant and revoke roles of users in realm `catalyx` |
+| Super admin | `catalyx-kc-admin` in realm `master` (password in the passwords Secret) | Everything in Keycloak: make Catalyx admins, create roles, change the realm |
+
+The group `catalyx-admins` gives its members the `catalyx-admin` role and these Keycloak rights, in realm
+`catalyx` only: `view-users`, `query-users`, `query-groups`, `manage-users`, `view-clients`, `query-clients`.
+It cannot create roles or change clients; that stays with the super admin.
+
+## Grant or revoke a permission
+
+As a Catalyx admin:
+
+1. Open `https://<identity address>/admin/catalyx/console/` (the Admin panel's *Open Keycloak admin console*
+   button goes there) and sign in with your own Catalyx account.
+2. Users → the user → Role mapping → Assign role → filter by clients → `catalyx-api` → choose the role
+   (for example `catalyx-model-host`) → Assign.
+3. To revoke: Role mapping → select the role → Unassign.
+
+The change applies at the user's next token refresh, within 5 minutes (access tokens live 5 minutes; the web UI
+refreshes them by itself). Signing out and in again applies it at once.
+
+## Make someone a Catalyx admin
+
+As the super admin:
+
+1. Open `https://<identity address>/admin` and sign in as `catalyx-kc-admin`.
+2. Switch to realm `catalyx` → Users → the user → Groups → Join group → `catalyx-admins`.
+
+To remove an admin, leave the group in the same place.
+
+## Audit
+
+Keycloak records every change as an admin event: who, what, when, from which address. They are kept 90 days.
+See them in realm `catalyx` → Events → Admin events. A role grant shows as `CREATE` on `CLIENT_ROLE_MAPPING`,
+a revoke as `DELETE`.
+
+## MVP limit
+
+Keycloak's `manage-users` right lets a Catalyx admin assign **any** role of the realm to a user,
+`catalyx-admin` included. Keycloak cannot narrow it to "only these roles" without its fine-grained
+permission features. So:
+
+- Keep `catalyx-admins` small.
+- Review the admin events.
+
+Later, a Catalyx console in the Admin panel will grant only allowed permissions through the API, and admins
+will no longer need Keycloak's console. The roles stay the same, so nothing has to be migrated.
+
+## Add a new permission
+
+A new permission is a new client role of `catalyx-api`, plus a check in the API. Example: a permission
+`catalyx-dataset-upload` for a new endpoint `POST /api/datasets`.
+
+### 1. Choose the name
+
+- Prefix `catalyx-`, lowercase, words joined with `-`.
+- Name what it allows (`catalyx-model-host`), not who gets it (`catalyx-ml-team`).
+- One role per permission. Combine them on users or groups, not in the role.
+
+### 2. Add the role to the realm file
+
+In [`charts/catalyx/files/realm-catalyx.json`](../charts/catalyx/files/realm-catalyx.json), under
+`roles.client.catalyx-api`:
+
+```json
+{
+  "name": "catalyx-dataset-upload",
+  "description": "May upload datasets (POST /api/datasets). Granted per user by a Catalyx admin"
+}
+```
+
+The description shows in Keycloak's console, where admins choose roles: say what it allows and which
+endpoint needs it.
+
+Also, only if they apply:
+
+- Every Catalyx admin should have it: add it to group `catalyx-admins` under `clientRoles.catalyx-api`.
+- A test user should have it from the start: add it to that user's `clientRoles.catalyx-api`. Test users exist
+  only with `testUsers=true`.
+
+### 3. Check the role in the API
+
+In [`api/src/auth.rs`](../api/src/auth.rs), next to the other roles:
+
+```rust
+/// Permission to upload datasets. Granted per user in Keycloak by a Catalyx admin.
+pub const ROLE_DATASET_UPLOAD: &str = "catalyx-dataset-upload";
+```
+
+In [`api/src/main.rs`](../api/src/main.rs), the route and the handler. The first line of the handler is the
+check: `AuthUser` validates the token, `require` returns `403` without the role.
+
+```rust
+.route("/api/datasets", post(upload_dataset))
+
+async fn upload_dataset(user: AuthUser) -> Result<Json<Value>, ApiError> {
+    user.require(ROLE_DATASET_UPLOAD)?;
+    // ...
+}
+```
+
+Every endpoint takes `AuthUser` and calls `require` before doing anything. An endpoint without `AuthUser`
+is open to anyone.
+
+### 4. Show it in the web UI (optional)
+
+The web UI reads the roles from the token with `rolesFromToken` in [`web/src/auth.ts`](../web/src/auth.ts)
+and decides what to show, as [`web/src/App.tsx`](../web/src/App.tsx) does for the panels. This is display
+only: the API's check is the security.
+
+### 5. Test it
+
+In [`tests/acceptance/api.sh`](../tests/acceptance/api.sh), follow the `catalyx-model-host` tests: a user
+without the role gets `403`; an admin grants it through Keycloak's admin API; a new token gets `200`; the
+admin revokes it; a new token gets `403` again. See [development.md](development.md#tests).
+
+### 6. Create the role in every running Keycloak
+
+Keycloak imports the realm file only when the realm does not exist yet. On every cluster that already runs
+Catalyx, the super admin creates the role too, either in the console or with one command.
+
+In the console: `https://<identity address>/admin` as `catalyx-kc-admin` → realm `catalyx` → Clients →
+`catalyx-api` → Roles → Create role → name and description from step 2.
+
+With `kcadm.sh` in the Keycloak pod:
+
+```bash
+kubectl -n ai-platfom-poc exec -it deploy/catalyx-keycloak -- bash -c '
+  kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
+  kc config credentials --server http://localhost:8080 --realm master --user catalyx-kc-admin --password "<admin password>"
+  API=$(kc get clients -r catalyx -q clientId=catalyx-api --fields id --format csv --noquotes)
+  kc create clients/$API/roles -r catalyx -s name=catalyx-dataset-upload \
+    -s "description=May upload datasets (POST /api/datasets). Granted per user by a Catalyx admin"
+  # only if every Catalyx admin should have it:
+  # kc add-roles -r catalyx --gname catalyx-admins --cclientid catalyx-api --rolename catalyx-dataset-upload
+  rm -f /tmp/kcadm.config'
+```
+
+Check it: `kc get clients/$API/roles -r catalyx --fields name --format csv --noquotes` lists the roles.
+
+### 7. Ship it
+
+Build the images (`scripts/build.sh` writes their digests into `values.yaml`), run the install command, run the
+tests. Then add the role to [Roles today](#roles-today) on this page.
+
+Order on a live cluster: create the role in Keycloak (step 6) before or with the API that requires it.
+Until an admin grants it, the new endpoint answers `403` to everyone, which is the safe default.
+
+## Remove a permission
+
+1. Remove the check and the endpoint from the API, and the role from the realm file.
+2. Ship the API.
+3. As the super admin, delete the role in every running Keycloak: Clients → `catalyx-api` → Roles → the role
+   → Delete. This also removes it from every user and group.
+
+## Changing the realm on a live install
+
+Everything in [`realm-catalyx.json`](../charts/catalyx/files/realm-catalyx.json) is imported only on
+Keycloak's first start, when the realm does not exist yet. On a running install, a change to the file does
+nothing by itself. Apply the same change to the running realm as the super admin, in the console or with
+`kcadm.sh` as in [step 6](#6-create-the-role-in-every-running-keycloak). Keep the file and the running realms
+the same, so a new cluster starts exactly like the old ones.
+
+Two examples of what this covers: a new role (above), and a new app address, which needs the client
+`catalyx-web`'s *Valid redirect URIs* and *Valid post logout redirect URIs* set to `https://<new app address>/*`.
+
+On a test cluster there is a shortcut: uninstall, delete the PostgreSQL PVC, and install again; the realm is
+then imported fresh. This deletes all users and data.

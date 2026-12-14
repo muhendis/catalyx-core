@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# API acceptance tests (plan section 4). Same suite on every cluster; settings
+# API acceptance tests. Same suite on every cluster; settings
 # come from the installed release (tests/lib.sh).
 #   NAMESPACE=ai-platfom-poc tests/acceptance/api.sh [--skip-expiry]
 set -uo pipefail
@@ -32,7 +32,7 @@ call() {
 }
 
 # Who produced a 401: the Rust API marks its JSON errors with source=catalyx-api,
-# so a 401 from anything in front of it (router, Gateway) does not count.
+# so a 401 from anything in front of it (ingress, router) does not count.
 source_of_401() {
   if [ "$(jq -r '.source? // empty' <<<"$BODY" 2>/dev/null)" = catalyx-api ]; then echo api; else echo other; fi
 }

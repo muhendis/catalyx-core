@@ -1,0 +1,65 @@
+# Overview
+
+What Catalyx Core is, what it does today, and what comes next. Status as of 2026-12-14.
+
+## What it is
+
+Catalyx Core is the foundation of the Catalyx platform: a web app with a **Developer** panel and an **Admin**
+panel, behind a company sign-in. It provides the parts every later feature needs:
+
+- **Sign-in and users** (Keycloak).
+- **Permissions:** who may do what, granted by Catalyx admins and recorded.
+- **An API that enforces them** (Rust).
+- **One way to install it** on any cluster (a Helm chart).
+
+Model hosting and workspaces will be built on top of it.
+
+## What a user sees today
+
+| Who | After signing in |
+| --- | --- |
+| Developer (`catalyx-developer`) | **Developer panel**: their account (name, email, roles) and a *Run check* button that calls the API and shows the answer |
+| Catalyx admin (group `catalyx-admins`) | **Admin panel**: the environment, the API's version and commit, whether the API and Keycloak are healthy, and a *Permissions* card that opens Keycloak's console to grant permissions |
+| Someone with both roles | Both panels |
+| Someone without a role | A "No access" page that says which role to ask for |
+
+The menu also shows **Models** and **Workspace**, marked *Coming soon*.
+
+## What works today
+
+| Area | Status |
+| --- | --- |
+| Sign-in | Keycloak, standard browser flow with PKCE, tokens in memory only, refreshed automatically |
+| Roles | `catalyx-developer`, `catalyx-admin`, `catalyx-model-host` ([access.md](access.md)) |
+| Granting permissions | Catalyx admins grant and revoke roles in Keycloak's console; every change is recorded for 90 days |
+| API | Checks every token and role itself; three endpoints, one per role ([architecture.md](architecture.md#api-catalyx-api)) |
+| Install | One Helm chart and one settings file for K3s, Kubernetes and OpenShift; namespace rights are enough ([install.md](install.md)) |
+| Data | PostgreSQL on a persistent disk, nightly backup; a company PostgreSQL can replace it |
+| Production basics | Passwords from your own Secret, settings checked before install, network policy on the database, more replicas with disruption budgets, Keycloak metrics |
+| Tests | Install smoke test, API, identity and browser tests ([development.md](development.md#tests)) |
+
+## Where it runs
+
+| Cluster | Status |
+| --- | --- |
+| K3s on the dev laptop | Installed and fully tested |
+| OpenShift, project `ai-platfom-poc` | Next. First Keycloak and PostgreSQL; the API and web once their images are on Docker Hub ([openshift.md](openshift.md)) |
+
+## Known limits
+
+- **Admins can grant any role.** Keycloak's user management right cannot be limited to some roles. Keep
+  `catalyx-admins` small and watch the admin events ([access.md](access.md#mvp-limit)).
+- **Realm changes are applied by hand.** The realm file in Git is imported only into a new Keycloak. Running
+  ones are changed by the super admin ([access.md](access.md#changing-the-realm-on-a-live-install)).
+- **Backups stay on the cluster.** Copying them elsewhere is the platform's backup tool's job.
+- **Images are in the laptop's registry.** Other clusters need them on a registry they can reach (Docker Hub
+  is planned).
+
+## What comes next
+
+Not started; each needs a decision first:
+
+- Model hosting, behind `catalyx-model-host`.
+- A Catalyx console in the Admin panel that grants only allowed permissions through the API, replacing the
+  Keycloak console for admins.
+- Images on Docker Hub, then the full install on OpenShift.

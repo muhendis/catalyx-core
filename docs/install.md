@@ -1,0 +1,184 @@
+# Install
+
+How to install, check, upgrade and remove Catalyx Core on a cluster. The same chart and the same settings
+file (`charts/catalyx/values.yaml`) work on K3s, any Kubernetes and OpenShift. The only thing you give
+per cluster is its two web addresses.
+
+- What gets installed and why: [architecture.md](architecture.md)
+- OpenShift step by step: [openshift.md](openshift.md)
+- Day-2 tasks (passwords, backups, external database): [operations.md](operations.md)
+
+## In short
+
+```bash
+helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
+  --set hosts.app=<app address> \
+  --set hosts.identity=<identity address> \
+  --wait --timeout 15m
+helm test catalyx -n ai-platfom-poc
+```
+
+The namespace is `ai-platfom-poc`, spelled this way on purpose.
+
+## 1. Prepare the cluster
+
+The chart installs the application. The cluster provides the basics around it, set up once per cluster:
+
+| The cluster needs | K3s on the dev laptop | OpenShift | Any other Kubernetes |
+| --- | --- | --- | --- |
+| The namespace `ai-platfom-poc` | `make platform` creates it | An existing project; namespace-admin rights are enough | Create it |
+| An ingress controller (the default IngressClass) with a TLS certificate for your addresses | `make platform` installs Traefik with a wildcard certificate | Already there: the OpenShift router and its certificate | Yours. No default certificate? Put a TLS Secret's name in `ingress.tlsSecret` |
+| DNS for the two addresses | Nothing to do: `sslip.io` | Nothing to do: `*.apps.<cluster>` | Point both names at the ingress controller |
+| Disk space (a default StorageClass) | Built in (`local-path`) | Built in | Built in, or set `postgres.storage.className` |
+| Images it can pull | The dev registry `localhost:5000` | A registry it can reach (Docker Hub) and a pull secret | Same as OpenShift |
+
+The chart needs no cluster-admin rights: it creates no CRDs, no cluster roles and no cluster-wide objects.
+
+## 2. Choose the two addresses
+
+| Address | Serves |
+| --- | --- |
+| App address (`hosts.app`) | The web UI, and the API under `/api` |
+| Identity address (`hosts.identity`) | Keycloak: sign-in pages and admin console |
+
+| Cluster | App address | Identity address |
+| --- | --- | --- |
+| K3s on the dev laptop | `catalyx.192.168.1.107.sslip.io` | `id.192.168.1.107.sslip.io` |
+| OpenShift | `catalyx-ai-platfom-poc.<apps-domain>` | `id-ai-platfom-poc.<apps-domain>` |
+| Any other Kubernetes | Any name that reaches your ingress | Any name that reaches your ingress |
+
+On OpenShift the apps domain comes from `oc get ingresses.config cluster -o jsonpath='{.spec.domain}'`.
+
+Choose them carefully. The identity address is written into every token as the issuer, so changing it
+signs everyone out. The app address is written into the realm at its first import as the only place
+Keycloak sends users back to after sign-in; changing it later also needs the `catalyx-web` client's
+redirect URIs changed in the running Keycloak
+([access.md](access.md#changing-the-realm-on-a-live-install)).
+
+## 3. Install
+
+```bash
+helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
+  --set hosts.app=<app address> \
+  --set hosts.identity=<identity address> \
+  --wait --timeout 15m
+```
+
+The same command also upgrades an existing install. Add a flag only when it applies:
+
+| Add | When |
+| --- | --- |
+| `--set testUsers=true` | Test clusters. Creates the users `dev1`, `admin1`, `both1`, `norole1`, which the automated tests use. Never in production |
+| `--set passwords.existingSecret=<name>` | Production. Passwords come from your own Secret instead of the built-in defaults ([details](operations.md#passwords)) |
+| `--set api.enabled=false --set web.enabled=false` | OpenShift, until the API and web images are on Docker Hub. Installs only Keycloak and PostgreSQL |
+
+If something is wrong, the chart stops before changing anything and says what to fix: a missing address,
+a placeholder like `<apps-domain>`, a misspelled setting, a malformed image name, or a passwords Secret
+that lacks a key.
+
+What happens during the install:
+
+1. The ConfigMaps, the Secret and the PostgreSQL disk are created.
+2. PostgreSQL starts; Keycloak connects to it and imports the `catalyx` realm (first install only).
+3. The API starts and reports ready once it has loaded Keycloak's signing keys; the web UI starts.
+4. After every install or upgrade, the Job `catalyx-keycloak-admin` creates the permanent Keycloak admin
+   `catalyx-kc-admin` and deletes the temporary one.
+
+The first install takes a few minutes, mostly Keycloak's first start.
+
+## 4. Check it
+
+```bash
+helm test catalyx -n ai-platfom-poc      # from inside the cluster: Keycloak, API and web answer correctly
+helm status catalyx -n ai-platfom-poc    # the addresses and where the passwords are
+```
+
+Then open `https://<app address>` in a browser and sign in. With `testUsers=true` the full test suites can
+run too ([development.md](development.md#tests)).
+
+## Examples
+
+**K3s on the dev laptop.** One command does everything:
+
+```bash
+sudo systemctl start k3s
+make up      # prepare the cluster, start the registry, build the images, install, run the API tests
+make e2e     # browser tests
+```
+
+`make deploy` alone runs only the install command (with `testUsers=true`). The browser needs to trust the
+laptop's own certificate authority, stored in Secret `catalyx-ingress-tls` (key `ca.crt`). If the laptop's
+IP address changes, change `DOMAIN` in the [Makefile](../Makefile) and run `make platform deploy`.
+
+**OpenShift.** After `oc login` ([openshift.md](openshift.md) has every step):
+
+```bash
+APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
+helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
+  --set hosts.app=catalyx-ai-platfom-poc.$APPS \
+  --set hosts.identity=id-ai-platfom-poc.$APPS \
+  --wait --timeout 15m
+```
+
+## Upgrade
+
+Run the install command again with the same addresses. Things to know:
+
+- Pods restart only when their own settings change (each pod carries a checksum of its ConfigMap and Secret).
+- Keycloak is replaced all at once (`Recreate`), so only one Keycloak version changes the database at a time.
+  Expect a short sign-in outage during a Keycloak upgrade.
+- The realm file in Git is **not** re-imported into an existing realm. Realm changes (a new role, for example)
+  must also be applied to the running Keycloak: [access.md](access.md#changing-the-realm-on-a-live-install).
+- Disk sizes (`postgres.storage`, `backup.storage`) are fixed after the first install.
+- Changing a password needs a step in the running service first: [operations.md](operations.md#passwords).
+
+## Uninstall
+
+```bash
+helm uninstall catalyx -n ai-platfom-poc
+```
+
+The two PVCs (`data-catalyx-postgres-0` and `catalyx-postgres-backup`) are kept on purpose, so the data
+survives. A new install with the same names picks them up again. To remove the data too, delete them by hand:
+
+```bash
+kubectl -n ai-platfom-poc delete pvc data-catalyx-postgres-0 catalyx-postgres-backup
+```
+
+## Settings
+
+Everything is in [`charts/catalyx/values.yaml`](../charts/catalyx/values.yaml), with a comment on every
+setting and a safe default. There are no per-environment values files. A checker
+([`values.schema.json`](../charts/catalyx/values.schema.json)) rejects unknown or invalid values before the
+install starts.
+
+| What | Settings |
+| --- | --- |
+| Addresses | `hosts.app`, `hosts.identity` (given in the install command) |
+| Ingress | `ingress.className` (empty: the cluster's default), `ingress.tlsSecret` (empty: the controller's certificate), `ingress.annotations` |
+| Each component | `api`, `web`, `keycloak`, `postgres`: `image`, `replicas`, `resources` |
+| Database | `postgres.enabled` (our own PostgreSQL), or `externalDatabase` (a company PostgreSQL) |
+| Disk sizes | `postgres.storage`, `backup.storage` (fixed after the first install) |
+| Passwords | `passwords.existingSecret`, or the defaults under `passwords` |
+| Backup | `backup.enabled`, `backup.schedule`, `backup.keepDays` |
+| Where pods run | `nodeSelector`, `tolerations`, `affinity`, `priorityClassName` |
+| Security | `networkPolicy`, `podSecurityContext` (leave empty unless your storage needs an `fsGroup`; never on OpenShift) |
+| Images | `imagePullPolicy`, `imagePullSecrets` |
+| Labels | `commonLabels`, `podAnnotations` |
+| Test users | `testUsers` (off by default) |
+| Metrics | `metrics.enabled` |
+| Name shown in the Admin panel | `environment` (empty: the app address) |
+
+## Before production
+
+- [ ] Passwords from your own Secret (`passwords.existingSecret`). The built-in defaults are in Git and only
+      meant for laptops and trials.
+- [ ] Test users off (the default; just don't add `testUsers=true`).
+- [ ] The `catalyx-admins` group holds only the people who should grant permissions (they can assign any
+      realm role in this MVP: [access.md](access.md#mvp-limit)).
+- [ ] Images from a registry the cluster can reach, pinned by digest (`scripts/build.sh` writes them into
+      `values.yaml`).
+- [ ] The addresses are covered by the ingress controller's certificate, or by `ingress.tlsSecret`.
+- [ ] Backups are copied off the cluster, or a company PostgreSQL with its own backups (`externalDatabase`).
+- [ ] `replicas` and `resources` sized for the expected load. Keycloak with two or more replicas forms a
+      cluster by itself.

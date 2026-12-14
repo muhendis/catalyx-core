@@ -13,7 +13,7 @@ export async function callApi(path: string, accessToken: string): Promise<ApiRes
   try {
     body = JSON.parse(text);
   } catch {
-    /* kgateway errors are plain text */
+    /* errors from an ingress or router can be plain text */
   }
   return { status: res.status, body };
 }

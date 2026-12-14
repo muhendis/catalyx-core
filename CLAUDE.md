@@ -19,7 +19,7 @@ agreed with the owner, including the ones that look odd.
 | `scripts/build.sh` | Build + push api/web, write the digests into `values.yaml` |
 | `scripts/registry-local.sh` | Dev registry on 127.0.0.1:5000 |
 | `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/identity.sh`, `e2e/` (Playwright in a container) |
-| `docs/` | `decisions.md` (why), `versions.md` (pins), `openshift.md` (OpenShift steps), `operations.md` (passwords, backup/restore, external DB, metrics) |
+| `docs/` | `README.md` (index), `overview.md` (what it does today), `architecture.md` (design, objects), `install.md`, `openshift.md`, `access.md` (roles: grant, add a new one), `operations.md` (passwords, backup/restore, external DB, metrics), `development.md` (build, tests), `decisions.md` (why), `versions.md` (pins) |
 
 ## Install
 
@@ -32,7 +32,7 @@ That is the install command on every cluster (K3s, Kubernetes, OpenShift): **one
 files.** Only the cluster's hostnames come from the command (plus `--set testUsers=true` on test clusters);
 everything else is in `values.yaml`. K3s on this laptop: `make up` (platform, registry, build, deploy, test);
 its domain is `DOMAIN` in the Makefile. `values.schema.json` rejects typos, placeholder hosts and malformed
-image refs at install time; `catalyx.validate` fails without hostnames. README.md documents install and objects.
+image refs at install time; `catalyx.validate` fails without hostnames. `docs/install.md` documents install; `docs/architecture.md` the objects.
 After install: `helm test catalyx -n ai-platfom-poc` (in-cluster smoke: issuer, API 401, web config).
 
 Compile without a local Rust toolchain (there is none here):

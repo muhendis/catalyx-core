@@ -1,8 +1,7 @@
 //! Bearer-token authentication and role checks.
 //!
-//! kgateway already rejects bad tokens on K3s, but the API never trusts that:
-//! every request is validated here too (signature, `iss`, `aud`, `exp`), and on
-//! OpenShift (no kgateway) this is the only check.
+//! The API trusts nothing in front of it (ingress, router): every request is
+//! validated here (signature, `iss`, `aud`, `exp`), on every cluster.
 
 use std::collections::HashMap;
 
@@ -114,7 +113,7 @@ pub enum ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        // `source` lets the acceptance tests tell a Rust 401 from a kgateway 401.
+        // `source` lets the acceptance tests tell an API 401 from an ingress or router 401.
         match self {
             ApiError::Unauthorized(reason) => (
                 StatusCode::UNAUTHORIZED,
