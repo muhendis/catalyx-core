@@ -23,8 +23,10 @@ Model hosting and workspaces will be built on top of it.
 | Someone with both roles | Both panels |
 | Someone without a role | A "No access" page that says which role to ask for |
 
-The menu also shows **Models** and **Workspace**, marked *Coming soon*. The UI follows the system's light or dark
-setting and works on small screens.
+Before signing in, the landing page explains what developers build on Catalyx: models, agents, MCP servers and
+REST APIs. The menu lists **Models**, **Agents**, **MCP servers**, **REST APIs** and **Workspace**, marked *Coming
+soon*. The UI uses the Vodafone palette, has a day/night toggle (it follows the system until the user picks one)
+and works on small screens.
 
 ## What works today
 
