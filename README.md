@@ -25,9 +25,9 @@ helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc -f charts/cataly
 
 The same chart, templates and defaults run on a laptop and on servers: K3s, Kubernetes, OpenShift.
 
-- Persistent data lives only in a PVC (Postgres). Keycloak keeps everything in Postgres; API and web are stateless.
-- The PVC uses the cluster's default StorageClass. No hostPath, no local directories, no StorageClass in the chart.
-- The PVC is kept on `helm uninstall` and scale-down.
+- Persistent data lives only in PVCs: Postgres data and its backups. Keycloak keeps everything in Postgres; API and web are stateless.
+- The PVCs use the cluster's default StorageClass. No hostPath, no local directories, no StorageClass in the chart.
+- The PVCs are kept on `helm uninstall` and scale-down.
 - Pods run non-root without a fixed UID, so the same spec passes OpenShift restricted-v2.
 
 ## Settings
@@ -45,7 +45,10 @@ anything is applied. An environment file sets only what differs.
 | Security | `podSecurityContext` (empty: OpenShift assigns UIDs; set `fsGroup` only where storage needs it), `networkPolicy` (Postgres only from Keycloak) |
 | Metadata | `commonLabels`, `podAnnotations` |
 | Test data | `testUsers` (off by default; the acceptance and e2e tests need it) |
-| Passwords | `passwords` (static defaults; override per environment) |
+| Passwords | `passwords.existingSecret` (production: your own Secret) or static defaults |
+| Database | `postgres.enabled` (in-chart) or `externalDatabase` (managed PostgreSQL) |
+| Backup | `backup` (nightly `pg_dump` to a kept PVC, `keepDays`) |
+| Metrics | `metrics` (Keycloak `/metrics` on Service `catalyx-keycloak-management`) |
 
 Check an install with `helm test catalyx -n ai-platfom-poc`. Passwords are static defaults in `values.yaml` (`passwords`); see [docs/operations.md](docs/operations.md).
 

@@ -32,6 +32,7 @@ spec:
     metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "web" "annotations" (dict "checksum/config" ($config | sha256sum))) | nindent 6 }}
     spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
+      {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}
       {{- include "catalyx.spread" (dict "name" "web" "replicas" .Values.web.replicas) | nindent 6 }}
       containers:
         - name: web

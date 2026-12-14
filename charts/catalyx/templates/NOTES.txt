@@ -2,4 +2,4 @@ Catalyx ({{ .Values.environment }})
   App:       https://{{ .Values.hosts.app }}
   Keycloak:  https://{{ .Values.hosts.identity }}/admin   (user catalyx-kc-admin)
 
-Passwords: values "passwords" (Secret catalyx-secrets)
+Passwords: Secret {{ include "catalyx.secretName" . }}{{ if not .Values.passwords.existingSecret }} (static defaults from values "passwords"){{ end }}

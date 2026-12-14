@@ -19,9 +19,10 @@ spec:
   selector:
     matchLabels: {{- include "catalyx.select" "api" | nindent 6 }}
   template:
-    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "api") | nindent 6 }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "api" "annotations" (dict "checksum/config" (include (print $.Template.BasePath "/config.yaml") . | sha256sum))) | nindent 6 }}
     spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
+      {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}
       {{- include "catalyx.spread" (dict "name" "api" "replicas" .Values.api.replicas) | nindent 6 }}
       containers:
         - name: api
@@ -31,10 +32,8 @@ spec:
           ports:
             - containerPort: 8080
             - containerPort: 8081
-          env:
-            - { name: OIDC_ISSUER, value: {{ include "catalyx.issuer" . | quote }} }
-            - { name: OIDC_JWKS_URL, value: {{ include "catalyx.jwksUrl" . | quote }} }
-            - { name: CATALYX_ENV, value: {{ .Values.environment | quote }} }
+          envFrom:
+            - configMapRef: { name: catalyx-api-config }
           livenessProbe:
             httpGet: { path: /healthz, port: 8081 }
           readinessProbe:

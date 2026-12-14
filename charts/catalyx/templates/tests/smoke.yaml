@@ -14,6 +14,7 @@ metadata:
 spec:
   restartPolicy: Never
   {{- include "catalyx.podSecurity" . | nindent 2 }}
+  {{- include "catalyx.affinity" (dict "root" $) | nindent 2 }}
   containers:
     - name: smoke
       image: {{ .Values.keycloak.image }}

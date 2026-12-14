@@ -15,15 +15,20 @@ spec:
     spec:
       restartPolicy: Never
       {{- include "catalyx.podSecurity" . | nindent 6 }}
+      {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}
       containers:
         - name: kcadm
           image: {{ .Values.keycloak.image }}
           {{- include "catalyx.containerSecurity" . | nindent 10 }}
           env:
             - { name: HOME, value: /tmp }
-            {{- range $var, $key := dict "BOOT_USER" "keycloak-bootstrap-username" "BOOT_PASS" "keycloak-bootstrap-password" "ADMIN_USER" "keycloak-admin-username" "ADMIN_PASS" "keycloak-admin-password" }}
+            - name: BOOT_USER
+              valueFrom: { configMapKeyRef: { name: catalyx-keycloak-config, key: KC_BOOTSTRAP_ADMIN_USERNAME } }
+            - name: ADMIN_USER
+              valueFrom: { configMapKeyRef: { name: catalyx-keycloak-config, key: CATALYX_ADMIN_USERNAME } }
+            {{- range $var, $key := dict "BOOT_PASS" "keycloak-bootstrap-password" "ADMIN_PASS" "keycloak-admin-password" }}
             - name: {{ $var }}
-              valueFrom: { secretKeyRef: { name: catalyx-secrets, key: {{ $key }} } }
+              valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" $ }}, key: {{ $key }} } }
             {{- end }}
           command: ["/bin/bash", "-c"]
           args:

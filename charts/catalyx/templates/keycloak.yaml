@@ -7,6 +7,8 @@
 {{- $_ := set $realm "clients" $clients -}}
 {{- end -}}
 {{- $realmJson := toPrettyJson $realm -}}
+{{- $config := include (print $.Template.BasePath "/config.yaml") . | sha256sum -}}
+{{- $secret := ternary (.Values.passwords | toJson) (lookup "v1" "Secret" .Release.Namespace (include "catalyx.secretName" .) | toJson) (not .Values.passwords.existingSecret) | sha256sum -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -16,6 +18,19 @@ spec:
   selector: {{- include "catalyx.select" "keycloak" | nindent 4 }}
   ports:
     - { name: http, port: 8080, targetPort: 8080 }
+---
+# Management port (health, /metrics), cluster-internal only; never routed.
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalyx-keycloak-management
+  labels:
+    {{- include "catalyx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak-management
+spec:
+  selector: {{- include "catalyx.select" "keycloak" | nindent 4 }}
+  ports:
+    - { name: management, port: 9000, targetPort: 9000 }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -28,9 +43,10 @@ spec:
   selector:
     matchLabels: {{- include "catalyx.select" "keycloak" | nindent 6 }}
   template:
-    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "keycloak" "annotations" (dict "checksum/realm" ($realmJson | sha256sum) "checksum/passwords" (.Values.passwords | toJson | sha256sum))) | nindent 6 }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "keycloak" "annotations" (dict "checksum/realm" ($realmJson | sha256sum) "checksum/config" $config "checksum/secret" $secret)) | nindent 6 }}
     spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
+      {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}
       {{- include "catalyx.spread" (dict "name" "keycloak" "replicas" .Values.keycloak.replicas) | nindent 6 }}
       containers:
         - name: keycloak
@@ -39,27 +55,19 @@ spec:
           {{- include "catalyx.containerSecurity" . | nindent 10 }}
           ports:
             - containerPort: 8080
-            - containerPort: 9000             # health
+            - { name: management, containerPort: 9000 }   # health, metrics
             - containerPort: 7800             # cluster (jdbc-ping), used when replicas > 1
+          envFrom:
+            - configMapRef: { name: catalyx-keycloak-config }
           env:
-            - { name: KC_DB, value: postgres }
-            - { name: KC_DB_URL, value: "jdbc:postgresql://catalyx-postgres:5432/keycloak" }
-            - { name: KC_DB_USERNAME, value: keycloak }
             - name: KC_DB_PASSWORD
-              valueFrom: { secretKeyRef: { name: catalyx-secrets, key: postgres-password } }
-            - { name: KC_HOSTNAME, value: "https://{{ .Values.hosts.identity }}" }
-            - { name: KC_HTTP_ENABLED, value: "true" }        # TLS ends at the Gateway / Route
-            - { name: KC_PROXY_HEADERS, value: xforwarded }
-            - { name: KC_HEALTH_ENABLED, value: "true" }
-            - { name: KC_LOG_LEVEL, value: {{ .Values.keycloak.logLevel | quote }} }
-            - name: KC_BOOTSTRAP_ADMIN_USERNAME
-              valueFrom: { secretKeyRef: { name: catalyx-secrets, key: keycloak-bootstrap-username } }
+              valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: database-password } }
             - name: KC_BOOTSTRAP_ADMIN_PASSWORD
-              valueFrom: { secretKeyRef: { name: catalyx-secrets, key: keycloak-bootstrap-password } }
-            # used by files/realm-catalyx.json
-            - { name: CATALYX_WEB_URL, value: "https://{{ .Values.hosts.app }}" }
-            - name: CATALYX_TEST_PASSWORD
-              valueFrom: { secretKeyRef: { name: catalyx-secrets, key: test-password } }
+              valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: keycloak-bootstrap-password } }
+            {{- if .Values.testUsers }}
+            - name: CATALYX_TEST_PASSWORD   # used by the realm import
+              valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: test-password } }
+            {{- end }}
           startupProbe:
             httpGet: { path: /health/started, port: 9000 }
             periodSeconds: 5

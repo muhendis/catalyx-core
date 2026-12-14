@@ -53,7 +53,11 @@ nodeSelector: {{- toYaml . | nindent 2 }}
 {{- with .Values.tolerations }}
 tolerations: {{- toYaml . | nindent 2 }}
 {{- end }}
-{{- with .Values.affinity }}
+{{- end -}}
+
+{{/* values.affinity plus optional extra rules. Usage: include "catalyx.affinity" (dict "root" $ "extra" (dict ...)) */}}
+{{- define "catalyx.affinity" -}}
+{{- with merge (deepCopy (.extra | default dict)) (deepCopy .root.Values.affinity) }}
 affinity: {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- end -}}
@@ -92,5 +96,30 @@ topologySpreadConstraints:
 {{- define "catalyx.validate" -}}
 {{- if eq .Values.httpRoute.enabled .Values.route.enabled -}}
 {{- fail "enable exactly one of httpRoute.enabled (Gateway API) and route.enabled (OpenShift)" -}}
+{{- end -}}
+{{- if and (not .Values.postgres.enabled) (not .Values.externalDatabase.host) -}}
+{{- fail "postgres.enabled is false: set externalDatabase.host" -}}
+{{- end -}}
+{{- with .Values.passwords.existingSecret -}}
+{{- $s := lookup "v1" "Secret" $.Release.Namespace . -}}
+{{- if $s -}}
+{{- $keys := list "database-password" "keycloak-admin-password" "keycloak-bootstrap-password" -}}
+{{- if $.Values.testUsers }}{{ $keys = append $keys "test-password" }}{{ end -}}
+{{- range $keys }}{{ if not (hasKey ($s.data | default dict) .) }}{{ fail (printf "Secret %s has no key %s" $s.metadata.name .) }}{{ end }}{{ end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Secret with the passwords: yours (passwords.existingSecret) or the chart's. */}}
+{{- define "catalyx.secretName" -}}
+{{- .Values.passwords.existingSecret | default "catalyx-secrets" -}}
+{{- end -}}
+
+{{/* Database connection: the in-chart Postgres or externalDatabase. */}}
+{{- define "catalyx.db" -}}
+{{- if .Values.postgres.enabled -}}
+{{- dict "host" "catalyx-postgres" "port" 5432 "database" "keycloak" "user" "keycloak" "sslMode" "disable" | toJson -}}
+{{- else -}}
+{{- .Values.externalDatabase | toJson -}}
 {{- end -}}
 {{- end -}}

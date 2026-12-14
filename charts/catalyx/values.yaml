@@ -56,6 +56,7 @@ keycloak:
     limits: { memory: 1536Mi }
 
 postgres:
+  enabled: true              # false: Keycloak uses externalDatabase (a managed PostgreSQL)
   image: docker.io/library/postgres:17.12
   resources:
     requests: { cpu: 100m, memory: 256Mi }
@@ -64,11 +65,41 @@ postgres:
     size: 2Gi
     className: ""            # "" = the cluster's default StorageClass
 
-# Static default passwords; override them in the environment file outside a POC.
-# Postgres and Keycloak take them at first install. To change one later, change it in
-# the running service as well (docs/operations.md), then here.
+# Used when postgres.enabled is false. Database and user must exist; the password is
+# key database-password of the passwords Secret.
+externalDatabase:
+  host: ""
+  port: 5432
+  database: keycloak
+  user: keycloak
+  sslMode: require           # disable | allow | prefer | require | verify-ca | verify-full
+
+# Nightly pg_dump (custom format) of the in-chart Postgres to its own PVC, kept on uninstall.
+# Copy the dumps off the cluster with your usual backup tooling; restore: docs/operations.md.
+# With externalDatabase, use the managed service's backups instead.
+backup:
+  enabled: true
+  schedule: "0 2 * * *"      # cron, cluster time zone
+  keepDays: 7
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  storage:
+    size: 5Gi
+    className: ""            # "" = the cluster's default StorageClass
+
+# Keycloak metrics on its management port (9000, /metrics), Service catalyx-keycloak-management.
+metrics:
+  enabled: true
+
+# Passwords. Production: create a Secret yourself (Vault, External Secrets, ...) and name it in
+# existingSecret; it must hold database-password, keycloak-admin-password,
+# keycloak-bootstrap-password and, with testUsers, test-password. Without existingSecret the
+# chart writes the static defaults below to Secret catalyx-secrets (laptop, POC).
+# Postgres and Keycloak take a password at first install; to change one later: docs/operations.md.
 passwords:
-  postgres: Catalyx-Postgres-2026          # database user keycloak
+  existingSecret: ""
+  database: Catalyx-Postgres-2026          # database user keycloak
   keycloakAdmin: Catalyx-Admin-2026        # Keycloak admin console, user catalyx-kc-admin
   keycloakBootstrap: Catalyx-Bootstrap-2026  # temporary admin, deleted by the admin job
   testUsers: Catalyx-Test-2026             # dev1, admin1, both1, norole1 (with testUsers: true)
@@ -94,6 +125,6 @@ affinity: {}
 commonLabels: {}             # on every resource and pod, e.g. { cost-center: "1234" }
 podAnnotations: {}           # on every pod
 
-# Only Keycloak may reach Postgres.
+# Only Keycloak and the backup job may reach Postgres.
 networkPolicy:
   enabled: true

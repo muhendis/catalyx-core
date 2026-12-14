@@ -1,0 +1,44 @@
+{{- /* Non-secret settings, one ConfigMap per consumer; pods read them with envFrom. */ -}}
+{{- $db := include "catalyx.db" . | fromJson -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalyx-database
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+data:                        # standard libpq variables (pg_dump, psql)
+  PGHOST: {{ $db.host | quote }}
+  PGPORT: {{ $db.port | int | quote }}
+  PGDATABASE: {{ $db.database | quote }}
+  PGUSER: {{ $db.user | quote }}
+  PGSSLMODE: {{ $db.sslMode | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalyx-keycloak-config
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+data:
+  KC_DB: postgres
+  KC_DB_URL: "jdbc:postgresql://{{ $db.host }}:{{ $db.port | int }}/{{ $db.database }}?sslmode={{ $db.sslMode }}"
+  KC_DB_USERNAME: {{ $db.user | quote }}
+  KC_HOSTNAME: "https://{{ .Values.hosts.identity }}"
+  KC_HTTP_ENABLED: "true"                # TLS ends at the Gateway / router
+  KC_PROXY_HEADERS: xforwarded
+  KC_HEALTH_ENABLED: "true"
+  KC_METRICS_ENABLED: {{ .Values.metrics.enabled | quote }}
+  KC_LOG_LEVEL: {{ .Values.keycloak.logLevel | quote }}
+  KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
+  CATALYX_ADMIN_USERNAME: catalyx-kc-admin   # permanent admin, created by the admin job
+  CATALYX_WEB_URL: "https://{{ .Values.hosts.app }}"   # used by the realm import
+{{- if .Values.api.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalyx-api-config
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+data:
+  OIDC_ISSUER: {{ include "catalyx.issuer" . | quote }}
+  OIDC_JWKS_URL: {{ include "catalyx.jwksUrl" . | quote }}
+  CATALYX_ENV: {{ .Values.environment | quote }}
+{{- end }}

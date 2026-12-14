@@ -1,5 +1,5 @@
-{{- if .Values.networkPolicy.enabled -}}
-# Postgres accepts connections from Keycloak only.
+{{- if and .Values.networkPolicy.enabled .Values.postgres.enabled -}}
+# Postgres accepts connections from Keycloak and the backup job only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -13,6 +13,8 @@ spec:
     - from:
         - podSelector:
             matchLabels: {{- include "catalyx.select" "keycloak" | nindent 14 }}
+        - podSelector:
+            matchLabels: {{- include "catalyx.select" "postgres-backup" | nindent 14 }}
       ports:
         - { protocol: TCP, port: 5432 }
 {{- end }}

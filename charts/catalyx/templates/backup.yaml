@@ -1,0 +1,75 @@
+{{- if and .Values.backup.enabled .Values.postgres.enabled -}}
+# Nightly logical backup (pg_dump -Fc) of the in-chart Postgres to PVC catalyx-postgres-backup.
+# The Postgres pod mounts the same PVC (it binds it at install and restores run there), so the
+# job runs on the Postgres node: ReadWriteOnce works on any storage. A managed external
+# database is backed up by its own service. Restore: docs/operations.md.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: catalyx-postgres-backup
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep    # backups outlive helm uninstall
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.backup.storage.className }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests: { storage: {{ .Values.backup.storage.size }} }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: catalyx-postgres-backup
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      template:
+        metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "postgres-backup") | nindent 10 }}
+        spec:
+          restartPolicy: Never
+          {{- include "catalyx.podCommon" . | nindent 10 }}
+          {{- $sameNode := dict "labelSelector" (dict "matchLabels" (include "catalyx.select" "postgres" | fromYaml)) "topologyKey" "kubernetes.io/hostname" }}
+          {{- include "catalyx.affinity" (dict "root" $ "extra" (dict "podAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" (list $sameNode)))) | nindent 10 }}
+          # Same rule as the Postgres pod: the official image, no fixed UID.
+          {{- with .Values.podSecurityContext }}
+          securityContext: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: backup
+              image: {{ .Values.postgres.image }}
+              {{- include "catalyx.containerSecurity" . | nindent 14 }}
+              envFrom:
+                - configMapRef: { name: catalyx-database }
+              env:
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: database-password } }
+                - { name: KEEP_DAYS, value: {{ .Values.backup.keepDays | quote }} }
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  set -euo pipefail
+                  # A new pod can start before the CNI allows its traffic (NetworkPolicy): wait.
+                  for i in $(seq 1 30); do pg_isready -q && break; sleep 2; done
+                  pg_isready
+                  f="/backup/$PGDATABASE-$(date -u +%Y%m%dT%H%M%SZ).dump"
+                  trap 'rm -f "$f.part"' EXIT
+                  pg_dump --format=custom --no-owner --file="$f.part"
+                  mv "$f.part" "$f"
+                  echo "wrote $f ($(du -h "$f" | cut -f1))"
+                  find /backup -name "$PGDATABASE-*.dump" -mtime +"$KEEP_DAYS" -print -delete
+              resources: {{- toYaml .Values.backup.resources | nindent 16 }}
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+          volumes:
+            - name: backup
+              persistentVolumeClaim: { claimName: catalyx-postgres-backup }
+{{- end }}

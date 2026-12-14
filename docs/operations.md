@@ -2,12 +2,22 @@
 
 ## Passwords
 
-Static defaults live in `charts/catalyx/values.yaml` under `passwords`; an environment file
-overrides them. The chart writes them to Secret `catalyx-secrets`.
+Production: create the Secret yourself (Vault, External Secrets, Sealed Secrets, ...) and set
+`passwords.existingSecret` to its name. Keys:
 
-| Key | Used by |
+| Secret key | Used by |
 |---|---|
-| `passwords.postgres` | Postgres user `keycloak` (Keycloak's database login) |
+| `database-password` | Database user (`keycloak`, or `externalDatabase.user`) |
+| `keycloak-admin-password` | Keycloak admin console, user `catalyx-kc-admin` (master realm) |
+| `keycloak-bootstrap-password` | Temporary admin `bootstrap-admin`; the admin Job deletes it after install |
+| `test-password` | Test users, only with `testUsers: true` |
+
+The install fails early if that Secret exists but lacks a key. Without `existingSecret`
+(laptop, POC) the chart writes the static defaults from `values.yaml` to Secret `catalyx-secrets`:
+
+| Value | Used by |
+|---|---|
+| `passwords.database` | Database user `keycloak` (Keycloak's database login) |
 | `passwords.keycloakAdmin` | Keycloak admin console, user `catalyx-kc-admin` (master realm) |
 | `passwords.keycloakBootstrap` | Temporary admin `bootstrap-admin`; the admin Job deletes it after install |
 | `passwords.testUsers` | `dev1`, `admin1`, `both1`, `norole1` (only with `testUsers: true`) |
@@ -30,7 +40,49 @@ kubectl -n $NS exec -it deploy/catalyx-keycloak -- bash -c '
 # Postgres (local socket, no password needed)
 kubectl -n $NS exec catalyx-postgres-0 -- psql -U keycloak -d keycloak -c "ALTER USER keycloak PASSWORD '<new postgres password>'"
 
-# then set the same values in values-<env>.yaml and run the usual helm upgrade --install
+# then set the same values in values-<env>.yaml (or your Secret) and run the usual helm upgrade --install
 ```
 
 `passwords.keycloakBootstrap` needs no migration: it is only used on a fresh database.
+
+## Backups (in-chart Postgres)
+
+CronJob `catalyx-postgres-backup` runs `pg_dump --format=custom` every night (`backup.schedule`)
+into PVC `catalyx-postgres-backup` and deletes dumps older than `backup.keepDays`. The PVC is
+kept on `helm uninstall`. The Postgres pod mounts the same PVC at `/backup`, which binds it at
+install time and lets you restore from there; the backup job runs on the Postgres node, so a
+ReadWriteOnce volume works on any storage. Copy dumps off the cluster with your backup tooling.
+
+```bash
+NS=ai-platfom-poc
+# back up now
+kubectl -n $NS create job backup-manual-$(date +%s) --from=cronjob/catalyx-postgres-backup
+# list
+kubectl -n $NS exec catalyx-postgres-0 -- ls -l /backup
+
+# restore: stop Keycloak, restore, start Keycloak
+kubectl -n $NS scale deploy/catalyx-keycloak --replicas=0
+kubectl -n $NS exec catalyx-postgres-0 -- pg_restore -U keycloak -d keycloak --clean --if-exists --no-owner /backup/<file>.dump
+kubectl -n $NS scale deploy/catalyx-keycloak --replicas=<keycloak.replicas>
+```
+
+With `externalDatabase` there is no backup job: use the managed service's backups (snapshots, PITR).
+
+## External database
+
+Set `postgres.enabled: false` and `externalDatabase` (host, port, database, user, `sslMode`,
+default `require`). The database and user must exist; the password is `database-password` in
+the passwords Secret. No Postgres pod, PVC, NetworkPolicy or backup job is created.
+
+## Metrics
+
+Keycloak serves Prometheus metrics on its management port: Service `catalyx-keycloak-management`,
+port `management` (9000), path `/metrics` (cluster-internal, never routed). Point your Prometheus
+at it; the chart ships no ServiceMonitor.
+
+## Configuration
+
+Non-secret settings live in ConfigMaps that pods read with `envFrom`: `catalyx-database` (standard
+libpq `PG*` variables), `catalyx-keycloak-config`, `catalyx-api-config`, `catalyx-web-config`,
+`catalyx-keycloak-realm`. Passwords only in the Secret. Pods restart when their ConfigMap changes
+(checksum annotations).

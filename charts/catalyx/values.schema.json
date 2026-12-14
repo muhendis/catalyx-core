@@ -12,7 +12,10 @@
     "keycloak",
     "postgres",
     "testUsers",
-    "passwords"
+    "passwords",
+    "externalDatabase",
+    "backup",
+    "metrics"
   ],
   "definitions": {
     "host": {
@@ -85,6 +88,22 @@
       "type": "string",
       "minLength": 8,
       "pattern": "^[^\\s'\"\\\\$`]+$"
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "size"
+      ],
+      "properties": {
+        "size": {
+          "type": "string",
+          "pattern": "^[0-9]+(Mi|Gi|Ti)$"
+        },
+        "className": {
+          "type": "string"
+        }
+      }
     }
   },
   "properties": {
@@ -258,6 +277,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "enabled",
         "image",
         "resources",
         "storage"
@@ -267,23 +287,13 @@
           "$ref": "#/definitions/image"
         },
         "storage": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "size"
-          ],
-          "properties": {
-            "size": {
-              "type": "string",
-              "pattern": "^[0-9]+(Mi|Gi|Ti)$"
-            },
-            "className": {
-              "type": "string"
-            }
-          }
+          "$ref": "#/definitions/storage"
         },
         "resources": {
           "$ref": "#/definitions/resources"
+        },
+        "enabled": {
+          "type": "boolean"
         }
       }
     },
@@ -364,13 +374,17 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "postgres",
+        "existingSecret",
+        "database",
         "keycloakAdmin",
         "keycloakBootstrap",
         "testUsers"
       ],
       "properties": {
-        "postgres": {
+        "existingSecret": {
+          "$ref": "#/definitions/name"
+        },
+        "database": {
           "$ref": "#/definitions/password"
         },
         "keycloakAdmin": {
@@ -381,6 +395,89 @@
         },
         "testUsers": {
           "$ref": "#/definitions/password"
+        }
+      }
+    },
+    "externalDatabase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "port",
+        "database",
+        "user",
+        "sslMode"
+      ],
+      "properties": {
+        "host": {
+          "type": "string",
+          "pattern": "^([a-zA-Z0-9]([-a-zA-Z0-9.]*[a-zA-Z0-9])?)?$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "database": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+        },
+        "user": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.@-]*$"
+        },
+        "sslMode": {
+          "enum": [
+            "disable",
+            "allow",
+            "prefer",
+            "require",
+            "verify-ca",
+            "verify-full"
+          ]
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "schedule",
+        "keepDays",
+        "resources",
+        "storage"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "schedule": {
+          "type": "string",
+          "pattern": "^(@(hourly|daily|weekly|monthly)|(\\S+\\s+){4}\\S+)$"
+        },
+        "keepDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "storage": {
+          "$ref": "#/definitions/storage"
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
         }
       }
     }

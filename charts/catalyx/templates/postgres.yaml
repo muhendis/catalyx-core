@@ -1,3 +1,4 @@
+{{- if .Values.postgres.enabled -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -24,6 +25,7 @@ spec:
     metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "postgres") | nindent 6 }}
     spec:
       {{- include "catalyx.podCommon" . | nindent 6 }}
+      {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}
       # No securityContext by default: the official image drops from root to its
       # postgres user on Kubernetes and runs as the assigned UID on OpenShift.
       {{- with .Values.podSecurityContext }}
@@ -36,10 +38,12 @@ spec:
           ports:
             - containerPort: 5432
           env:
-            - { name: POSTGRES_DB, value: keycloak }
-            - { name: POSTGRES_USER, value: keycloak }
-            - name: POSTGRES_PASSWORD
-              valueFrom: { secretKeyRef: { name: catalyx-secrets, key: postgres-password } }
+            - name: POSTGRES_DB
+              valueFrom: { configMapKeyRef: { name: catalyx-database, key: PGDATABASE } }
+            - name: POSTGRES_USER
+              valueFrom: { configMapKeyRef: { name: catalyx-database, key: PGUSER } }
+            - name: POSTGRES_PASSWORD   # used only when the data directory is created
+              valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: database-password } }
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
           readinessProbe:
             exec: { command: ["pg_isready", "-h", "127.0.0.1", "-U", "keycloak"] }
@@ -50,6 +54,14 @@ spec:
           resources: {{- toYaml .Values.postgres.resources | nindent 12 }}
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
+            {{- if .Values.backup.enabled }}
+            - { name: backup, mountPath: /backup }   # binds the backup PVC; restores run from here
+            {{- end }}
+      {{- if .Values.backup.enabled }}
+      volumes:
+        - name: backup
+          persistentVolumeClaim: { claimName: catalyx-postgres-backup }
+      {{- end }}
   volumeClaimTemplates:
     - metadata:
         name: data   # volumeClaimTemplates cannot change after install: size/className are set once
@@ -60,3 +72,4 @@ spec:
         {{- end }}
         resources:
           requests: { storage: {{ .Values.postgres.storage.size }} }
+{{- end }}
