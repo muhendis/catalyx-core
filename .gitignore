@@ -1,0 +1,11 @@
+# Secrets and generated local state
+.env
+.build/
+
+# Build outputs
+api/target/
+web/node_modules/
+web/dist/
+tests/e2e/node_modules/
+tests/e2e/test-results/
+tests/e2e/playwright-report/

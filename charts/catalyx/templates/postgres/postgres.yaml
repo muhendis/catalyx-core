@@ -1,0 +1,73 @@
+{{- $ctx := dict "root" . "component" "postgres" -}}
+{{- $name := include "catalyx.name" $ctx -}}
+{{- $p := .Values.postgres -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "catalyx.labels" $ctx | nindent 4 }}
+spec:
+  selector: {{- include "catalyx.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "catalyx.labels" $ctx | nindent 4 }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels: {{- include "catalyx.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "catalyx.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "catalyx.imagePullSecrets" . | nindent 6 }}
+      securityContext: {{- include "catalyx.podSecurityContext" $p.podSecurityContext | nindent 8 }}
+      containers:
+        - name: postgres
+          image: {{ include "catalyx.image" .Values.images.postgres }}
+          securityContext: {{- include "catalyx.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: {{ $p.database | quote }}
+            - name: POSTGRES_USER
+              value: {{ $p.user | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $p.existingSecret }}, key: POSTGRES_PASSWORD }
+            # Subdirectory: the volume root may contain lost+found.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -h 127.0.0.1"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -h 127.0.0.1"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources: {{- toYaml $p.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $p.storage.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $p.storage.size }}

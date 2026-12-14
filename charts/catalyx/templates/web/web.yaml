@@ -1,0 +1,68 @@
+{{- $ctx := dict "root" . "component" "web" -}}
+{{- $name := include "catalyx.name" $ctx -}}
+{{- $w := .Values.web -}}
+{{- $config := dict
+      "environment" .Values.environment
+      "authority" (include "catalyx.issuer" .)
+      "clientId" $w.clientId
+      "roleClient" .Values.api.roleClient -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-config
+  labels: {{- include "catalyx.labels" $ctx | nindent 4 }}
+data:
+  config.json: |-
+{{ toPrettyJson $config | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "catalyx.labels" $ctx | nindent 4 }}
+spec:
+  selector: {{- include "catalyx.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "catalyx.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ $w.replicas }}
+  selector:
+    matchLabels: {{- include "catalyx.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "catalyx.labels" $ctx | nindent 8 }}
+      annotations:
+        # subPath mounts do not update in place; roll the pod when config changes.
+        checksum/config: {{ toPrettyJson $config | sha256sum }}
+    spec:
+      {{- include "catalyx.imagePullSecrets" . | nindent 6 }}
+      securityContext: {{- include "catalyx.podSecurityContext" $w.podSecurityContext | nindent 8 }}
+      containers:
+        - name: web
+          image: {{ include "catalyx.image" .Values.images.web }}
+          securityContext: {{- include "catalyx.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          resources: {{- toYaml $w.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /usr/share/nginx/html/config.json
+              subPath: config.json
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}-config

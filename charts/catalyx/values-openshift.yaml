@@ -1,0 +1,32 @@
+# OpenShift, namespace ai-platfom-poc. Namespace-admin only: no kgateway, no CRDs.
+# TODO before first OpenShift deploy:
+#   - replace <apps-domain> (oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
+#   - set images.*.repository/digest to the Docker Hub images pushed from K3s
+#   - add the Docker Hub pull secret to imagePullSecrets
+environment: openshift
+
+hosts:
+  app: catalyx-ai-platfom-poc.<apps-domain>
+  identity: id-ai-platfom-poc.<apps-domain>
+
+gateway:
+  enabled: false
+
+route:
+  enabled: true
+
+images:
+  api:
+    repository: docker.io/<dockerhub-account>/catalyx-api
+    digest: ""
+  web:
+    repository: docker.io/<dockerhub-account>/catalyx-web
+    digest: ""
+
+imagePullSecrets: []
+#  - name: dockerhub-pull
+
+# No runAsUser/fsGroup anywhere: the restricted-v2 SCC assigns them.
+postgres:
+  storage:
+    storageClassName: ""

@@ -1,0 +1,6 @@
+{
+  "environment": "local-dev",
+  "authority": "https://id.127.0.0.1.sslip.io/realms/catalyx",
+  "clientId": "catalyx-web",
+  "roleClient": "catalyx-api"
+}

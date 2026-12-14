@@ -1,0 +1,152 @@
+{
+  "realm": "catalyx",
+  "displayName": "Catalyx",
+  "enabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "loginWithEmailAllowed": true,
+  "sslRequired": "external",
+  "accessTokenLifespan": 300,
+  "clients": [
+    {
+      "clientId": "catalyx-api",
+      "name": "Catalyx API",
+      "description": "Resource server. Owns the Catalyx roles; never signs anyone in.",
+      "enabled": true,
+      "bearerOnly": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    },
+    {
+      "clientId": "catalyx-web",
+      "name": "Catalyx Web",
+      "description": "Browser app. Authorization Code with PKCE (S256).",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["${CATALYX_WEB_URL}/*"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${CATALYX_WEB_URL}/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-catalyx-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "catalyx-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "catalyx-acceptance",
+      "name": "Catalyx acceptance tests",
+      "description": "Test-only client: password grant so the acceptance suite can get tokens without a browser.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "audience-catalyx-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "catalyx-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "catalyx-acceptance-expiry",
+      "name": "Catalyx acceptance tests (short-lived tokens)",
+      "description": "Test-only client: 10-second access tokens for the expired-token test.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "attributes": {
+        "access.token.lifespan": "10"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-catalyx-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "catalyx-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "roles": {
+    "client": {
+      "catalyx-api": [
+        { "name": "catalyx-developer", "description": "Developer Panel and GET /api/core/status" },
+        { "name": "catalyx-admin", "description": "Admin Panel and GET /api/admin/status" }
+      ]
+    }
+  },
+  "users": [
+    {
+      "username": "dev1",
+      "email": "dev1@catalyx.test",
+      "firstName": "Dev",
+      "lastName": "One",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${CATALYX_TEST_PASSWORD}", "temporary": false }],
+      "clientRoles": { "catalyx-api": ["catalyx-developer"] }
+    },
+    {
+      "username": "admin1",
+      "email": "admin1@catalyx.test",
+      "firstName": "Admin",
+      "lastName": "One",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${CATALYX_TEST_PASSWORD}", "temporary": false }],
+      "clientRoles": { "catalyx-api": ["catalyx-admin"] }
+    },
+    {
+      "username": "both1",
+      "email": "both1@catalyx.test",
+      "firstName": "Both",
+      "lastName": "One",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${CATALYX_TEST_PASSWORD}", "temporary": false }],
+      "clientRoles": { "catalyx-api": ["catalyx-developer", "catalyx-admin"] }
+    },
+    {
+      "username": "norole1",
+      "email": "norole1@catalyx.test",
+      "firstName": "No",
+      "lastName": "Role",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${CATALYX_TEST_PASSWORD}", "temporary": false }]
+    }
+  ]
+}

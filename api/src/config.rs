@@ -1,0 +1,53 @@
+use std::{env, net::SocketAddr, time::Duration};
+
+use anyhow::{Context, Result};
+
+/// Runtime configuration, read once from the environment at startup.
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// Public issuer URL that Keycloak writes into `iss`, e.g. `https://id.example/realms/catalyx`.
+    pub issuer: String,
+    /// Required `aud` value.
+    pub audience: String,
+    /// JWKS URL. Normally the in-cluster Keycloak Service, not the public hostname.
+    pub jwks_url: String,
+    /// Keycloak client whose client roles carry the Catalyx roles (`resource_access.<client>.roles`).
+    pub role_client: String,
+    /// Deployment environment label shown by the admin status endpoint (`k3s`, `openshift`, ...).
+    pub environment: String,
+    /// Allowed clock skew when checking `exp`.
+    pub leeway: Duration,
+    pub listen: SocketAddr,
+    pub health_listen: SocketAddr,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        Ok(Self {
+            issuer: required("OIDC_ISSUER")?,
+            audience: optional("OIDC_AUDIENCE", "catalyx-api"),
+            jwks_url: required("OIDC_JWKS_URL")?,
+            role_client: optional("OIDC_ROLE_CLIENT", "catalyx-api"),
+            environment: optional("CATALYX_ENV", "unknown"),
+            leeway: Duration::from_secs(
+                optional("OIDC_LEEWAY_SECONDS", "5")
+                    .parse()
+                    .context("OIDC_LEEWAY_SECONDS must be an integer")?,
+            ),
+            listen: optional("LISTEN_ADDR", "0.0.0.0:8080")
+                .parse()
+                .context("LISTEN_ADDR")?,
+            health_listen: optional("HEALTH_LISTEN_ADDR", "0.0.0.0:8081")
+                .parse()
+                .context("HEALTH_LISTEN_ADDR")?,
+        })
+    }
+}
+
+fn required(name: &str) -> Result<String> {
+    env::var(name).with_context(|| format!("environment variable {name} is required"))
+}
+
+fn optional(name: &str, default: &str) -> String {
+    env::var(name).unwrap_or_else(|_| default.to_string())
+}

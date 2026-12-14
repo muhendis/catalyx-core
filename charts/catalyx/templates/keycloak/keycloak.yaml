@@ -1,0 +1,107 @@
+{{- $ctx := dict "root" . "component" "keycloak" -}}
+{{- $name := include "catalyx.name" $ctx -}}
+{{- $k := .Values.keycloak -}}
+{{- $pg := include "catalyx.name" (dict "root" . "component" "postgres") -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-realm
+  labels: {{- include "catalyx.labels" $ctx | nindent 4 }}
+data:
+  # ${...} placeholders are resolved by Keycloak from the container env at import time.
+  realm-catalyx.json: |-
+{{ .Files.Get "files/realm-catalyx.json" | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "catalyx.labels" $ctx | nindent 4 }}
+spec:
+  selector: {{- include "catalyx.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "catalyx.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "catalyx.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "catalyx.labels" $ctx | nindent 8 }}
+      annotations:
+        checksum/realm: {{ .Files.Get "files/realm-catalyx.json" | sha256sum }}
+    spec:
+      {{- include "catalyx.imagePullSecrets" . | nindent 6 }}
+      securityContext: {{- include "catalyx.podSecurityContext" $k.podSecurityContext | nindent 8 }}
+      containers:
+        - name: keycloak
+          image: {{ include "catalyx.image" .Values.images.keycloak }}
+          # --import-realm skips a realm that already exists, so restarts are safe.
+          args: ["start", "--import-realm"]
+          securityContext: {{- include "catalyx.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          env:
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL
+              value: jdbc:postgresql://{{ $pg }}:5432/{{ .Values.postgres.database }}
+            - name: KC_DB_USERNAME
+              value: {{ .Values.postgres.user | quote }}
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.postgres.existingSecret }}, key: POSTGRES_PASSWORD }
+            # Public URL. Tokens carry iss=https://<identity>/realms/catalyx.
+            - name: KC_HOSTNAME
+              value: https://{{ .Values.hosts.identity }}
+            # TLS ends at the Gateway / Route; Keycloak speaks plain HTTP inside the cluster.
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_PROXY_HEADERS
+              value: xforwarded
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef: { name: {{ $k.adminSecret }}, key: KC_BOOTSTRAP_ADMIN_USERNAME }
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $k.adminSecret }}, key: KC_BOOTSTRAP_ADMIN_PASSWORD }
+            # Realm import placeholders
+            - name: CATALYX_WEB_URL
+              value: https://{{ .Values.hosts.app }}
+            - name: CATALYX_TEST_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $k.testUsersSecret }}, key: CATALYX_TEST_PASSWORD }
+          startupProbe:
+            httpGet: { path: /health/started, port: management }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health/ready, port: management }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health/live, port: management }
+            periodSeconds: 15
+          resources: {{- toYaml $k.resources | nindent 12 }}
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+      volumes:
+        - name: realm
+          configMap:
+            name: {{ $name }}-realm

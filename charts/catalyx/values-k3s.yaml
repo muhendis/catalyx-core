@@ -1,0 +1,24 @@
+# Local K3s on the dev laptop.
+# hosts.* depend on the laptop IP and are passed by scripts/deploy.sh:
+#   --set hosts.app=catalyx.<IP>.sslip.io --set hosts.identity=id.<IP>.sslip.io
+# Image digests come from .build/images-k3s.yaml, written by scripts/build.sh.
+environment: k3s
+
+gateway:
+  enabled: true
+
+route:
+  enabled: false
+
+images:
+  # K3s mirrors this registry name to http://localhost:5000 (/etc/rancher/k3s/registries.yaml).
+  api:
+    repository: registry.catalyx-registry.svc.cluster.local:5000/catalyx-core/api
+  web:
+    repository: registry.catalyx-registry.svc.cluster.local:5000/catalyx-core/web
+
+postgres:
+  podSecurityContext:
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999

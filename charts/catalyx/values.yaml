@@ -1,0 +1,89 @@
+# Shared defaults. Environment files (values-k3s.yaml, values-openshift.yaml)
+# override only what differs. Secrets are never set here: they are created by
+# scripts/secrets.sh and referenced by name.
+
+# Shown in the Admin Panel and the web sidebar.
+environment: unknown
+
+hosts:
+  app: catalyx.example.com      # web UI and /api (same origin)
+  identity: id.example.com      # Keycloak
+
+imagePullSecrets: []            # e.g. [{name: dockerhub-pull}] once images move to Docker Hub
+
+# An image is pulled by digest when `digest` is set, otherwise by tag.
+images:
+  api:
+    repository: catalyx-core/api
+    tag: latest
+    digest: ""
+  web:
+    repository: catalyx-core/web
+    tag: latest
+    digest: ""
+  keycloak:
+    repository: quay.io/keycloak/keycloak
+    tag: "26.8.2"
+    digest: ""
+  postgres:
+    repository: docker.io/library/postgres
+    tag: "17"
+    digest: ""
+
+# ---- Exposure: exactly one of gateway / route is enabled per environment ----
+
+# K3s: Gateway API + kgateway, TLS at the Gateway, JWT checked at the edge.
+gateway:
+  enabled: false
+  className: kgateway
+  tlsSecret: catalyx-tls        # kubernetes.io/tls with SANs for both hosts
+  jwt:
+    enabled: true
+    clockSkew: 5s
+
+# OpenShift: Routes with edge TLS on the default router certificate. No edge JWT check.
+route:
+  enabled: false
+
+# ---- Components ----
+
+postgres:
+  existingSecret: catalyx-postgres     # key: POSTGRES_PASSWORD
+  database: keycloak
+  user: keycloak
+  storage:
+    size: 2Gi
+    storageClassName: ""               # "" = cluster default
+  # K3s sets runAsUser/fsGroup 999 (image default is root). OpenShift leaves it empty: the SCC assigns a UID.
+  podSecurityContext: {}
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+keycloak:
+  adminSecret: catalyx-keycloak-admin  # keys: KC_BOOTSTRAP_ADMIN_USERNAME, KC_BOOTSTRAP_ADMIN_PASSWORD
+  testUsersSecret: catalyx-test-users  # key: CATALYX_TEST_PASSWORD
+  realm: catalyx
+  podSecurityContext: {}
+  resources:
+    requests: { cpu: 250m, memory: 768Mi }
+    limits: { memory: 1536Mi }
+
+api:
+  replicas: 1
+  audience: catalyx-api
+  roleClient: catalyx-api
+  leewaySeconds: 5
+  logLevel: info
+  podSecurityContext: {}
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+web:
+  replicas: 1
+  clientId: catalyx-web
+  podSecurityContext: {}
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { memory: 64Mi }

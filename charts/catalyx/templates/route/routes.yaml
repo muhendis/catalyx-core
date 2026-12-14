@@ -1,0 +1,43 @@
+{{- if .Values.route.enabled -}}
+{{- $web := include "catalyx.name" (dict "root" . "component" "web") -}}
+{{- $api := include "catalyx.name" (dict "root" . "component" "api") -}}
+{{- $kc := include "catalyx.name" (dict "root" . "component" "keycloak") -}}
+{{- $ctx := dict "root" . "component" "route" -}}
+{{- $tls := dict "termination" "edge" "insecureEdgeTerminationPolicy" "Redirect" -}}
+# OpenShift: edge TLS with the router's default wildcard certificate.
+# There is no edge JWT check here; the Rust API is the only token check.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ $web }}
+  labels: {{- include "catalyx.labels" $ctx | nindent 4 }}
+spec:
+  host: {{ .Values.hosts.app }}
+  path: /
+  to: { kind: Service, name: {{ $web }} }
+  port: { targetPort: http }
+  tls: {{- toYaml $tls | nindent 4 }}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ $api }}
+  labels: {{- include "catalyx.labels" $ctx | nindent 4 }}
+spec:
+  host: {{ .Values.hosts.app }}
+  path: /api
+  to: { kind: Service, name: {{ $api }} }
+  port: { targetPort: http }
+  tls: {{- toYaml $tls | nindent 4 }}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ $kc }}
+  labels: {{- include "catalyx.labels" $ctx | nindent 4 }}
+spec:
+  host: {{ .Values.hosts.identity }}
+  to: { kind: Service, name: {{ $kc }} }
+  port: { targetPort: http }
+  tls: {{- toYaml $tls | nindent 4 }}
+{{- end }}
