@@ -1,0 +1,244 @@
+// Home and Chats: where a developer asks for work. Preview: sample conversations, nothing is sent anywhere.
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Logo, AlertIcon, ArrowRightIcon, BoxIcon, ChartIcon, CheckIcon, GitBranchIcon, LayersIcon, MergeIcon, NotebookIcon, PlusIcon, SendIcon, WindowIcon } from "../icons";
+import { PreviewButton, PreviewNote, StateDot, StatePill } from "../ui";
+import { CHATS, PREVIEW_REPLY, QUICK_ACTIONS, type CardKind, type Chat, type Message, type ResultCard } from "./data";
+
+const QUICK_ICONS = [<NotebookIcon key="w" />, <BoxIcon key="m" />, <WindowIcon key="a" />, <ChartIcon key="g" />];
+
+export function Home(props: {
+  greeting: string;
+  canApprove: boolean;
+  focusKey: number;
+  onStart: (text: string) => void;
+  onApprovals: () => void;
+}) {
+  const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (props.focusKey) input.current?.focus();
+  }, [props.focusKey]);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (text.trim()) props.onStart(text.trim());
+  };
+  const prefill = (prompt: string) => {
+    setText(prompt);
+    const el = input.current;
+    if (el) {
+      el.focus();
+      requestAnimationFrame(() => el.setSelectionRange(prompt.length, prompt.length));
+    }
+  };
+
+  return (
+    <section className="home" data-testid="home">
+      <div className="home-head">
+        <p className="home-hello">{props.greeting}</p>
+        <h1>What shall we get done today?</h1>
+      </div>
+
+      <form className="composer" onSubmit={submit}>
+        <textarea
+          ref={input}
+          rows={3}
+          value={text}
+          data-testid="home-composer"
+          aria-label="Tell Catalyx what you want to do"
+          placeholder="Tell Catalyx what you want to do: open a workspace, publish a model, ship to prod…"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) submit(e);
+          }}
+        />
+        <div className="composer-bar">
+          <span className="muted small">Enter to start · Shift+Enter for a new line</span>
+          <button className="btn btn-primary" data-testid="home-start" disabled={!text.trim()}>
+            Start
+            <ArrowRightIcon width={16} height={16} />
+          </button>
+        </div>
+      </form>
+
+      <div className="quick-grid">
+        {QUICK_ACTIONS.map((q, i) => (
+          <button key={q.title} className="quick" onClick={() => prefill(q.prompt)}>
+            <span className="quick-icon">{QUICK_ICONS[i]}</span>
+            <b>{q.title}</b>
+            <small>{q.sub}</small>
+          </button>
+        ))}
+      </div>
+
+      <button className="banner banner-busy" onClick={props.onApprovals} data-testid="home-approval-banner">
+        <AlertIcon />
+        <span className="min0">
+          <b>1 change is waiting for approval.</b>{" "}
+          {props.canApprove ? "churn-model-v3 to prod, pull request #42." : "churn-model-v3 to prod: you will be told when it is decided."}
+        </span>
+        <span className="banner-link">
+          Open <ArrowRightIcon width={15} height={15} />
+        </span>
+      </button>
+
+      <PreviewNote>Starting a task opens a sample chat. Chat is not connected yet, so nothing is started.</PreviewNote>
+    </section>
+  );
+}
+
+/** A chat started from Home in this session: kept in memory only. */
+export function draftChat(text: string, id: number): Chat {
+  return {
+    id: `draft-${id}`,
+    title: text.length > 48 ? `${text.slice(0, 47)}…` : text,
+    tone: "idle",
+    state: "Draft",
+    progress: "Draft · preview",
+    messages: [
+      { from: "user", time: "Now", text },
+      { from: "bot", time: "Now", text: PREVIEW_REPLY },
+    ],
+  };
+}
+
+export function Chats(props: {
+  drafts: Chat[];
+  selected: string;
+  onSelect: (id: string) => void;
+  onNew: () => void;
+  onApprovals: () => void;
+}) {
+  const all = [...props.drafts, ...CHATS];
+  const chat = all.find((c) => c.id === props.selected) ?? all[0];
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [chat.id]);
+
+  return (
+    <section className="chats" data-testid="chats">
+      <aside className="chat-list" aria-label="Chats">
+        <button className="btn btn-ghost chat-new" onClick={props.onNew}>
+          <PlusIcon width={16} height={16} /> New chat
+        </button>
+        <ul>
+          {all.map((c) => (
+            <li key={c.id}>
+              <button
+                className={`chat-item${c.id === chat.id ? " active" : ""}`}
+                aria-current={c.id === chat.id ? "true" : undefined}
+                onClick={() => props.onSelect(c.id)}
+              >
+                <b>{c.title}</b>
+                <StateDot tone={c.tone}>{c.state}</StateDot>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </aside>
+
+      <div className="conv" data-testid="conversation">
+        <header className="conv-head">
+          <div className="min0">
+            <h1>{chat.title}</h1>
+            <p className="muted small">{chat.progress}</p>
+          </div>
+          <StatePill tone={chat.tone}>{chat.state}</StatePill>
+        </header>
+        <PreviewNote>Sample conversation. Chat is not connected yet, so the agents do not act.</PreviewNote>
+        <div className="conv-body">
+          {chat.messages.map((m, i) => (
+            <MessageView key={i} m={m} onApprovals={props.onApprovals} />
+          ))}
+          <div ref={end} />
+        </div>
+        <div className="conv-input" aria-disabled="true">
+          <span>Reply to Catalyx… (available once chat is connected)</span>
+          <span className="chat-send">
+            <SendIcon width={15} height={15} />
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function MessageView({ m, onApprovals }: { m: Message; onApprovals: () => void }) {
+  if (m.from === "user") {
+    return (
+      <div className="cm cm-user" data-testid="message-user">
+        <p>{m.text}</p>
+        <time>{m.time}</time>
+      </div>
+    );
+  }
+  return (
+    <div className="cm cm-bot" data-testid="message-bot">
+      <span className="msg-avatar">
+        <Logo size={28} />
+      </span>
+      <div className="cm-content">
+        <p>{m.text}</p>
+        {m.card && <ResultCardView card={m.card} onApprovals={onApprovals} />}
+        {m.steps && (
+          <details className="cm-steps">
+            <summary>Agent steps ({m.steps.length})</summary>
+            <ol>
+              {m.steps.map(([t, s]) => (
+                <li key={t}>
+                  <CheckIcon width={12} height={12} />
+                  <time>{t}</time>
+                  {s}
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
+        <time>{m.time}</time>
+      </div>
+    </div>
+  );
+}
+
+const CARD_ICONS: Record<CardKind, ReactNode> = {
+  workspace: <NotebookIcon />,
+  deploy: <BoxIcon />,
+  approval: <MergeIcon />,
+  report: <ChartIcon />,
+  agent: <LayersIcon />,
+};
+
+function ResultCardView({ card, onApprovals }: { card: ResultCard; onApprovals: () => void }) {
+  return (
+    <div className={`rcard${card.waiting ? " waiting" : ""}`}>
+      <div className="rcard-head">
+        <span className="kind-icon">{CARD_ICONS[card.kind]}</span>
+        <div className="min0">
+          <b>{card.title}</b>
+          <small>{card.sub}</small>
+        </div>
+        <StatePill tone={card.tone}>{card.state}</StatePill>
+      </div>
+      {card.repo && (
+        <div className="rcard-repo">
+          <GitBranchIcon width={14} height={14} />
+          {card.repo.map((r) => (
+            <code key={r}>{r}</code>
+          ))}
+        </div>
+      )}
+      <div className="rcard-actions">
+        {card.approval ? (
+          <button className="btn btn-primary btn-sm" onClick={onApprovals}>
+            {card.actions[0]} <ArrowRightIcon width={14} height={14} />
+          </button>
+        ) : (
+          card.actions.map((a, i) => (
+            <PreviewButton key={a} primary={i === 0}>
+              {a}
+            </PreviewButton>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

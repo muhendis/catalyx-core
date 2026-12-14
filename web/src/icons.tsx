@@ -205,6 +205,66 @@ export const SendIcon = (p: P) => (
   </Icon>
 );
 
+export const HomeIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />
+  </Icon>
+);
+export const PlusIcon = (p: P) => (
+  <Icon {...p}>
+    <line x1="12" y1="5" x2="12" y2="19" />
+    <line x1="5" y1="12" x2="19" y2="12" />
+  </Icon>
+);
+export const ClockIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <polyline points="12 7 12 12 15 14" />
+  </Icon>
+);
+export const WorkspaceIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="2.5" y="4" width="19" height="14" rx="2" />
+    <path d="m9 9-2.5 2L9 13M15 9l2.5 2L15 13M8 21h8" />
+  </Icon>
+);
+export const NotebookIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="5" y="3" width="14" height="18" rx="2" />
+    <path d="M9 8h6M9 12h6M9 16h3" />
+  </Icon>
+);
+export const WindowIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M3 9h18M7 6.5h.01M10 6.5h.01" />
+  </Icon>
+);
+export const GitBranchIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="6" cy="5" r="2" />
+    <circle cx="6" cy="19" r="2" />
+    <circle cx="18" cy="8" r="2" />
+    <path d="M6 7v10M18 10c0 4-6 4-10 7" />
+  </Icon>
+);
+export const AlertIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M12 3.5 21.5 20h-19z" />
+    <path d="M12 10v4M12 17h.01" />
+  </Icon>
+);
+export const ChevronIcon = (p: P) => (
+  <Icon {...p}>
+    <polyline points="9 6 15 12 9 18" />
+  </Icon>
+);
+export const ChartIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+  </Icon>
+);
+
 /** The Catalyx mark: a dark tile with an open ring around a red core. Not the Vodafone logo. */
 export function Logo({ size = 32 }: { size?: number }) {
   return (

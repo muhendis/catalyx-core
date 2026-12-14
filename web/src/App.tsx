@@ -26,6 +26,7 @@ import {
   ExternalIcon,
   HexIcon,
   HistoryIcon,
+  HomeIcon,
   KeyIcon,
   LayersIcon,
   LockIcon,
@@ -34,8 +35,9 @@ import {
   MergeIcon,
   MinusIcon,
   MoonIcon,
+  NotebookIcon,
   PlayIcon,
-  PlugIcon,
+  PlusIcon,
   RefreshIcon,
   SendIcon,
   ServerIcon,
@@ -44,8 +46,11 @@ import {
   TagIcon,
   UsersIcon,
 } from "./icons";
-
-type View = "developer" | "admin";
+import { Avatar, Card, Centered, Endpoint, PageHead, ResultView, Skeleton, Stat, Status } from "./ui";
+import { Chats, Home, draftChat } from "./preview/chat";
+import { CHATS, type Chat } from "./preview/data";
+import { HardwareLayer, PlatformAgents, SoftwareLayer } from "./preview/platform";
+import { Approvals, Deploys, Workspaces } from "./preview/work";
 
 export function App() {
   const [cfg, setCfg] = useState<RuntimeConfig | null>(null);
@@ -364,13 +369,70 @@ function greeting(): string {
   return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
+/** The screens of the signed-in app. Developer and Admin overview are live; the rest are previews (D38). */
+type View =
+  | "home"
+  | "chats"
+  | "approvals"
+  | "workspaces"
+  | "deploys"
+  | "developer"
+  | "admin"
+  | "agents"
+  | "software"
+  | "hardware";
+
+const TITLES: Record<View, string> = {
+  home: "Home",
+  chats: "Chats",
+  approvals: "Approvals",
+  workspaces: "Workspaces",
+  deploys: "Deploys",
+  developer: "My access",
+  admin: "Overview",
+  agents: "Platform agents",
+  software: "Software layer",
+  hardware: "Hardware layer",
+};
+
+/** Views wired to the API today; every other view shows sample data. */
+const LIVE: View[] = ["developer", "admin"];
+
 function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user: User }) {
   const roles = useMemo(() => rolesFromToken(user.access_token, cfg.roleClient), [user, cfg]);
   const isDev = roles.includes(ROLE_DEVELOPER);
   const isAdmin = roles.includes(ROLE_ADMIN);
-  const [view, setView] = useState<View | null>(isDev ? "developer" : isAdmin ? "admin" : null);
+  const hasAccess = isDev || isAdmin;
   const username = user.profile.preferred_username ?? user.profile.sub;
-  const section = view === "developer" ? "Developer" : view === "admin" ? "Admin" : "Home";
+
+  const [view, setView] = useState<View>("home");
+  const [drafts, setDrafts] = useState<Chat[]>([]);
+  const [chatId, setChatId] = useState(CHATS[0].id);
+  const [focusKey, setFocusKey] = useState(0);
+
+  const go = (v: View) => {
+    setView(v);
+    window.scrollTo(0, 0);
+  };
+  const newTask = () => {
+    go("home");
+    setFocusKey((k) => k + 1);
+  };
+  const startChat = (text: string) => {
+    const chat = draftChat(text, drafts.length + 1);
+    setDrafts((d) => [chat, ...d]);
+    setChatId(chat.id);
+    go("chats");
+  };
+  const openChat = (id: string) => {
+    setChatId(id);
+    go("chats");
+  };
+  const nav = (v: View, testId: string, icon: ReactNode) => (
+    <NavItem testId={testId} icon={icon} active={view === v} onClick={() => go(v)}>
+      {TITLES[v]}
+    </NavItem>
+  );
 
   return (
     <div className="shell">
@@ -383,42 +445,39 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           </span>
         </div>
 
+        {hasAccess && (
+          <button className="btn btn-primary new-task" data-testid="new-task" onClick={newTask}>
+            <PlusIcon width={16} height={16} />
+            New task
+          </button>
+        )}
+
         <nav aria-label="Main">
-          {(isDev || isAdmin) && <div className="nav-label">Panels</div>}
+          {hasAccess && (
+            <>
+              <div className="nav-label">Chat</div>
+              {nav("home", "nav-home", <HomeIcon />)}
+              {nav("chats", "nav-chat", <ChatIcon />)}
+              {nav("approvals", "nav-approvals", <MergeIcon />)}
+            </>
+          )}
           {isDev && (
-            <NavItem testId="nav-developer" icon={<CodeIcon />} active={view === "developer"} onClick={() => setView("developer")}>
-              Developer
-            </NavItem>
+            <>
+              <div className="nav-label">My work</div>
+              {nav("workspaces", "nav-workspace", <NotebookIcon />)}
+              {nav("deploys", "nav-deploys", <BoxIcon />)}
+              {nav("developer", "nav-developer", <KeyIcon />)}
+            </>
           )}
           {isAdmin && (
-            <NavItem testId="nav-admin" icon={<ShieldIcon />} active={view === "admin"} onClick={() => setView("admin")}>
-              Admin
-            </NavItem>
+            <>
+              <div className="nav-label">Platform</div>
+              {nav("admin", "nav-admin", <ShieldIcon />)}
+              {nav("agents", "nav-platform-agents", <BotIcon />)}
+              {nav("software", "nav-software", <LayersIcon />)}
+              {nav("hardware", "nav-hardware", <ServerIcon />)}
+            </>
           )}
-          {isAdmin && (
-            <NavItem testId="nav-approvals" icon={<MergeIcon />} disabled>
-              Approvals
-            </NavItem>
-          )}
-          <div className="nav-label">Deploy</div>
-          <NavItem testId="nav-chat" icon={<ChatIcon />} disabled>
-            Chat
-          </NavItem>
-          <NavItem testId="nav-models" icon={<BoxIcon />} disabled>
-            Models
-          </NavItem>
-          <NavItem testId="nav-agents" icon={<BotIcon />} disabled>
-            Agents
-          </NavItem>
-          <NavItem testId="nav-mcp" icon={<PlugIcon />} disabled>
-            MCP servers
-          </NavItem>
-          <NavItem testId="nav-apis" icon={<ServerIcon />} disabled>
-            REST APIs
-          </NavItem>
-          <NavItem testId="nav-workspace" icon={<LayersIcon />} disabled>
-            Workspaces
-          </NavItem>
         </nav>
 
         <div className="sidebar-footer">
@@ -448,7 +507,8 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           <div className="crumbs">
             <span>Catalyx</span>
             <span aria-hidden="true">/</span>
-            <b>{section}</b>
+            <b>{TITLES[view]}</b>
+            {hasAccess && !LIVE.includes(view) && <span className="pv-tag crumb-tag">Preview</span>}
           </div>
           <div className="topbar-actions">
             <span className="env-badge" data-testid="environment" title="Environment">
@@ -459,10 +519,8 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           </div>
         </header>
 
-        <div className="content">
-          {view === "developer" && <DeveloperPanel user={user} username={username} roles={roles} />}
-          {view === "admin" && <AdminPanel user={user} cfg={cfg} />}
-          {view === null && (
+        <div className={`content${view === "chats" && hasAccess ? " content-chat" : ""}`}>
+          {!hasAccess && (
             <section className="empty" data-testid="no-access">
               <div className="empty-icon">
                 <LockIcon width={26} height={26} />
@@ -474,17 +532,28 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
               </p>
             </section>
           )}
+          {hasAccess && view === "home" && (
+            <Home
+              greeting={`${greeting()}, ${username}`}
+              canApprove={isAdmin}
+              focusKey={focusKey}
+              onStart={startChat}
+              onApprovals={() => go("approvals")}
+            />
+          )}
+          {hasAccess && view === "chats" && (
+            <Chats drafts={drafts} selected={chatId} onSelect={setChatId} onNew={newTask} onApprovals={() => go("approvals")} />
+          )}
+          {hasAccess && view === "approvals" && <Approvals canApprove={isAdmin} onChat={() => openChat("churn")} />}
+          {isDev && view === "workspaces" && <Workspaces />}
+          {isDev && view === "deploys" && <Deploys onApprovals={() => go("approvals")} />}
+          {isDev && view === "developer" && <DeveloperPanel user={user} username={username} roles={roles} />}
+          {isAdmin && view === "admin" && <AdminPanel user={user} cfg={cfg} />}
+          {isAdmin && view === "agents" && <PlatformAgents />}
+          {isAdmin && view === "software" && <SoftwareLayer />}
+          {isAdmin && view === "hardware" && <HardwareLayer />}
         </div>
       </main>
-    </div>
-  );
-}
-
-function PageHead({ title, text }: { title: string; text: string }) {
-  return (
-    <div className="page-head">
-      <h1>{title}</h1>
-      <p>{text}</p>
     </div>
   );
 }
@@ -704,109 +773,16 @@ function AccessGrid({ roles }: { roles: string[] }) {
   );
 }
 
-function Card(props: { title: string; icon?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="card">
-      <div className="card-head">
-        <div className="card-title">
-          {props.icon && <span className="card-icon">{props.icon}</span>}
-          <h3>{props.title}</h3>
-        </div>
-        {props.actions}
-      </div>
-      <div className="card-body">{props.children}</div>
-    </div>
-  );
-}
-
-function Stat(props: { icon: ReactNode; label: string; value: ReactNode; hint?: string }) {
-  return (
-    <div className="stat">
-      <div className="stat-head">
-        <span className="stat-icon">{props.icon}</span>
-        {props.label}
-      </div>
-      <div className="stat-value">{props.value}</div>
-      {props.hint && <div className="muted small">{props.hint}</div>}
-    </div>
-  );
-}
-
-function Endpoint({ method, path }: { method: string; path: string }) {
-  return (
-    <div className="endpoint">
-      <span className="method">{method}</span>
-      <code>{path}</code>
-    </div>
-  );
-}
-
-function Avatar({ name, large }: { name: string; large?: boolean }) {
-  const initials = name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
-  return <span className={`avatar${large ? " avatar-lg" : ""}`}>{initials}</span>;
-}
-
-function Skeleton() {
-  return <span className="skeleton" />;
-}
-
-function Status({ value }: { value: string }) {
-  const ok = value === "ok";
-  return (
-    <span className={ok ? "pill ok" : "pill bad"}>
-      <span className="dot" />
-      {ok ? "Healthy" : value}
-    </span>
-  );
-}
-
-function ResultView({ result, testId, collapsed }: { result: ApiResult; testId: string; collapsed?: boolean }) {
-  const ok = result.status >= 200 && result.status < 300;
-  const json = typeof result.body === "string" ? result.body : JSON.stringify(result.body, null, 2);
-  return (
-    <div className="result" data-testid={testId}>
-      <div className="result-head">
-        <span className={ok ? "pill ok" : "pill bad"} data-testid={`${testId}-status`}>
-          HTTP {result.status}
-        </span>
-        <span className="muted small">{result.ms} ms</span>
-      </div>
-      {collapsed ? (
-        <details>
-          <summary>Raw response</summary>
-          <pre>{json}</pre>
-        </details>
-      ) : (
-        <pre>{json}</pre>
-      )}
-    </div>
-  );
-}
-
-function NavItem(props: {
-  children: ReactNode;
-  icon: ReactNode;
-  testId: string;
-  active?: boolean;
-  disabled?: boolean;
-  onClick?: () => void;
-}) {
+function NavItem(props: { children: ReactNode; icon: ReactNode; testId: string; active?: boolean; onClick: () => void }) {
   return (
     <button
       className={`nav-item${props.active ? " active" : ""}`}
       data-testid={props.testId}
-      disabled={props.disabled}
-      aria-disabled={props.disabled}
       aria-current={props.active ? "page" : undefined}
       onClick={props.onClick}
     >
       <span className="nav-icon">{props.icon}</span>
       <span className="nav-text">{props.children}</span>
-      {props.disabled && <span className="soon">Coming soon</span>}
     </button>
   );
-}
-
-function Centered({ children }: { children: ReactNode }) {
-  return <div className="centered">{children}</div>;
 }

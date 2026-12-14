@@ -18,18 +18,26 @@ it merged and rolled out.
 
 ## What a user sees today
 
-| Who | After signing in |
-| --- | --- |
-| Developer (`catalyx-developer`) | **Developer panel**: which Catalyx roles they have, their account (name, email, roles), and a *Run check* button that calls the API and shows the answer and its time |
-| Catalyx admin (group `catalyx-admins`) | **Admin panel**: the environment, the API's version and commit, whether the API and Keycloak are healthy, and an *Access management* card that opens Keycloak's console to grant permissions |
-| Someone with both roles | Both panels |
-| Someone without a role | A "No access" page that says which role to ask for |
+After signing in, a developer or a Catalyx admin lands on **Home**: "What shall we get done today?", a box to
+type a task in, four quick actions (open a workspace, publish a model, publish an app, GPU usage) and a banner
+for changes that wait for approval. A **New task** button in the sidebar always leads back there.
 
-Before signing in, a one-screen landing page leads with the **AI for AI** motto (a link opens the manifesto: six rules for how Catalyx builds) and states the goal (ask in chat, an admin approves, the change is
-merged and rolled out) with a sample conversation marked *Preview*. The menu lists **Chat**, **Models**,
-**Agents**, **MCP servers**, **REST APIs** and **Workspaces**, and **Approvals** for admins, all marked *Coming
-soon*. The UI uses the Vodafone palette: the landing page is always dark; inside, a day/night toggle (it follows
-the system until the user picks one) switches between soft stone and charcoal tones. It works on small screens.
+| Who | Live screens (wired to the API) | Preview screens (sample data) |
+| --- | --- | --- |
+| Developer (`catalyx-developer`) | **My access**: which Catalyx roles they have, their account (name, email, roles), and a *Run check* button that calls the API and shows the answer and its time | Home, **Chats**, **Approvals** (their prod changes waiting), **Workspaces**, **Deploys** (models, apps, agents, MCP servers; filters; endpoints and MCP tools per deploy) |
+| Catalyx admin (group `catalyx-admins`) | **Overview**: the environment, the API's version and commit, whether the API and Keycloak are healthy, and an *Access management* card that opens Keycloak's console to grant permissions | Home, **Chats**, **Approvals** (approve or reject a prod change), **Platform agents**, **Software layer**, **Hardware layer** |
+| Someone with both roles | Both | Both |
+| Someone without a role | A "No access" page that says which role to ask for, and no menu | — |
+
+**Preview screens** show how deploying by chat will work, with sample data: a *Preview* tag in the top bar,
+a note on every screen, and their actions disabled. A task typed on Home opens a draft chat that says nothing
+was started. Nothing on them reads or changes the cluster ([D38](decisions.md)); the backend comes next.
+
+Before signing in, a one-screen landing page leads with the **AI for AI** motto (a link opens the manifesto: six
+rules for how Catalyx builds) and states the goal (ask in chat, an admin approves, the change is merged and
+rolled out) with a sample conversation marked *Preview*. The UI uses the Vodafone palette: the landing page is
+always dark; inside, a day/night toggle (it follows the system until the user picks one) switches between soft
+stone and charcoal tones. It works on small screens.
 
 ## What works today
 

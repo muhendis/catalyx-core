@@ -12,34 +12,54 @@ async function signIn(page: Page, username: string) {
   await expect(page.getByTestId("username")).toHaveText(username);
 }
 
-async function expectComingSoon(page: Page) {
-  for (const id of ["nav-chat", "nav-models", "nav-agents", "nav-mcp", "nav-apis", "nav-workspace"]) {
-    const item = page.getByTestId(id);
-    await expect(item).toBeDisabled();
-    await expect(item).toContainText("Coming soon");
+/** Opens each preview screen from the sidebar and checks that it says it shows sample data. */
+async function expectPreviews(page: Page, screens: [string, string][]) {
+  for (const [nav, screen] of screens) {
+    await page.getByTestId(nav).click();
+    const view = page.getByTestId(screen);
+    await expect(view).toBeVisible();
+    await expect(view.getByTestId("preview-note")).toBeVisible();
   }
 }
 
-test("developer sees Developer Panel and the Core API returns 200", async ({ page }) => {
+const SHARED: [string, string][] = [
+  ["nav-chat", "chats"],
+  ["nav-approvals", "approvals"],
+];
+
+test("developer lands on Home, has the Developer Panel and the developer previews", async ({ page }) => {
   await signIn(page, "dev1");
-  await expect(page.getByTestId("developer-panel")).toBeVisible();
+  await expect(page.getByTestId("home")).toBeVisible();
   await expect(page.getByTestId("nav-admin")).toHaveCount(0);
-  await expect(page.getByTestId("nav-approvals")).toHaveCount(0);
+  await expect(page.getByTestId("nav-hardware")).toHaveCount(0);
+
+  await page.getByTestId("nav-developer").click();
+  await expect(page.getByTestId("developer-panel")).toBeVisible();
   await expect(page.getByTestId("roles")).toContainText("catalyx-developer");
   await page.getByTestId("run-core-check").click();
   await expect(page.getByTestId("core-result-status")).toHaveText("HTTP 200");
-  await expectComingSoon(page);
+
+  await expectPreviews(page, [...SHARED, ["nav-workspace", "workspaces"], ["nav-deploys", "deploys"]]);
 });
 
-test("admin sees Admin Panel and the Admin API returns 200", async ({ page }) => {
+test("admin has the Admin Panel and the platform previews", async ({ page }) => {
   await signIn(page, "admin1");
-  await expect(page.getByTestId("admin-panel")).toBeVisible();
+  await expect(page.getByTestId("home")).toBeVisible();
   await expect(page.getByTestId("nav-developer")).toHaveCount(0);
+  await expect(page.getByTestId("nav-workspace")).toHaveCount(0);
+
+  await page.getByTestId("nav-admin").click();
+  await expect(page.getByTestId("admin-panel")).toBeVisible();
   await expect(page.getByTestId("admin-result-status")).toHaveText("HTTP 200");
   await expect(page.getByTestId("admin-environment")).toHaveText(process.env.ENVIRONMENT ?? /.+/);
   await expect(page.getByTestId("keycloak-admin-link")).toHaveAttribute("href", /\/admin\/catalyx\/console\//);
-  await expect(page.getByTestId("nav-approvals")).toBeDisabled();
-  await expectComingSoon(page);
+
+  await expectPreviews(page, [
+    ...SHARED,
+    ["nav-platform-agents", "platform-agents"],
+    ["nav-software", "software-layer"],
+    ["nav-hardware", "hardware-layer"],
+  ]);
 });
 
 test("user with both roles sees both panels", async ({ page }) => {
@@ -49,10 +69,23 @@ test("user with both roles sees both panels", async ({ page }) => {
   await expect(page.getByTestId("admin-result-status")).toHaveText("HTTP 200");
 });
 
-test("user without roles sees No access", async ({ page }) => {
+test("user without roles sees No access and no menu", async ({ page }) => {
   await signIn(page, "norole1");
   await expect(page.getByTestId("no-access")).toBeVisible();
-  await expectComingSoon(page);
+  await expect(page.getByTestId("nav-chat")).toHaveCount(0);
+  await expect(page.getByTestId("new-task")).toHaveCount(0);
+});
+
+test("a task typed on Home opens a draft chat with the preview reply", async ({ page }) => {
+  await signIn(page, "dev1");
+  await page.getByTestId("nav-chat").click();
+  await page.getByTestId("new-task").click();
+  await expect(page.getByTestId("home-composer")).toBeFocused();
+  await page.getByTestId("home-composer").fill("Open a GPU workspace for churn-model");
+  await page.getByTestId("home-start").click();
+  const conversation = page.getByTestId("conversation");
+  await expect(conversation.getByTestId("message-user")).toHaveText(/Open a GPU workspace for churn-model/);
+  await expect(conversation.getByTestId("message-bot")).toContainText("This is a preview, so nothing was started.");
 });
 
 test("day/night toggle switches the theme and remembers it", async ({ page }) => {

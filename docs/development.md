@@ -8,7 +8,7 @@ adding a permission see [access.md](access.md#add-a-new-permission).
 | Path | What |
 | --- | --- |
 | [`api/`](../api) | Rust/axum API. `src/main.rs` routes and handlers, `src/auth.rs` token and role checks, `src/jwks.rs` Keycloak key cache, `src/config.rs` settings from the environment |
-| [`web/`](../web) | React + Vite + TypeScript single-page app. `src/App.tsx` landing page and panels, `src/auth.ts` sign-in (oidc-client-ts, PKCE, tokens in memory) and role names, `src/api.ts` API calls, `src/theme.ts` day/night theme, `src/icons.tsx` SVG icons and the Catalyx mark, `src/styles.css` the design (Vodafone palette), `nginx.conf` |
+| [`web/`](../web) | React + Vite + TypeScript single-page app. `src/App.tsx` landing page, app shell and panels, `src/ui.tsx` shared UI parts, `src/preview/` the preview screens and their sample data (D38), `src/auth.ts` sign-in (oidc-client-ts, PKCE, tokens in memory) and role names, `src/api.ts` API calls, `src/theme.ts` day/night theme, `src/icons.tsx` SVG icons and the Catalyx mark, `src/styles.css` the design (Vodafone palette), `nginx.conf` |
 | [`charts/catalyx/`](../charts/catalyx) | The Helm chart: `values.yaml` (the one settings file), `values.schema.json`, one template per component, `files/realm-catalyx.json` (the Keycloak realm) |
 | [`scripts/`](../scripts) | `infra-k3s.sh` (K3s platform: Traefik and TLS), `registry-local.sh` (dev registry), `build.sh` (build and push images, write their tags), `build-openshift.sh` (the same, built inside OpenShift) |
 | [`tests/`](../tests) | `lib.sh` (settings from the installed release), `acceptance/` (API and identity tests), `e2e/` (browser tests) |
@@ -77,7 +77,7 @@ K3s the CA is found by itself.
 | Smoke | `helm test catalyx -n ai-platfom-poc` | From inside the cluster: Keycloak's issuer, the API answers `401` without a token, the web serves its config. No test users needed |
 | API | `make test` ([`tests/acceptance/api.sh`](../tests/acceptance/api.sh)) | Each role gets `200` on its endpoint and `403` elsewhere; grant and revoke of `catalyx-model-host` through Keycloak; missing, malformed, tampered and expired tokens get `401` from the API itself |
 | Identity | [`tests/acceptance/identity.sh`](../tests/acceptance/identity.sh) | Keycloak only: reachable, tokens carry the right issuer, audience and roles. For installs without the API and web |
-| Browser | `make e2e` ([`tests/e2e/`](../tests/e2e)) | Playwright in a container: each test user sees the right panels and the *Coming soon* menu items; the API calls from the panels succeed; the day/night toggle switches the theme and remembers it; the manifesto opens and closes; a Catalyx admin can manage users in Keycloak's console |
+| Browser | `make e2e` ([`tests/e2e/`](../tests/e2e)) | Playwright in a container: each test user lands on Home and sees the right menu, live panels and preview screens (each with its Preview note); the API calls from the panels succeed; a task typed on Home opens a draft chat; the day/night toggle switches the theme and remembers it; the manifesto opens and closes; a Catalyx admin can manage users in Keycloak's console |
 
 The test users all have the password from `passwords.testUsers` (or `test-password` in your Secret):
 
@@ -114,6 +114,7 @@ Two things the tests rely on:
 | Nothing from the internet: the font is bundled into the build (the Vodafone typeface when installed, else Inter from `@fontsource-variable/inter`), icons are inline SVG ([`icons.tsx`](../web/src/icons.tsx)), no CDNs or external images | The page works on clusters without internet access |
 | The Vodafone logo is never redrawn; the Catalyx mark is our own. The official logo file goes in as an asset when we have it | Brand rules |
 | The landing page fits one screen on a desktop (no scrolling); smaller screens flow naturally | The first screen says everything: what Catalyx does and where to sign in |
+| A screen without a backend is a preview: its sample data lives in [`web/src/preview/data.ts`](../web/src/preview/data.ts), it shows `PreviewNote`, its actions are `PreviewButton`s (disabled), and the top bar tags it *Preview*. When a screen gets its backend, drop all three and add the view to `LIVE` in `App.tsx` | Sample rows must never pass for real deployments (D38) |
 | Keep the `data-testid` attributes when changing the markup | The browser tests find elements by them |
 | Showing or hiding something by role is display only | The API checks every role again |
 
