@@ -101,6 +101,10 @@ Two things the tests rely on:
 - One `values.yaml` for every cluster. A new setting needs: `values.yaml` (with a comment), the schema, the
   template, a render check.
 - Before changing the architecture, read [decisions.md](decisions.md); add a decision when you make one.
+- The full loop (static checks, K3s build/deploy/tests, a click-through of the UI, the image commit) is in
+  [`.claude/skills/catalyx-way/SKILL.md`](../.claude/skills/catalyx-way/SKILL.md). Its `scripts/static-checks.sh`
+  changes no cluster; `scripts/ui-walk.sh` opens every screen from every other one, clicks every preview
+  action, fails on browser errors and saves screenshots.
 - Exact versions of everything are in [versions.md](versions.md).
 - The realm file changes running Keycloaks only by hand: [access.md](access.md#changing-the-realm-on-a-live-install).
 
