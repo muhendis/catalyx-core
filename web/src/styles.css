@@ -1256,6 +1256,10 @@ button.banner:hover { border-color: var(--busy-dot); }
   .approval-props { grid-template-columns: minmax(0, 1fr); gap: 0.15rem; }
   .approval-props dd { margin-bottom: 0.5rem; }
   .usage li { grid-template-columns: minmax(0, 1fr) 90px 40px; }
+  .crumb-root { display: none; }
+  .crumbs b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .console-label { display: none; }
+  .console-toggle { width: 38px; padding: 0; }
   .cm-user p { max-width: 92%; }
 }
 

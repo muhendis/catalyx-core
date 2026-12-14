@@ -14,8 +14,8 @@ export const ROLE_MODEL_HOST = "catalyx-model-host";
 
 /** Catalyx roles (client roles of catalyx-api), for display. The API enforces them. */
 export const ROLES = [
-  { id: ROLE_DEVELOPER, label: "Developer", description: "Developer panel and the core API" },
-  { id: ROLE_ADMIN, label: "Admin", description: "Admin panel: deployment health and access" },
+  { id: ROLE_DEVELOPER, label: "Developer", description: "The app: chat, approvals, workspaces, deploys" },
+  { id: ROLE_ADMIN, label: "Admin", description: "Admin console; includes Developer" },
   { id: ROLE_MODEL_HOST, label: "Model host", description: "May host models" },
 ] as const;
 

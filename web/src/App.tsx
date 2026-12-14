@@ -525,8 +525,8 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
       <main className="main">
         <header className="topbar">
           <div className="crumbs">
-            <span>{inConsole ? "Admin console" : "Catalyx"}</span>
-            <span aria-hidden="true">/</span>
+            <span className="crumb-root">{inConsole ? "Admin console" : "Catalyx"}</span>
+            <span className="crumb-root" aria-hidden="true">/</span>
             <b>{TITLES[view]}</b>
             {hasAccess && !LIVE.includes(view) && <span className="pv-tag crumb-tag">Preview</span>}
           </div>
@@ -541,10 +541,11 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
                 data-testid="console-toggle"
                 aria-pressed={inConsole}
                 title={inConsole ? "Back to Catalyx" : "Open the admin console"}
+                aria-label={inConsole ? "Exit the admin console" : "Open the admin console"}
                 onClick={toggleConsole}
               >
                 {inConsole ? <CloseIcon width={15} height={15} /> : <ShieldIcon width={15} height={15} />}
-                {inConsole ? "Exit console" : "Console"}
+                <span className="console-label">{inConsole ? "Exit console" : "Console"}</span>
               </button>
             )}
             <ThemeToggle />
@@ -613,7 +614,7 @@ function AdminPanel({ user, cfg }: { user: User; cfg: RuntimeConfig }) {
   return (
     <section className="stack" data-testid="admin-panel">
       <PageHead
-        title="Admin"
+        title="Platform overview"
         text={
           healthy === null
             ? "Deployment health and access management."
