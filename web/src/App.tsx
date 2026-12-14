@@ -119,7 +119,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
         </div>
 
         <nav aria-label="Main">
-          <div className="nav-label">Panels</div>
+          {(isDev || isAdmin) && <div className="nav-label">Panels</div>}
           {isDev && (
             <NavItem testId="nav-developer" icon={<CodeIcon />} active={view === "developer"} onClick={() => setView("developer")}>
               Developer
