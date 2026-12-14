@@ -221,6 +221,20 @@ a { color: var(--accent-text); }
   gap: clamp(32px, 5vw, 80px);
   padding-block: clamp(16px, 3vh, 40px);
 }
+.lp-motto {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 1.1rem;
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+.brand-text { display: flex; flex-direction: column; line-height: 1.1; }
+.brand-text small { font-size: 0.74rem; font-weight: 600; color: var(--accent-text); }
 .lp-copy h1 {
   font-size: clamp(2.5rem, 5vw, 4.1rem);
   line-height: 1.02;

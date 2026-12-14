@@ -133,6 +133,7 @@ function Landing({ onSignIn }: { onSignIn: () => void }) {
 
       <main className="lp-hero">
         <div className="lp-copy">
+          <span className="lp-motto">AI for AI</span>
           <h1>Deploy AI by chatting.</h1>
           <p className="lp-lead">
             Ask Catalyx for a model, an agent, an MCP server, a REST API or a workspace. It prepares the change, a
@@ -228,7 +229,7 @@ function Landing({ onSignIn }: { onSignIn: () => void }) {
             </li>
           ))}
         </ul>
-        <span className="lp-footer-note">AI platform for developers</span>
+        <span className="lp-footer-note">Catalyx · AI for AI</span>
       </footer>
     </div>
   );
@@ -270,7 +271,10 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
       <aside className="sidebar">
         <div className="sidebar-brand">
           <Logo size={30} />
-          <span className="brand">Catalyx</span>
+          <span className="brand-text">
+            <span className="brand">Catalyx</span>
+            <small>AI for AI</small>
+          </span>
         </div>
 
         <nav aria-label="Main">

@@ -12,7 +12,7 @@ panel, behind a company sign-in. It provides the parts every later feature needs
 - **An API that enforces them** (Rust).
 - **One way to install it** on any cluster (a Helm chart).
 
-The goal built on top of it: developers **deploy by chat**. They ask Catalyx for a model, an agent, an MCP
+Its motto is **AI for AI**. The goal built on top of it: developers **deploy by chat**. They ask Catalyx for a model, an agent, an MCP
 server, a REST API or a workspace; Catalyx prepares the change, a Catalyx admin approves it, and only then is
 it merged and rolled out.
 
