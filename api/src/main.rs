@@ -1,5 +1,6 @@
 mod auth;
 mod config;
+mod credentials;
 mod gateway;
 mod jwks;
 mod keycloak;
@@ -21,6 +22,7 @@ use tower_http::trace::TraceLayer;
 use crate::{
     auth::{ApiError, AuthUser, ROLE_ADMIN, ROLE_DEVELOPER, ROLE_MODEL_HOST},
     config::Config,
+    credentials::CreateRequest,
     gateway::{Gateway, PublishRequest},
     jwks::JwksCache,
     keycloak::Keycloak,
@@ -82,6 +84,13 @@ async fn main() -> Result<()> {
         .route("/api/gateway/services", get(list_services).post(publish_service))
         .route("/api/gateway/services/{name}", axum::routing::delete(remove_service))
         .route("/api/gateway/services/{name}/approve", post(approve_service))
+        .route("/api/credentials", get(list_credentials).post(create_credential))
+        .route("/api/credentials/{name}", axum::routing::delete(delete_credential))
+        .route("/api/credentials/{name}/token", post(issue_token))
+        .route("/api/credentials/{name}/tokens", get(list_tokens))
+        .route("/api/credentials/{name}/tokens/{token}/revoke", post(revoke_token))
+        .route("/api/credentials/{name}/secret", post(rotate_secret))
+        .route("/api/credentials/{name}/revoke", post(revoke_credential))
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
@@ -231,3 +240,73 @@ async fn shutdown() {
     };
     tokio::select! { _ = ctrl_c => {}, _ = term => {} }
 }
+
+// Credentials (D43): machine callers of gateway services. Developers manage their own; admins any.
+
+/// Where a credential's caller asks Keycloak for tokens (the public address).
+fn token_url(state: &AppState) -> String {
+    format!("{}/protocol/openid-connect/token", state.config.issuer.trim_end_matches('/'))
+}
+
+async fn list_credentials(State(state): State<AppState>, user: AuthUser) -> Result<Json<Value>, ApiError> {
+    user.require(ROLE_DEVELOPER)?;
+    let credentials = state.gateway.credentials_for(&user).await?;
+    Ok(Json(json!({ "credentials": credentials, "tokenUrl": token_url(&state) })))
+}
+
+/// Answers the secret once; Keycloak keeps it, the app never shows it again (rotate for a new one).
+async fn create_credential(
+    State(state): State<AppState>,
+    user: AuthUser,
+    body: Result<Json<CreateRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    user.require(ROLE_DEVELOPER)?;
+    let Json(req) = body.map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    let (credential, secret) = state.gateway.create_credential(req, &user).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "credential": credential, "clientSecret": secret, "tokenUrl": token_url(&state) })),
+    ))
+}
+
+async fn issue_token(State(state): State<AppState>, user: AuthUser, Path(name): Path<String>) -> Result<Json<Value>, ApiError> {
+    user.require(ROLE_DEVELOPER)?;
+    Ok(Json(state.gateway.issue_token(&name, &user).await?))
+}
+
+async fn list_tokens(State(state): State<AppState>, user: AuthUser, Path(name): Path<String>) -> Result<Json<Value>, ApiError> {
+    user.require(ROLE_DEVELOPER)?;
+    Ok(Json(state.gateway.tokens(&name, &user).await?))
+}
+
+async fn revoke_token(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((name, token)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    user.require(ROLE_DEVELOPER)?;
+    state.gateway.revoke_token(&name, &token, &user).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn rotate_secret(State(state): State<AppState>, user: AuthUser, Path(name): Path<String>) -> Result<Json<Value>, ApiError> {
+    user.require(ROLE_DEVELOPER)?;
+    let secret = state.gateway.rotate_secret(&name, &user).await?;
+    Ok(Json(json!({ "clientSecret": secret })))
+}
+
+async fn revoke_credential(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    user.require(ROLE_DEVELOPER)?;
+    Ok(Json(json!(state.gateway.revoke_credential(&name, &user).await?)))
+}
+
+async fn delete_credential(State(state): State<AppState>, user: AuthUser, Path(name): Path<String>) -> Result<StatusCode, ApiError> {
+    user.require(ROLE_DEVELOPER)?;
+    state.gateway.delete_credential(&name, &user).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+

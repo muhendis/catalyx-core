@@ -10,6 +10,12 @@
   "accessTokenLifespan": 300,
   "adminEventsEnabled": true,
   "adminEventsDetailsEnabled": true,
+  "eventsEnabled": true,
+  "eventsExpiration": 7776000,
+  "enabledEventTypes": [
+    "CLIENT_LOGIN",
+    "CLIENT_LOGIN_ERROR"
+  ],
   "attributes": {
     "adminEventsExpiration": "7776000"
   },
@@ -17,7 +23,7 @@
     {
       "clientId": "catalyx-api",
       "name": "Catalyx API",
-      "description": "Holds the Catalyx roles; signs nobody in. Its service account (client credentials, secret api-client-secret) lets the API keep the services published from the app: clients svc-*, their role invoke, and granting it",
+      "description": "Holds the Catalyx roles; signs nobody in. Its service account (client credentials, secret api-client-secret) lets the API keep the gateway's services and credentials: clients svc-* and cred-*, their roles, secrets and token events",
       "enabled": true,
       "publicClient": false,
       "standardFlowEnabled": false,
@@ -198,7 +204,8 @@
           "query-clients",
           "manage-users",
           "view-users",
-          "query-users"
+          "query-users",
+          "view-events"
         ]
       }
     },

@@ -7,7 +7,8 @@
 //!   call the service. Keycloak's *roles* scope puts `svc-<name>` into the token's audience.
 //!
 //! Envoy polls routes and clusters from [`Gateway::discovery`] (REST xDS on the internal port);
-//! only approved services get a route.
+//! only approved services get a route. Every route refuses the tokens of revoked or expired
+//! credentials and single revoked tokens (`crate::credentials`, D43).
 
 use std::{
     collections::HashMap,
@@ -23,6 +24,7 @@ use tokio::sync::RwLock;
 
 use crate::{
     auth::{ApiError, AuthUser, ROLE_ADMIN},
+    credentials::{self, CRED_PREFIX, Credential},
     keycloak::{Created, KcClient, Keycloak},
 };
 
@@ -70,7 +72,7 @@ pub struct Service {
     pub approved_by: Option<String>,
     pub approved_at: Option<String>,
     #[serde(skip)]
-    keycloak_id: Option<String>,
+    pub(crate) keycloak_id: Option<String>,
 }
 
 /// A service from values (CATALYX_GATEWAY_STATIC), as the chart writes it.
@@ -142,17 +144,7 @@ pub fn parse_url(url: &str) -> Option<Target> {
 
 /// Checks a publish request. Returns a message for the developer on the first problem.
 pub fn validate(req: &PublishRequest) -> Result<(), String> {
-    let n = &req.name;
-    let name_ok = (2..=40).contains(&n.len())
-        && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        && !n.starts_with('-')
-        && !n.ends_with('-');
-    if !name_ok {
-        return Err("name: 2 to 40 characters, lowercase letters, digits and -, not starting or ending with -".into());
-    }
-    if n.starts_with("catalyx-") {
-        return Err("name: catalyx-* is reserved".into());
-    }
+    check_name(&req.name)?;
     let target = parse_url(&req.url)
         .ok_or("url: plain http://<service>.<namespace>.svc.cluster.local[:port][/path] inside the cluster")?;
     let labels: Vec<&str> = target.host.split('.').collect();
@@ -174,7 +166,22 @@ pub fn validate(req: &PublishRequest) -> Result<(), String> {
     Ok(())
 }
 
-fn now() -> String {
+/// Names of services and credentials: 2 to 40 of `[a-z0-9-]`, not `catalyx-*`.
+pub fn check_name(n: &str) -> Result<(), String> {
+    let name_ok = (2..=40).contains(&n.len())
+        && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !n.starts_with('-')
+        && !n.ends_with('-');
+    if !name_ok {
+        return Err("name: 2 to 40 characters, lowercase letters, digits and -, not starting or ending with -".into());
+    }
+    if n.starts_with("catalyx-") {
+        return Err("name: catalyx-* is reserved".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn now() -> String {
     humantime::format_rfc3339_seconds(SystemTime::now()).to_string()
 }
 
@@ -206,10 +213,12 @@ fn from_client(c: &KcClient) -> Option<Service> {
 }
 
 #[derive(Default)]
-struct Registry {
+pub(crate) struct Registry {
     /// Services published in the app; None until Keycloak has been read once.
-    app: Option<Vec<Service>>,
-    last_error: Option<String>,
+    pub(crate) app: Option<Vec<Service>>,
+    /// Credentials (`cred-*`), read with the services.
+    pub(crate) credentials: Vec<Credential>,
+    pub(crate) last_error: Option<String>,
 }
 
 /// Health of the service registry, for the admin status endpoint.
@@ -223,8 +232,8 @@ pub struct RegistryHealth {
 
 pub struct Gateway {
     statics: Vec<Service>,
-    keycloak: Option<Keycloak>,
-    registry: RwLock<Registry>,
+    pub(crate) keycloak: Option<Keycloak>,
+    pub(crate) registry: RwLock<Registry>,
 }
 
 impl Gateway {
@@ -258,7 +267,7 @@ impl Gateway {
         Ok(Arc::new(Self { statics, keycloak, registry: RwLock::new(Registry::default()) }))
     }
 
-    fn keycloak(&self) -> Result<&Keycloak, ApiError> {
+    pub(crate) fn keycloak(&self) -> Result<&Keycloak, ApiError> {
         self.keycloak
             .as_ref()
             .ok_or_else(|| ApiError::Unavailable("publishing needs the API's Keycloak client secret".into()))
@@ -270,12 +279,17 @@ impl Gateway {
             self.registry.write().await.app = Some(Vec::new());
             return Ok(());
         };
-        match kc.clients_with_prefix(CLIENT_PREFIX).await {
-            Ok(clients) => {
-                let mut app: Vec<Service> = clients.iter().filter_map(from_client).collect();
+        let read = async { Ok::<_, anyhow::Error>((kc.clients_with_prefix(CLIENT_PREFIX).await?, kc.clients_with_prefix(CRED_PREFIX).await?)) };
+        match read.await {
+            Ok((services, creds)) => {
+                let mut app: Vec<Service> = services.iter().filter_map(from_client).collect();
                 app.sort_by(|a, b| a.name.cmp(&b.name));
+                let mut credentials: Vec<Credential> = creds.iter().filter_map(credentials::from_client).collect();
+                credentials.sort_by(|a, b| a.name.cmp(&b.name));
+                credentials::disable_expired(kc, &credentials).await;
                 let mut r = self.registry.write().await;
                 r.app = Some(app);
+                r.credentials = credentials;
                 r.last_error = None;
                 Ok(())
             }
@@ -316,7 +330,7 @@ impl Gateway {
         }
     }
 
-    async fn fresh(&self) -> Result<Vec<Service>, ApiError> {
+    pub(crate) async fn fresh(&self) -> Result<Vec<Service>, ApiError> {
         self.refresh().await.map_err(|e| ApiError::Unavailable(format!("Keycloak: {e:#}")))?;
         Ok(self.services().await.unwrap_or_default())
     }
@@ -416,10 +430,11 @@ impl Gateway {
     pub async fn discovery(&self, kind: &str) -> Option<Value> {
         let services = self.services().await?;
         let live: Vec<&Service> = services.iter().filter(|s| s.status == Status::Approved).collect();
+        let deny = credentials::denied(&self.registry.read().await.credentials, credentials::epoch_now());
         let (type_url, resources) = match kind {
             "routes" => (
                 "type.googleapis.com/envoy.config.route.v3.RouteConfiguration",
-                vec![route_configuration(&live)],
+                vec![route_configuration(&live, &deny)],
             ),
             "clusters" => (
                 "type.googleapis.com/envoy.config.cluster.v3.Cluster",
@@ -437,13 +452,13 @@ impl Gateway {
     }
 }
 
-fn unavailable(e: anyhow::Error) -> ApiError {
+pub(crate) fn unavailable(e: anyhow::Error) -> ApiError {
     ApiError::Unavailable(format!("Keycloak: {e:#}"))
 }
 
 /// One route per approved service, then the up check and a 404 for everything else.
-fn route_configuration(services: &[&Service]) -> Value {
-    let mut routes: Vec<Value> = services.iter().filter_map(|s| route(s)).collect();
+fn route_configuration(services: &[&Service], deny: &credentials::Denied) -> Value {
+    let mut routes: Vec<Value> = services.iter().filter_map(|s| route(s, deny)).collect();
     routes.push(json!({
         "match": { "path": "/gateway/" },
         "direct_response": { "status": 200, "body": { "inline_string": r#"{"status":"ok","source":"catalyx-gateway"}"# } },
@@ -463,30 +478,51 @@ fn route_configuration(services: &[&Service]) -> Value {
     })
 }
 
-/// The token must name the service in `aud` (a string or a list, as Keycloak writes it).
-fn audience_rule(audience: &str) -> Value {
-    let path = json!([{ "key": "payload" }, { "key": "aud" }]);
-    let filter = "envoy.filters.http.jwt_authn";
+/// A principal matching a claim of the verified token (jwt_authn's `payload` metadata).
+fn claim(name: &str, value: Value) -> Value {
+    json!({ "metadata": {
+        "filter": "envoy.filters.http.jwt_authn",
+        "path": [{ "key": "payload" }, { "key": name }],
+        "value": value
+    } })
+}
+
+/// The token must name the service in `aud` (a string or a list, as Keycloak writes it), and must not
+/// come from a revoked or expired credential (`azp`) or be a revoked token (`jti`).
+fn audience_rule(audience: &str, deny: &credentials::Denied) -> Value {
+    let exact = json!({ "string_match": { "exact": audience } });
+    let aud = json!({ "or_ids": { "ids": [
+        claim("aud", exact),
+        claim("aud", json!({ "list_match": { "one_of": { "string_match": { "exact": audience } } } })),
+    ] } });
+    let denied: Vec<Value> = deny
+        .clients
+        .iter()
+        .map(|c| claim("azp", json!({ "string_match": { "exact": c } })))
+        .chain(deny.tokens.iter().map(|t| claim("jti", json!({ "string_match": { "exact": t } }))))
+        .collect();
+    let principal = if denied.is_empty() {
+        aud
+    } else {
+        json!({ "and_ids": { "ids": [aud, { "not_id": { "or_ids": { "ids": denied } } }] } })
+    };
     json!({
         "@type": "type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute",
         "rbac": { "rules": { "action": "ALLOW", "policies": { "audience": {
             "permissions": [{ "any": true }],
-            "principals": [{ "or_ids": { "ids": [
-                { "metadata": { "filter": filter, "path": path, "value": { "string_match": { "exact": audience } } } },
-                { "metadata": { "filter": filter, "path": path, "value": { "list_match": { "one_of": { "string_match": { "exact": audience } } } } } }
-            ] } }]
+            "principals": [principal]
         } } } }
     })
 }
 
-fn route(s: &Service) -> Option<Value> {
+fn route(s: &Service, deny: &credentials::Denied) -> Option<Value> {
     let target = parse_url(&s.url)?;
     let mut per_filter = json!({
         "envoy.filters.http.jwt_authn": {
             "@type": "type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.PerRouteConfig",
             "requirement_name": "token"
         },
-        "envoy.filters.http.rbac": audience_rule(&s.audience),
+        "envoy.filters.http.rbac": audience_rule(&s.audience, deny),
     });
     if s.requests_per_minute > 0 {
         let n = s.requests_per_minute;
@@ -573,6 +609,7 @@ mod tests {
         KcClient {
             id: "uuid-1".into(),
             client_id: id.into(),
+            enabled: true,
             description: Some("Invoices".into()),
             attributes: attrs.iter().map(|(k, v)| (format!("{ATTR}{k}"), v.to_string())).collect(),
         }
@@ -619,5 +656,22 @@ mod tests {
 
         let again = gw.discovery("routes").await.unwrap();
         assert_eq!(routes["version_info"], again["version_info"], "same services, same version");
+    }
+
+    #[test]
+    fn refuses_revoked_credentials_and_tokens_on_every_route() {
+        let none = credentials::Denied::default();
+        let plain = audience_rule("svc-a", &none);
+        let principal = &plain["rbac"]["rules"]["policies"]["audience"]["principals"][0];
+        assert!(principal.get("or_ids").is_some(), "only the audience check without a deny list");
+
+        let deny = credentials::Denied { clients: vec!["cred-x".into()], tokens: vec!["t-1".into()] };
+        let rule = audience_rule("svc-a", &deny);
+        let ids = &rule["rbac"]["rules"]["policies"]["audience"]["principals"][0]["and_ids"]["ids"];
+        let denied = &ids[1]["not_id"]["or_ids"]["ids"];
+        assert_eq!(denied[0]["metadata"]["path"][1]["key"], "azp");
+        assert_eq!(denied[0]["metadata"]["value"]["string_match"]["exact"], "cred-x");
+        assert_eq!(denied[1]["metadata"]["path"][1]["key"], "jti");
+        assert_eq!(denied[1]["metadata"]["value"]["string_match"]["exact"], "t-1");
     }
 }

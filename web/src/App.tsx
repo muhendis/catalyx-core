@@ -16,6 +16,7 @@ import { callApi, type AdminStatus, type ApiResult } from "./api";
 import { useTheme } from "./theme";
 import { ConnectedSystems, UserMenu } from "./account";
 import { Apis, GatewayAdmin } from "./gateway";
+import { Credentials } from "./credentials";
 import {
   ActivityIcon,
   ArrowRightIcon,
@@ -371,7 +372,7 @@ function greeting(): string {
   return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** The screens of the signed-in app. APIs, Admin overview, API gateway and Connected systems are live; the rest are previews (D38). */
+/** The screens of the signed-in app. APIs, Credentials, Admin overview, API gateway and Connected systems are live; the rest are previews (D38). */
 type View =
   | "home"
   | "chats"
@@ -379,6 +380,7 @@ type View =
   | "workspaces"
   | "deploys"
   | "apis"
+  | "credentials"
   | "admin"
   | "agents"
   | "software"
@@ -393,6 +395,7 @@ const TITLES: Record<View, string> = {
   workspaces: "Workspaces",
   deploys: "Deploys",
   apis: "APIs",
+  credentials: "Credentials",
   admin: "Platform overview",
   agents: "Platform agents",
   software: "Software layer",
@@ -405,7 +408,7 @@ const TITLES: Record<View, string> = {
 const CONSOLE: View[] = ["admin", "agents", "software", "hardware", "gateway", "systems"];
 
 /** Views wired to the API today; every other view shows sample data. */
-const LIVE: View[] = ["apis", "admin", "gateway", "systems"];
+const LIVE: View[] = ["apis", "credentials", "admin", "gateway", "systems"];
 
 function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user: User }) {
   const roles = useMemo(() => rolesFromToken(user.access_token, cfg.roleClient), [user, cfg]);
@@ -504,6 +507,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
                   {nav("workspaces", "nav-workspace", <NotebookIcon />)}
                   {nav("deploys", "nav-deploys", <BoxIcon />)}
                   {nav("apis", "nav-apis", <PlugIcon />)}
+                  {nav("credentials", "nav-credentials", <KeyIcon />)}
                 </>
               )}
             </nav>
@@ -589,6 +593,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           {hasAccess && view === "workspaces" && <Workspaces />}
           {hasAccess && view === "deploys" && <Deploys onApprovals={() => go("approvals")} />}
           {hasAccess && view === "apis" && <Apis user={user} username={username} isAdmin={isAdmin} />}
+          {hasAccess && view === "credentials" && <Credentials user={user} isAdmin={isAdmin} />}
           {isAdmin && view === "admin" && <AdminPanel user={user} cfg={cfg} />}
           {isAdmin && view === "agents" && <PlatformAgents />}
           {isAdmin && view === "software" && <SoftwareLayer />}

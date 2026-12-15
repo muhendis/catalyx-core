@@ -110,6 +110,8 @@ pub enum ApiError {
     Unauthorized(&'static str),
     Forbidden(&'static str),
     BadRequest(String),
+    /// 403 for a reason other than a missing Catalyx role.
+    Denied(String),
     NotFound(String),
     Conflict(String),
     /// A dependency (Keycloak's admin API) failed or is not configured.
@@ -132,6 +134,7 @@ impl IntoResponse for ApiError {
             )
                 .into_response(),
             ApiError::BadRequest(m) => message(StatusCode::BAD_REQUEST, "bad_request", m),
+            ApiError::Denied(m) => message(StatusCode::FORBIDDEN, "forbidden", m),
             ApiError::NotFound(m) => message(StatusCode::NOT_FOUND, "not_found", m),
             ApiError::Conflict(m) => message(StatusCode::CONFLICT, "conflict", m),
             ApiError::Unavailable(m) => {

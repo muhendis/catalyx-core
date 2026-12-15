@@ -11,6 +11,7 @@ const APP: [string, string][] = [
   ["nav-workspace", "workspaces"],
   ["nav-deploys", "deploys"],
   ["nav-apis", "apis"],
+  ["nav-credentials", "credentials"],
 ];
 const CONSOLE: [string, string][] = [
   ["nav-admin", "admin-panel"],

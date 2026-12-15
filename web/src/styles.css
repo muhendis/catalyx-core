@@ -1127,6 +1127,23 @@ button.banner:hover { border-color: var(--busy-dot); }
 .row-actions { display: flex; justify-content: flex-end; gap: 0.4rem; }
 .nowrap { white-space: nowrap; }
 .snippet { margin: 0.4rem 0 0; padding: 0.6rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-x: auto; white-space: pre; }
+.field select { font: inherit; font-size: 0.92rem; font-weight: 400; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.55rem 0.75rem; }
+.field select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.choices { border: 0; padding: 0; margin: 0; min-width: 0; }
+.choices legend { padding: 0; margin-bottom: 0.35rem; }
+.choice-list { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.choice { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.7rem; font-weight: 400; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); }
+.choice input { accent-color: var(--accent); }
+.tag-list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.btn.danger { color: var(--bad); }
+.secret { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.secret-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.secret-head small { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.secret-value { display: block; padding: 0.6rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-wrap: anywhere; word-break: break-all; max-height: 9rem; overflow-y: auto; }
+.token-list { display: flex; flex-direction: column; gap: 0.5rem; }
+.tbl-inner { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.tbl-inner th, .tbl-inner td { padding: 0.5rem 0.75rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .decide-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .approval-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--border); }

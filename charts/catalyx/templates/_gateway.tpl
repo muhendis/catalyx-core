@@ -81,6 +81,7 @@ static_resources:
                           service: "%UPSTREAM_CLUSTER%"
                           client: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:payload:azp)%"
                           subject: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:payload:sub)%"
+                          token: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:payload:jti)%"
                           duration_ms: "%DURATION%"
                           request_id: "%REQ(X-REQUEST-ID)%"
                 # Envoy's own errors (401, 403, 404, 429, 503) are JSON marked with their source,

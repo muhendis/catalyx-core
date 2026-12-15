@@ -80,3 +80,36 @@ export interface GatewayService {
   approvedBy: string | null;
   approvedAt: string | null;
 }
+
+/** A credential: a machine caller of gateway services (D43). */
+export interface Credential {
+  name: string;
+  clientId: string;
+  description: string | null;
+  services: string[];
+  tokenMinutes: number;
+  owner: string | null;
+  createdAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  status: "active" | "expired" | "revoked";
+}
+
+/** A token Keycloak issued to a credential, from its events. */
+export interface IssuedTokenInfo {
+  tokenId: string;
+  issuedAt: string;
+  expiresAt: string;
+  ipAddress: string | null;
+  status: "valid" | "expired" | "revoked";
+}
+
+/** A token issued through the app. */
+export interface NewToken {
+  accessToken: string;
+  tokenType: string;
+  expiresIn: number;
+  tokenId: string | null;
+  expiresAt: string | null;
+}

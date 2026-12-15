@@ -245,7 +245,8 @@ export function Apis({ user, username, isAdmin }: { user: User; username: string
             publish a service has it; a Catalyx admin grants it to others in <i>Users and roles</i>.
           </li>
           <li>
-            A person signs in; an app uses a Keycloak client of its own with the client credentials grant. Tokens last 5 minutes.
+            A person signs in. A program uses a credential: make one in <i>My work → Credentials</i>, which also gives tokens and
+            revokes them.
           </li>
           <li>
             Call the address with the token:

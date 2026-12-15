@@ -187,6 +187,37 @@ test("developer asks to publish a service in APIs, admin approves it in the cons
   await expect(admin.getByTestId("service-remove-catalyx-test")).toHaveCount(0);
 });
 
+test("a credential is made in Credentials, gives a token, lists its tokens and is revoked", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  const name = `e2e-${Date.now().toString(36)}`;
+  await signIn(page, "both1"); // holds the role of the test service catalyx-test
+  await page.getByTestId("nav-credentials").click();
+  await expect(page.getByTestId("credentials")).toBeVisible();
+  await page.getByTestId("credential-name").fill(name);
+  await page.getByTestId("credential-service-catalyx-test").check();
+  await page.getByTestId("credential-submit").click();
+
+  // The secret is shown once.
+  await expect(page.getByTestId("credential-client-id")).toHaveText(`cred-${name}`);
+  await expect(page.getByTestId("credential-secret")).toHaveText(/\S{16,}/);
+  await page.getByTestId("credential-created-done").click();
+  await expect(page.getByTestId("credential-secret")).toHaveCount(0);
+  await expect(page.getByTestId(`credential-status-${name}`)).toHaveText("Active");
+
+  // A token from Keycloak through the app, then in the token list.
+  await page.getByTestId(`credential-get-token-${name}`).click();
+  await expect(page.getByTestId("issued-token")).toHaveText(/^eyJ/);
+  await page.getByTestId(`credential-tokens-${name}`).click();
+  const list = page.getByTestId(`token-list-${name}`);
+  await expect(list.getByText("Valid", { exact: true })).toHaveCount(1);
+
+  // Revoked: the credential and its token.
+  await page.getByTestId(`credential-revoke-${name}`).click();
+  await expect(page.getByTestId(`credential-status-${name}`)).toHaveText("Revoked");
+  await expect(list.getByText("Revoked", { exact: true })).toHaveCount(1);
+  await expect(page.getByTestId(`credential-get-token-${name}`)).toHaveCount(0);
+});
+
 test("day/night toggle switches the theme and remembers it", async ({ page }) => {
   // The toggle is in the signed-in app; the landing page always uses its own dark look.
   await signIn(page, "dev1");
