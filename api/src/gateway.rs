@@ -7,8 +7,9 @@
 //!   call the service. Keycloak's *roles* scope puts `svc-<name>` into the token's audience.
 //!
 //! Envoy polls routes and clusters from [`Gateway::discovery`] (REST xDS on the internal port);
-//! only approved services get a route. Every route refuses the tokens of revoked or expired
-//! credentials and single revoked tokens (`crate::credentials`, D43).
+//! only approved services get a route. Every route refuses the JWTs of revoked or expired access
+//! tokens, and each access token's own requests a minute are counted over all routes
+//! (`crate::credentials`, D48).
 
 use std::{
     collections::HashMap,
@@ -32,6 +33,10 @@ use crate::{
 pub const CLIENT_PREFIX: &str = "svc-";
 const ATTR: &str = "catalyx.gateway.";
 const REFRESH_EVERY: Duration = Duration::from_secs(10);
+/// How often access tokens' last use is read from Keycloak's events.
+const LOGINS_EVERY: Duration = Duration::from_secs(30);
+/// Envoy's filter for each access token's own requests a minute (`_gateway.tpl`).
+const CLIENT_LIMIT_FILTER: &str = "catalyx.client_ratelimit";
 const DEFAULT_LIMIT: u32 = 600;
 const MAX_LIMIT: u32 = 100_000;
 const MAX_TIMEOUT: u32 = 300;
@@ -236,18 +241,25 @@ pub struct Gateway {
     pub(crate) registry: RwLock<Registry>,
     /// The client holding the Catalyx roles (`catalyx-api`).
     pub(crate) role_client: String,
-    /// When each access token was last used (epoch seconds), by name; saved to Keycloak now and then.
+    /// When each access token last got a JWT (epoch seconds), by name; saved to Keycloak now and then.
     pub(crate) last_used: Mutex<HashMap<String, u64>>,
-    /// JWTs swapped for access tokens.
-    pub(crate) minted: Mutex<credentials::Minted>,
-    /// Each access token's own rate limit, in this API pod.
-    pub(crate) buckets: Mutex<HashMap<String, credentials::Bucket>>,
+    /// The realm's public token endpoint, where programs get their JWTs.
+    pub(crate) token_url: String,
+    /// Pages that may ask Keycloak for an access token's JWT from a browser: the app (Playground).
+    pub(crate) web_origins: Vec<String>,
 }
 
 impl Gateway {
     /// `statics`: the JSON list from CATALYX_GATEWAY_STATIC. `keycloak`: None when the API has no
-    /// client secret; then only the values services exist.
-    pub fn new(statics: &str, keycloak: Option<Keycloak>, role_client: String) -> Result<Arc<Self>> {
+    /// client secret; then only the values services exist. `token_url`: the realm's public token
+    /// endpoint; `web_origins`: the app's address, if known.
+    pub fn new(
+        statics: &str,
+        keycloak: Option<Keycloak>,
+        role_client: String,
+        token_url: String,
+        web_origins: Vec<String>,
+    ) -> Result<Arc<Self>> {
         let list: Vec<StaticService> = serde_json::from_str(statics).context("CATALYX_GATEWAY_STATIC")?;
         let statics = list
             .into_iter()
@@ -278,8 +290,8 @@ impl Gateway {
             registry: RwLock::new(Registry::default()),
             role_client,
             last_used: Mutex::new(HashMap::new()),
-            minted: Mutex::new(HashMap::new()),
-            buckets: Mutex::new(HashMap::new()),
+            token_url,
+            web_origins,
         }))
     }
 
@@ -320,11 +332,16 @@ impl Gateway {
         let this = self.clone();
         tokio::spawn(async move {
             let mut owners_checked: Option<std::time::Instant> = None;
+            let mut logins_read: Option<std::time::Instant> = None;
             loop {
                 match this.refresh().await {
                     Err(e) => tracing::warn!(error = %format!("{e:#}"), "gateway registry refresh failed"),
                     Ok(()) => {
                         if let Some(kc) = &this.keycloak {
+                            if logins_read.is_none_or(|t| t.elapsed() >= LOGINS_EVERY) {
+                                this.read_logins(kc).await;
+                                logins_read = Some(std::time::Instant::now());
+                            }
                             let creds = this.registry.read().await.credentials.clone();
                             this.save_last_used(kc, &creds).await;
                             if owners_checked.is_none_or(|t| t.elapsed() >= credentials::OWNER_CHECK_EVERY) {
@@ -457,11 +474,15 @@ impl Gateway {
     pub async fn discovery(&self, kind: &str) -> Option<Value> {
         let services = self.services().await?;
         let live: Vec<&Service> = services.iter().filter(|s| s.status == Status::Approved).collect();
-        let deny = credentials::denied(&self.registry.read().await.credentials, credentials::epoch_now());
+        let (deny, limits) = {
+            let r = self.registry.read().await;
+            let now = credentials::epoch_now();
+            (credentials::denied(&r.credentials, now), credentials::client_limits(&r.credentials, now))
+        };
         let (type_url, resources) = match kind {
             "routes" => (
                 "type.googleapis.com/envoy.config.route.v3.RouteConfiguration",
-                vec![route_configuration(&live, &deny)],
+                vec![route_configuration(&live, &deny, &limits)],
             ),
             "clusters" => (
                 "type.googleapis.com/envoy.config.cluster.v3.Cluster",
@@ -483,8 +504,49 @@ pub(crate) fn unavailable(e: anyhow::Error) -> ApiError {
     ApiError::Unavailable(format!("Keycloak: {e:#}"))
 }
 
+/// A token bucket of `n` requests a minute.
+fn per_minute(n: u32) -> Value {
+    json!({ "max_tokens": n, "tokens_per_fill": n, "fill_interval": "60s" })
+}
+
+/// The local rate limit filter's switches: on and enforced for every request it sees.
+fn always() -> Value {
+    json!({ "default_value": { "numerator": 100, "denominator": "HUNDRED" } })
+}
+
+/// The limit a 429 came from, for the caller: `app` (the service's) or `access-token` (its own).
+fn limit_header(which: &str) -> Value {
+    json!([{ "header": { "key": "x-catalyx-limit", "value": which }, "append_action": "OVERWRITE_IF_EXISTS_OR_ADD" }])
+}
+
+/// Each access token's own requests a minute, over every route: one bucket per client id (the
+/// verified JWT's `azp`, from jwt_authn's metadata, so no header can fake it). Every other caller
+/// falls to the default bucket, which never runs out.
+fn client_limit(limits: &[(String, u32)]) -> Value {
+    let descriptors: Vec<Value> = limits
+        .iter()
+        .map(|(client, n)| json!({ "entries": [{ "key": "client", "value": client }], "token_bucket": per_minute(*n) }))
+        .collect();
+    json!({
+        "@type": "type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit",
+        "stat_prefix": "access_token",
+        "token_bucket": { "max_tokens": 1_000_000, "tokens_per_fill": 1_000_000, "fill_interval": "1s" },
+        "always_consume_default_token_bucket": false,
+        "filter_enabled": always(),
+        "filter_enforced": always(),
+        "enable_x_ratelimit_headers": "DRAFT_VERSION_03",
+        "response_headers_to_add": limit_header("access-token"),
+        "rate_limits": [{ "actions": [{ "metadata": {
+            "descriptor_key": "client",
+            "source": "DYNAMIC",
+            "metadata_key": { "key": "envoy.filters.http.jwt_authn", "path": [{ "key": "payload" }, { "key": "azp" }] }
+        } }] }],
+        "descriptors": descriptors
+    })
+}
+
 /// One route per approved service, then the up check and a 404 for everything else.
-fn route_configuration(services: &[&Service], deny: &credentials::Denied) -> Value {
+fn route_configuration(services: &[&Service], deny: &credentials::Denied, limits: &[(String, u32)]) -> Value {
     let mut routes: Vec<Value> = services.iter().filter_map(|s| route(s, deny)).collect();
     routes.push(json!({
         "match": { "path": "/gateway/" },
@@ -501,7 +563,12 @@ fn route_configuration(services: &[&Service], deny: &credentials::Denied) -> Val
     json!({
         "@type": "type.googleapis.com/envoy.config.route.v3.RouteConfiguration",
         "name": "gateway",
-        "virtual_hosts": [{ "name": "gateway", "domains": ["*"], "routes": routes }]
+        "virtual_hosts": [{
+            "name": "gateway",
+            "domains": ["*"],
+            "routes": routes,
+            "typed_per_filter_config": { CLIENT_LIMIT_FILTER: client_limit(limits) }
+        }]
     })
 }
 
@@ -555,9 +622,11 @@ fn route(s: &Service, deny: &credentials::Denied) -> Option<Value> {
         per_filter["envoy.filters.http.local_ratelimit"] = json!({
             "@type": "type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit",
             "stat_prefix": s.name,
-            "token_bucket": { "max_tokens": n, "tokens_per_fill": n, "fill_interval": "60s" },
-            "filter_enabled": { "runtime_key": "ratelimit_enabled", "default_value": { "numerator": 100, "denominator": "HUNDRED" } },
-            "filter_enforced": { "runtime_key": "ratelimit_enforced", "default_value": { "numerator": 100, "denominator": "HUNDRED" } }
+            "token_bucket": per_minute(n),
+            "filter_enabled": always(),
+            "filter_enforced": always(),
+            "enable_x_ratelimit_headers": "DRAFT_VERSION_03",
+            "response_headers_to_add": limit_header("app")
         });
     }
     Some(json!({
@@ -658,7 +727,7 @@ mod tests {
     #[tokio::test]
     async fn serves_routes_for_approved_services_only() {
         let statics = r#"[{"name":"orders","url":"http://orders.shop.svc.cluster.local:9000/api","audience":"orders","requestsPerMinute":5}]"#;
-        let gw = Gateway::new(statics, None, "catalyx-api".into()).unwrap();
+        let gw = Gateway::new(statics, None, "catalyx-api".into(), "https://id/realms/catalyx/protocol/openid-connect/token".into(), vec![]).unwrap();
         assert!(gw.discovery("routes").await.is_none(), "nothing before the first load");
         gw.refresh().await.unwrap();
         gw.registry.write().await.app = Some(vec![
@@ -682,6 +751,17 @@ mod tests {
 
         let again = gw.discovery("routes").await.unwrap();
         assert_eq!(routes["version_info"], again["version_info"], "same services, same version");
+    }
+
+    #[test]
+    fn limits_each_access_token_over_every_route() {
+        let routes = route_configuration(&[], &credentials::Denied::default(), &[("cred-a".into(), 3)]);
+        let limit = &routes["virtual_hosts"][0]["typed_per_filter_config"][CLIENT_LIMIT_FILTER];
+        assert_eq!(limit["descriptors"][0]["entries"][0]["value"], "cred-a");
+        assert_eq!(limit["descriptors"][0]["token_bucket"]["max_tokens"], 3);
+        let key = &limit["rate_limits"][0]["actions"][0]["metadata"]["metadata_key"];
+        assert_eq!((key["key"].as_str(), key["path"][1]["key"].as_str()), (Some("envoy.filters.http.jwt_authn"), Some("azp")));
+        assert_eq!(limit["always_consume_default_token_bucket"], false, "callers without a limit pass");
     }
 
     #[test]

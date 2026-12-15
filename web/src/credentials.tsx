@@ -1,9 +1,9 @@
-// Access tokens (D43, D44): how programs call the services behind the gateway. Made, listed and
-// revoked here; the API keeps them in Keycloak (only their hash) and swaps each for a short Keycloak
-// JWT at the gateway.
+// Access tokens (D48): how programs call the services behind the gateway, with the standard OAuth2
+// client credentials grant. Made, listed, given a new secret and revoked here; each is a Keycloak
+// client whose JWTs the program gets from Keycloak itself.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
-import { callApi, errorText, sendApi, type Credential, type GatewayService } from "./api";
+import { callApi, errorText, sendApi, type Credential, type GatewayService, type Issued, type TryClient } from "./api";
 import { CopyIcon, KeyIcon, PlayIcon, PlusIcon, RefreshIcon } from "./icons";
 import { Card, PageHead, StatePill, Tag, type Tone } from "./ui";
 
@@ -37,7 +37,38 @@ const MAX_RPM = 100_000;
 
 const limit = (rpm: number) => (rpm > 0 ? `${rpm.toLocaleString()}/min` : "No limit");
 
-export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (token: string, service: string) => void }) {
+/** A POSIX shell single-quoted string: safe for any text, quotes included. */
+export function shellQuote(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The shell lines that get a JWT for a program's client into $TOKEN (needs curl and jq). */
+export function tokenCommand(tokenUrl: string, clientId: string, secret: string, cacert: boolean): string {
+  return [
+    `TOKEN=$(curl -sS ${shellQuote(tokenUrl)}`,
+    `  -d grant_type=client_credentials`,
+    `  --data-urlencode client_id=${shellQuote(clientId)}`,
+    `  --data-urlencode client_secret=${shellQuote(secret)}`,
+    ...(cacert ? [`  --cacert catalyx-ca.crt`] : []),
+    `  | jq -r .access_token)`,
+  ].join(" \\\n");
+}
+
+function SecretRow(props: { label: string; value: string; testId: string }) {
+  return (
+    <div className="secret">
+      <div className="secret-head">
+        <small>{props.label}</small>
+        <CopyButton text={props.value} testId={`${props.testId}-copy`} />
+      </div>
+      <code className="secret-value" data-testid={props.testId}>
+        {props.value}
+      </code>
+    </div>
+  );
+}
+
+export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (client: TryClient) => void }) {
   const { user, isAdmin } = props;
   const [list, setList] = useState<Credential[] | null>(null);
   const [services, setServices] = useState<GatewayService[]>([]);
@@ -46,7 +77,7 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
   const [form, setForm] = useState(EMPTY);
   const [formError, setFormError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [created, setCreated] = useState<{ credential: Credential; token: string } | null>(null);
+  const [created, setCreated] = useState<Issued | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -89,8 +120,7 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
         requestsPerMinute: Number(form.rpm),
       });
       if (r.status === 201) {
-        const b = r.body as { credential: Credential; accessToken: string };
-        setCreated({ credential: b.credential, token: b.accessToken });
+        setCreated(r.body as Issued);
         setForm(EMPTY);
         await load();
       } else {
@@ -109,6 +139,14 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
     if (created?.credential.name === c.name) setCreated(null);
     await load();
   };
+  const renew = async (c: Credential) => {
+    if (!window.confirm(`Make a new secret for ${c.name}? The current secret stops working at once.`)) return;
+    setActionError(null);
+    const r = await sendApi("POST", `/api/credentials/${encodeURIComponent(c.name)}/secret`, user.access_token);
+    if (r.status === 200) setCreated(r.body as Issued);
+    else setActionError(errorText(r));
+    await load();
+  };
   const remove = async (c: Credential) => {
     setActionError(null);
     const r = await sendApi("DELETE", `/api/credentials/${encodeURIComponent(c.name)}`, user.access_token);
@@ -117,11 +155,17 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
   };
 
   const origin = window.location.origin;
+  const example = created
+    ? [
+        tokenCommand(created.tokenUrl, created.clientId, created.clientSecret, false),
+        ...created.credential.services.map((s) => `curl -H "Authorization: Bearer $TOKEN" ${origin}/gateway/${s}/`),
+      ].join("\n")
+    : "";
   return (
     <section className="stack" data-testid="access-tokens">
       <PageHead
         title="Access tokens"
-        text="An access token lets a program call the apps you choose through the API gateway. It is shown once, works until its end date or until you revoke it, and stops on its own if you lose access to an app."
+        text="An access token lets a program call the apps you choose through the API gateway, with standard OAuth2 client credentials: the program gets a 5-minute token from Keycloak with its client ID and secret. The secret is shown once. It works until its end date or until you revoke it, and stops on its own if you lose access to an app."
         actions={
           <button className="btn btn-ghost" onClick={load} disabled={busy}>
             <RefreshIcon width={14} height={14} className={busy ? "spin" : undefined} />
@@ -134,21 +178,25 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
         <Card title={`Copy ${created.credential.name} now`} icon={<KeyIcon />}>
           <div className="stack" data-testid="access-token-created">
             <p className="muted">
-              This is the only time the token is shown; Catalyx keeps only a fingerprint of it. Store it in your program's secret store. If it
-              is lost, revoke it and make a new one.
+              This is the only time the secret is shown. Store it in your program's secret store. If it is lost, make a new
+              secret; the old one then stops working.
             </p>
-            <div className="secret">
-              <div className="secret-head">
-                <small>Access token</small>
-                <CopyButton text={created.token} testId="access-token-copy" />
-              </div>
-              <code className="secret-value" data-testid="access-token-value">
-                {created.token}
-              </code>
-            </div>
-            <pre className="snippet">{created.credential.services.map((s) => `curl -H "Authorization: Bearer ${created.token}" ${origin}/gateway/${s}/`).join("\n")}</pre>
+            <SecretRow label="Client ID" value={created.clientId} testId="access-token-client" />
+            <SecretRow label="Client secret" value={created.clientSecret} testId="access-token-value" />
+            <SecretRow label="Token URL" value={created.tokenUrl} testId="access-token-url" />
+            <small className="muted">
+              The program sends these to the token URL (grant type client_credentials), gets a token for 5 minutes and calls the
+              gateway with it. OAuth2 libraries do this and the renewal for you.
+            </small>
+            <pre className="snippet pg-curl">{example}</pre>
             <div className="form-actions">
-              <button className="btn btn-primary" data-testid="access-token-try" onClick={() => props.onTry(created.token, created.credential.services[0])}>
+              <button
+                className="btn btn-primary"
+                data-testid="access-token-try"
+                onClick={() =>
+                  props.onTry({ clientId: created.clientId, clientSecret: created.clientSecret, service: created.credential.services[0] })
+                }
+              >
                 <PlayIcon width={14} height={14} />
                 Try it in Playground
               </button>
@@ -219,7 +267,7 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
                 <option key={r} value={r} />
               ))}
             </datalist>
-            <small>0 to {MAX_RPM.toLocaleString()}; 0 = no limit of its own. Over it, the gateway answers 429 with Retry-After; each app's own limit still applies.</small>
+            <small>0 to {MAX_RPM.toLocaleString()}; 0 = no limit of its own. Counted over all its apps; over it, the gateway answers 429. Each app's own limit still applies.</small>
           </label>
           <div className="form-actions span-all">
             <button className="btn btn-primary" type="submit" disabled={sending || form.services.length === 0} data-testid="token-submit">
@@ -271,7 +319,9 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
                   <td>
                     <div className="min0">
                       <b>{c.name}</b>
-                      <small className="block mono-name">{c.tokenStart ? `${c.tokenStart}…` : ""}</small>
+                      <small className="block mono-name" data-testid={`token-client-${c.name}`}>
+                        {c.clientId}
+                      </small>
                       {c.description && <small className="block">{c.description}</small>}
                     </div>
                   </td>
@@ -297,9 +347,14 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
                   <td className="cell-action">
                     <div className="row-actions">
                       {c.status === "active" ? (
-                        <button className="btn btn-ghost btn-sm danger" data-testid={`token-revoke-${c.name}`} onClick={() => revoke(c)}>
-                          Revoke
-                        </button>
+                        <>
+                          <button className="btn btn-ghost btn-sm" data-testid={`token-secret-${c.name}`} onClick={() => renew(c)}>
+                            New secret
+                          </button>
+                          <button className="btn btn-ghost btn-sm danger" data-testid={`token-revoke-${c.name}`} onClick={() => revoke(c)}>
+                            Revoke
+                          </button>
+                        </>
                       ) : (
                         <button className="btn btn-ghost btn-sm" data-testid={`token-delete-${c.name}`} onClick={() => remove(c)}>
                           Delete

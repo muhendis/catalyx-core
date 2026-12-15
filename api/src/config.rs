@@ -28,6 +28,9 @@ pub struct Config {
     pub client_secret: Option<String>,
     /// Services from values `gateway.services`, as a JSON list.
     pub gateway_static: String,
+    /// The app's public address, e.g. `https://catalyx.example`: the browser origin allowed to get
+    /// access tokens' JWTs from Keycloak (Playground).
+    pub app_url: Option<String>,
 }
 
 impl Config {
@@ -56,6 +59,7 @@ impl Config {
             realm: optional("KEYCLOAK_REALM", "catalyx"),
             client_secret: env::var("CATALYX_API_CLIENT_SECRET").ok().filter(|s| !s.is_empty()),
             gateway_static: optional("CATALYX_GATEWAY_STATIC", "[]"),
+            app_url: env::var("CATALYX_APP_URL").ok().filter(|s| !s.is_empty()),
         })
     }
 }

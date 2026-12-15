@@ -1,10 +1,11 @@
-// Playground (D44): call an app behind the API gateway from the browser, with your own sign-in token
-// or an access token, and see who answered and what. Requests go to /gateway/<app>/ on this address,
-// exactly as a program's would.
-import { useEffect, useState, type FormEvent } from "react";
+// Playground (D44, D48): call an app behind the API gateway from the browser, with your own sign-in
+// token or a program's access token (client ID and secret: the page gets the JWT from Keycloak first,
+// as the program would), and see who answered and what. Requests go to /gateway/<app>/ on this
+// address, exactly as a program's would.
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
-import { callApi, type GatewayService } from "./api";
-import { CopyButton } from "./credentials";
+import { callApi, type GatewayService, type TryClient } from "./api";
+import { CopyButton, shellQuote, tokenCommand } from "./credentials";
 import { DownloadIcon, PlayIcon } from "./icons";
 import { Card, PageHead, StatePill, type Tone } from "./ui";
 
@@ -26,11 +27,6 @@ function tone(status: number): Tone {
   return "bad";
 }
 
-/** A POSIX shell single-quoted string: safe for any text, quotes included. */
-function shellQuote(s: string): string {
-  return `'${s.replace(/'/g, `'\\''`)}'`;
-}
-
 /** Who answered: the gateway and the services mark their own errors with `source`. */
 function answeredBy(body: string, status: number): string {
   try {
@@ -43,15 +39,27 @@ function answeredBy(body: string, status: number): string {
   return status < 400 ? "the app" : "the app or the gateway";
 }
 
-export function Playground(props: { user: User; initialToken?: string; initialService?: string }) {
-  const { user } = props;
+/** A JWT the page got for a client, reused until shortly before it expires. */
+interface Jwt {
+  key: string;
+  token: string;
+  until: number;
+}
+
+/** Shortens a secret for the screen: the copied command has it whole. */
+const short = (v: string, placeholder: string) => (v ? (v.length > 16 ? `${v.slice(0, 12)}…` : v) : placeholder);
+
+export function Playground(props: { user: User; initialClient?: TryClient }) {
+  const { user, initialClient } = props;
   const [services, setServices] = useState<GatewayService[]>([]);
-  const [service, setService] = useState(props.initialService ?? "hello");
+  const [service, setService] = useState(initialClient?.service ?? "hello");
   const [method, setMethod] = useState<Method>("GET");
   const [path, setPath] = useState("");
   const [body, setBody] = useState('{\n  "hello": "world"\n}');
-  const [mode, setMode] = useState<"mine" | "access">(props.initialToken ? "access" : "mine");
-  const [accessToken, setAccessToken] = useState(props.initialToken ?? "");
+  const [mode, setMode] = useState<"mine" | "client">(initialClient ? "client" : "mine");
+  const [clientId, setClientId] = useState(initialClient?.clientId ?? "");
+  const [clientSecret, setClientSecret] = useState(initialClient?.clientSecret ?? "");
+  const jwt = useRef<Jwt | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [sending, setSending] = useState(false);
   // The private CA of this address, when the cluster serves one at /ca.crt (ingress.caSecret).
@@ -73,14 +81,64 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
   }, [user]);
 
   const url = `/gateway/${service}/${path.replace(/^\/+/, "")}`;
-  const token = mode === "mine" ? user.access_token : accessToken.trim();
   const hasBody = WITH_BODY.includes(method);
+  const tokenUrl = `${String(user.profile.iss).replace(/\/+$/, "")}/protocol/openid-connect/token`;
+  const id = clientId.trim();
+  const secret = clientSecret.trim();
+
+  /** The client's JWT, from Keycloak's token URL as a program would get it; or Keycloak's refusal. */
+  const clientToken = async (): Promise<{ token: string } | { refused: Answer }> => {
+    const key = `${id}\n${secret}`;
+    if (jwt.current?.key === key && Date.now() < jwt.current.until) return { token: jwt.current.token };
+    const started = performance.now();
+    const res = await fetch(tokenUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: new URLSearchParams({ grant_type: "client_credentials", client_id: id, client_secret: secret }),
+    });
+    const text = await res.text();
+    let body: { access_token?: string; expires_in?: number } = {};
+    try {
+      body = JSON.parse(text);
+    } catch {
+      /* not JSON */
+    }
+    if (!res.ok || !body.access_token) {
+      let pretty = text;
+      try {
+        pretty = JSON.stringify(JSON.parse(text), null, 2);
+      } catch {
+        /* plain text */
+      }
+      return {
+        refused: {
+          status: res.status,
+          ms: Math.round(performance.now() - started),
+          by: "Keycloak (token URL)",
+          contentType: res.headers.get("content-type"),
+          body: pretty,
+        },
+      };
+    }
+    jwt.current = { key, token: body.access_token, until: Date.now() + Math.max(10, (body.expires_in ?? 60) - 30) * 1000 };
+    return { token: body.access_token };
+  };
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
     setSending(true);
-    const started = performance.now();
+    let started = performance.now();
     try {
+      let token = user.access_token;
+      if (mode === "client") {
+        const got = await clientToken();
+        if ("refused" in got) {
+          setAnswer(got.refused);
+          return;
+        }
+        token = got.token;
+        started = performance.now();
+      }
       const res = await fetch(url, {
         method,
         headers: {
@@ -111,11 +169,13 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
     }
   };
 
-  // The command a program would run. The page shows the token shortened; Copy gives the whole command,
-  // token included, ready to paste into a shell.
-  const command = (tok: string) =>
+  // The commands a program would run. The page shows the secret or token shortened; Copy gives the
+  // whole commands, ready to paste into a shell.
+  const command = (full: boolean) =>
     [
-      `TOKEN=${shellQuote(tok)}`,
+      mode === "client"
+        ? tokenCommand(tokenUrl, id || "<client ID>", full ? secret || "<client secret>" : short(secret, "<client secret>"), hasCa)
+        : `TOKEN=${shellQuote(full ? user.access_token : short(user.access_token, ""))}`,
       [
         `curl -sS${method === "GET" ? "" : ` -X ${method}`} ${shellQuote(`${window.location.origin}${url}`)}`,
         `  -H "Authorization: Bearer $TOKEN"`,
@@ -124,14 +184,12 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
         ...(hasCa ? [`  --cacert catalyx-ca.crt`] : []),
       ].join(" \\\n"),
     ].join("\n");
-  const shownToken = token ? (token.length > 16 ? `${token.slice(0, 12)}…` : token) : "<your access token>";
-  const fullToken = token || "<your access token>";
 
   return (
     <section className="stack" data-testid="playground">
       <PageHead
         title="Playground"
-        text="Call an app through the API gateway and see the answer. Try hello, the sample app every developer may call, with your own sign-in token, or paste an access token to see what a program would get."
+        text="Call an app through the API gateway and see the answer. Try hello, the sample app every developer may call, with your own sign-in token, or with an access token's client ID and secret to see what a program would get."
       />
       <Card title="Request" icon={<PlayIcon />}>
         <form className="form-grid" onSubmit={send} data-testid="pg-form">
@@ -172,24 +230,40 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
                 My sign-in token
               </label>
               <label className="choice">
-                <input type="radio" name="pg-token" data-testid="pg-token-access" checked={mode === "access"} onChange={() => setMode("access")} />
-                An access token
+                <input type="radio" name="pg-token" data-testid="pg-token-access" checked={mode === "client"} onChange={() => setMode("client")} />
+                An access token (a program)
               </label>
             </div>
-            {mode === "access" && (
-              <input
-                data-testid="pg-access-token"
-                value={accessToken}
-                onChange={(e) => setAccessToken(e.target.value)}
-                placeholder="cxt_…"
-                autoComplete="off"
-                spellCheck={false}
-              />
+            {mode === "client" && (
+              <div className="form-grid">
+                <label className="field">
+                  Client ID
+                  <input
+                    data-testid="pg-client-id"
+                    value={clientId}
+                    onChange={(e) => setClientId(e.target.value)}
+                    placeholder="cred-…"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <label className="field span-2">
+                  Client secret
+                  <input
+                    data-testid="pg-client-secret"
+                    type="password"
+                    value={clientSecret}
+                    onChange={(e) => setClientSecret(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+              </div>
             )}
             <small>
               {mode === "mine"
                 ? "Works for apps you may call yourself. Your token stays in this page."
-                : "Make one in Access tokens. It is sent only to the gateway, from this page."}
+                : "Make one in Access tokens. The page gets a token from Keycloak with them, then calls the gateway, as a program would."}
             </small>
           </fieldset>
           <div className="form-actions span-all">
@@ -227,7 +301,7 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
             <small>
               {mode === "mine"
                 ? "Uses your sign-in token, which lasts 5 minutes. A program should use an access token."
-                : "Copy gives the whole command, the token included. Keep it as secret as the token."}
+                : "First a token from Keycloak (needs jq), then the call. Copy gives the whole commands, the secret included: keep them secret."}
             </small>
             <div className="row-actions">
               {hasCa && (
@@ -236,11 +310,11 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
                   CA certificate
                 </a>
               )}
-              <CopyButton text={command(fullToken)} testId="pg-curl-copy" />
+              <CopyButton text={command(true)} testId="pg-curl-copy" />
             </div>
           </div>
           <pre className="snippet pg-curl" data-testid="pg-curl">
-            {command(shownToken)}
+            {command(false)}
           </pre>
           <small className="muted">
             {hasCa ? (

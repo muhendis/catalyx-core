@@ -42,8 +42,9 @@ data:
   OIDC_JWKS_URL: {{ include "catalyx.jwksUrl" . | quote }}
   CATALYX_ENV: {{ include "catalyx.environment" . | quote }}
   KEYCLOAK_URL: {{ include "catalyx.keycloakUrl" . | quote }}   # admin calls of the API's service account
+  CATALYX_APP_URL: "https://{{ .Values.hosts.app }}"   # browser origin allowed to get access tokens' JWTs (Playground)
   {{- if .Values.gateway.enabled }}
-  # Services from values gateway.services (and the test services): always published.
+  # Services from values gateway.services (and the sample app hello): always published.
   CATALYX_GATEWAY_STATIC: {{ (include "catalyx.gatewayServices" . | fromJson).services | toJson | quote }}
   {{- end }}
 {{- end }}

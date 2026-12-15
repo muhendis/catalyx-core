@@ -184,7 +184,7 @@ test("Playground calls the sample app hello with the developer's own token", asy
   await expect(page.getByTestId("pg-out")).toContainText('"youSent"');
 });
 
-test("developer makes an access token, tries it in the Playground and revokes it", async ({ page }) => {
+test("developer makes an access token, tries it in the Playground, renews its secret and revokes it", async ({ page }) => {
   page.on("dialog", (d) => d.accept());
   const name = `e2e-${Date.now().toString(36)}`;
   await signIn(page, "dev1");
@@ -196,44 +196,66 @@ test("developer makes an access token, tries it in the Playground and revokes it
   await page.getByTestId("token-rpm").fill("60"); // typed: any whole number, 0 = none of its own
   await page.getByTestId("token-submit").click();
 
-  // Shown once.
+  // Client ID, secret (shown once) and token URL: standard OAuth2 client credentials.
+  await expect(page.getByTestId("access-token-client")).toHaveText(`cred-${name}`);
+  await expect(page.getByTestId("access-token-url")).toHaveText(/\/realms\/catalyx\/protocol\/openid-connect\/token$/);
   const value = page.getByTestId("access-token-value");
-  await expect(value).toHaveText(/^cxt_[A-Za-z0-9_-]{43}$/);
-  const token = (await value.textContent()) ?? "";
+  await expect(value).toHaveText(/^[A-Za-z0-9]{20,}$/);
+  const secret = (await value.textContent()) ?? "";
   await expect(page.getByTestId(`token-status-${name}`)).toHaveText("Active");
   await expect(page.getByTestId(`token-limit-${name}`)).toHaveText("60/min");
-  await expect(page.getByTestId(`token-row-${name}`)).toContainText(token.slice(0, 10));
-  await expect(page.getByTestId(`token-row-${name}`)).not.toContainText(token);
+  await expect(page.getByTestId(`token-client-${name}`)).toHaveText(`cred-${name}`);
+  await expect(page.getByTestId(`token-row-${name}`)).not.toContainText(secret);
 
-  // Tried in the Playground: hello sees the token's own Keycloak client, not dev1.
+  // Tried in the Playground: the page gets a JWT from Keycloak, and hello sees the token's client, not dev1.
   await page.getByTestId("access-token-try").click();
-  await expect(page.getByTestId("pg-access-token")).toHaveValue(token);
+  await expect(page.getByTestId("pg-client-id")).toHaveValue(`cred-${name}`);
   await page.getByTestId("pg-send").click();
   await expect(page.getByTestId("pg-status")).toHaveText("HTTP 200");
   await expect(page.getByTestId("pg-out")).toContainText(`"client": "cred-${name}"`);
 
-  // The same call with curl: shown with the token shortened, copied whole.
+  // The same with curl: first the JWT from the token URL, then the call; shown with the secret
+  // shortened, copied whole.
   const curl = page.getByTestId("pg-curl");
-  await expect(curl).toContainText(`TOKEN='${token.slice(0, 12)}…'`);
-  await expect(curl).toContainText("/gateway/hello/");
-  await expect(curl).not.toContainText(token);
+  await expect(curl).toContainText("grant_type=client_credentials");
+  await expect(curl).toContainText(`client_id='cred-${name}'`);
+  await expect(curl).toContainText(`client_secret='${secret.slice(0, 12)}…'`);
+  await expect(curl).not.toContainText(secret);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByTestId("pg-curl-copy").click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied).toContain(`TOKEN='${token}'`);
+  expect(copied).toContain(`client_secret='${secret}'`);
   expect(copied).toContain('-H "Authorization: Bearer $TOKEN"');
 
-  // Revoked: refused at once.
+  // A new secret: shown once; the old one stops at once.
+  await page.getByTestId("nav-tokens").click();
+  await page.getByTestId(`token-secret-${name}`).click();
+  await expect(value).toHaveText(/^[A-Za-z0-9]{20,}$/);
+  const renewed = (await value.textContent()) ?? "";
+  expect(renewed).not.toBe(secret);
+  await page.getByTestId("access-token-done").click();
+  await page.getByTestId("nav-playground").click();
+  await page.getByTestId("pg-token-access").check();
+  await page.getByTestId("pg-client-id").fill(`cred-${name}`);
+  await page.getByTestId("pg-client-secret").fill(secret);
+  await page.getByTestId("pg-send").click();
+  await expect(page.getByTestId("pg-status")).toHaveText("HTTP 401");
+  await expect(page.getByTestId("pg-by")).toHaveText("from Keycloak (token URL)");
+  await page.getByTestId("pg-client-secret").fill(renewed);
+  await page.getByTestId("pg-send").click();
+  await expect(page.getByTestId("pg-status")).toHaveText("HTTP 200");
+
+  // Revoked: Keycloak gives it no new JWT.
   await page.getByTestId("nav-tokens").click();
   await page.getByTestId(`token-revoke-${name}`).click();
   await expect(page.getByTestId(`token-status-${name}`)).toHaveText("Revoked");
   await page.getByTestId("nav-playground").click();
   await page.getByTestId("pg-token-access").check();
-  await page.getByTestId("pg-access-token").fill(token);
+  await page.getByTestId("pg-client-id").fill(`cred-${name}`);
+  await page.getByTestId("pg-client-secret").fill(renewed);
   await page.getByTestId("pg-send").click();
-  await expect(page.getByTestId("pg-status")).toHaveText("HTTP 401");
-  await expect(page.getByTestId("pg-by")).toHaveText("from the gateway");
-  await expect(page.getByTestId("pg-out")).toContainText("access token revoked");
+  await expect(page.getByTestId("pg-status")).toHaveText(/HTTP 4\d\d/);
+  await expect(page.getByTestId("pg-by")).toHaveText("from Keycloak (token URL)");
 });
 
 test("day/night toggle switches the theme and remembers it", async ({ page }) => {

@@ -81,15 +81,17 @@ export interface GatewayService {
   approvedAt: string | null;
 }
 
-/** An access token (D43, D44); the token itself is shown only when it is made. */
+/** An access token (D48): a Keycloak client a program gets its JWTs with; its secret is shown only once. */
 export interface Credential {
   name: string;
+  /** The program's client id, cred-<name>. */
+  clientId: string;
   description: string | null;
   services: string[];
-  tokenStart: string | null;
   owner: string | null;
   createdAt: string | null;
   expiresAt: string | null;
+  /** When the program last got a JWT with it. */
   lastUsedAt: string | null;
   revokedAt: string | null;
   revokedBy: string | null;
@@ -97,4 +99,19 @@ export interface Credential {
   /** Its own limit; 0 = none (the apps' limits still apply). */
   requestsPerMinute: number;
   status: "active" | "expired" | "revoked";
+}
+
+/** What a program needs (POST /api/credentials and .../secret): the secret only this once. */
+export interface Issued {
+  credential: Credential;
+  clientId: string;
+  clientSecret: string;
+  tokenUrl: string;
+}
+
+/** What the Playground hands over: a program's client, to try. */
+export interface TryClient {
+  clientId: string;
+  clientSecret: string;
+  service: string;
 }

@@ -212,7 +212,8 @@
           "query-clients",
           "manage-users",
           "view-users",
-          "query-users"
+          "query-users",
+          "view-events"
         ]
       }
     },

@@ -12,9 +12,8 @@ use axum::{
     Json, Router,
     extract::{Path, State, rejection::JsonRejection},
     http::StatusCode,
-    http::HeaderMap,
-    response::{IntoResponse, Response},
-    routing::{any, get, post},
+    response::IntoResponse,
+    routing::{get, post},
 };
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -23,7 +22,7 @@ use tower_http::trace::TraceLayer;
 use crate::{
     auth::{ApiError, AuthUser, ROLE_ADMIN, ROLE_DEVELOPER, ROLE_MODEL_HOST},
     config::Config,
-    credentials::{Authz, CreateRequest},
+    credentials::CreateRequest,
     gateway::{Gateway, PublishRequest},
     jwks::JwksCache,
     keycloak::Keycloak,
@@ -73,7 +72,14 @@ async fn main() -> Result<()> {
             None
         }
     };
-    let gateway = Gateway::new(&config.gateway_static, keycloak, config.role_client.clone())?;
+    let token_url = format!("{}/protocol/openid-connect/token", config.issuer.trim_end_matches('/'));
+    let gateway = Gateway::new(
+        &config.gateway_static,
+        keycloak,
+        config.role_client.clone(),
+        token_url,
+        config.app_url.iter().cloned().collect(),
+    )?;
     gateway.spawn_refresher();
 
     let state = AppState { config: config.clone(), jwks, gateway };
@@ -88,6 +94,7 @@ async fn main() -> Result<()> {
         .route("/api/credentials", get(list_credentials).post(create_credential))
         .route("/api/credentials/{name}", axum::routing::delete(delete_credential))
         .route("/api/credentials/{name}/revoke", post(revoke_credential))
+        .route("/api/credentials/{name}/secret", post(rotate_credential))
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
@@ -103,8 +110,6 @@ async fn main() -> Result<()> {
     let xds = Router::new()
         .route("/v3/discovery:routes", post(|s: State<AppState>| discovery(s, "routes")))
         .route("/v3/discovery:clusters", post(|s: State<AppState>| discovery(s, "clusters")))
-        .route("/v3/authz", any(authorize))
-        .route("/v3/authz/{*path}", any(authorize))
         .with_state(state);
 
     let api_listener = TcpListener::bind(config.listen).await?;
@@ -240,7 +245,7 @@ async fn shutdown() {
     tokio::select! { _ = ctrl_c => {}, _ = term => {} }
 }
 
-// Access tokens (D43, D44): how programs call gateway services. Developers manage their own; admins any.
+// Access tokens (D48): how programs call gateway services. Developers manage their own; admins any.
 
 async fn list_credentials(State(state): State<AppState>, user: AuthUser) -> Result<Json<Value>, ApiError> {
     user.require(ROLE_DEVELOPER)?;
@@ -248,7 +253,7 @@ async fn list_credentials(State(state): State<AppState>, user: AuthUser) -> Resu
     Ok(Json(json!({ "credentials": credentials })))
 }
 
-/// Answers the access token once; only its hash is kept.
+/// Answers the program's client id, secret and token URL; the secret only this once.
 async fn create_credential(
     State(state): State<AppState>,
     user: AuthUser,
@@ -256,11 +261,18 @@ async fn create_credential(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     user.require(ROLE_DEVELOPER)?;
     let Json(req) = body.map_err(|e| ApiError::BadRequest(e.body_text()))?;
-    let (credential, secret) = state.gateway.create_credential(req, &user).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({ "credential": credential, "accessToken": secret })),
-    ))
+    let issued = state.gateway.create_credential(req, &user).await?;
+    Ok((StatusCode::CREATED, Json(json!(issued))))
+}
+
+/// A new client secret, shown once; the old one stops at once.
+async fn rotate_credential(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    user.require(ROLE_DEVELOPER)?;
+    Ok(Json(json!(state.gateway.rotate_credential(&name, &user).await?)))
 }
 
 async fn revoke_credential(
@@ -277,23 +289,3 @@ async fn delete_credential(State(state): State<AppState>, user: AuthUser, Path(n
     state.gateway.delete_credential(&name, &user).await?;
     Ok(StatusCode::NO_CONTENT)
 }
-
-/// Envoy's ext_authz check for every gateway request. 200 without headers: not an access token, the
-/// gateway checks the request as it is. 200 with `authorization`: the access token swapped for a JWT.
-/// Else refused; Envoy answers the caller with this status and reason.
-async fn authorize(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let authorization = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok());
-    match state.gateway.authorize(authorization).await {
-        Authz::Pass => StatusCode::OK.into_response(),
-        Authz::Swap(jwt) => (StatusCode::OK, [(axum::http::header::AUTHORIZATION, format!("Bearer {jwt}"))]).into_response(),
-        Authz::Deny(status, reason) => {
-            (StatusCode::from_u16(status).unwrap_or(StatusCode::UNAUTHORIZED), reason).into_response()
-        }
-        // Envoy hands the caller this answer's headers too.
-        Authz::Limited(wait) => {
-            (StatusCode::TOO_MANY_REQUESTS, [(axum::http::header::RETRY_AFTER, wait.to_string())], "access token rate limit exceeded")
-                .into_response()
-        }
-    }
-}
-

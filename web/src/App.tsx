@@ -12,7 +12,7 @@ import {
   rolesFromToken,
   type RuntimeConfig,
 } from "./auth";
-import { callApi, type AdminStatus, type ApiResult } from "./api";
+import { callApi, type AdminStatus, type ApiResult, type TryClient } from "./api";
 import { useTheme } from "./theme";
 import { ConnectedSystems, UserMenu } from "./account";
 import { AccessTokens } from "./credentials";
@@ -445,11 +445,11 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
     go("chats");
   };
   const toggleConsole = () => go(inConsole ? lastApp : lastConsole);
-  // A token just made in Access tokens, handed to the Playground (kept in memory only).
-  const [tryWith, setTryWith] = useState<{ token: string; service: string } | null>(null);
+  // An access token just made in Access tokens, handed to the Playground (kept in memory only).
+  const [tryWith, setTryWith] = useState<TryClient | null>(null);
   const [tryKey, setTryKey] = useState(0);
-  const tryToken = (token: string, service: string) => {
-    setTryWith({ token, service });
+  const tryToken = (client: TryClient) => {
+    setTryWith(client);
     setTryKey((k) => k + 1);
     go("playground");
   };
@@ -600,7 +600,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           {hasAccess && view === "deploys" && <Deploys onApprovals={() => go("approvals")} />}
           {hasAccess && view === "tokens" && <AccessTokens user={user} isAdmin={isAdmin} onTry={tryToken} />}
           {hasAccess && view === "playground" && (
-            <Playground key={tryKey} user={user} initialToken={tryWith?.token} initialService={tryWith?.service} />
+            <Playground key={tryKey} user={user} initialClient={tryWith ?? undefined} />
           )}
           {isAdmin && view === "admin" && <AdminPanel user={user} cfg={cfg} />}
           {isAdmin && view === "agents" && <PlatformAgents />}

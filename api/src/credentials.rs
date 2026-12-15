@@ -1,32 +1,29 @@
-//! Access tokens (D43, D44): how programs call the services behind the gateway.
+//! Access tokens (D48): how programs call the services behind the gateway, with the standard OAuth2
+//! client credentials grant.
 //!
 //! A developer makes an access token in the app for the services they may call (an admin: any).
-//! The app shows it once: `cxt_` and 43 random characters (256 bits). It works until its end date,
-//! or until revoked when made without one.
+//! Behind it is a Keycloak client `cred-<name>`: confidential, with a service account that holds the
+//! role `invoke` of each chosen service. The app shows its client id, its secret (once) and the
+//! realm's token URL. The program gets a 5-minute JWT from Keycloak with them and calls the gateway
+//! with it; the gateway checks it like any other token (signature, the service's audience, rate
+//! limits). The API is not on the request path.
 //!
-//! Behind it is a Keycloak client `cred-<name>` with a service account that holds the role `invoke`
-//! of each chosen service. Its attributes `catalyx.credential.*` hold the owner, the services, the
-//! end date, the SHA-256 of the token (never the token) and whether it was revoked. Nobody sees
-//! that client's secret: only the API uses it.
+//! The client's attributes `catalyx.credential.*` hold the owner, the services, the end date, its
+//! requests a minute and whether it was revoked. Keycloak keeps the secret; a new one can be made at
+//! any time (the old one stops at once).
 //!
-//! On each call the gateway asks the API (Envoy ext_authz, [`Gateway::authorize`]). The API looks
-//! the token up by its hash and swaps it for a short Keycloak JWT of the client (cached until shortly
-//! before it expires). From there the gateway checks that JWT like any other (signature, the
-//! service's audience, rate limit), and the service gets a real Keycloak token and never the access
-//! token.
-//!
-//! Revoking works at once: the API stops swapping the token, and the gateway refuses the JWTs already
-//! made for it (claim `azp`). A token also stops when its owner loses access: the owner's account is
-//! disabled or deleted, or they no longer hold a chosen service's role (or `catalyx-admin`, for
-//! tokens an admin made); the API checks every few minutes.
+//! Revoking works at once: the client is disabled, so Keycloak gives it no new JWT, and the gateway
+//! refuses the JWTs already made for it (claim `azp`) within seconds. A token also stops when its time
+//! is up, or when its owner loses access: the owner's account is disabled or deleted, or they no
+//! longer hold a chosen service's role (or `catalyx-admin`, for tokens an admin made); the API checks
+//! every few minutes. Each token's requests a minute are counted by the gateway ([`client_limits`]).
 
 use std::{
     collections::HashMap,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{
     auth::{ApiError, AuthUser, ROLE_ADMIN},
@@ -36,8 +33,6 @@ use crate::{
 
 /// Keycloak client ids of access tokens.
 pub const CRED_PREFIX: &str = "cred-";
-/// The visible start of every access token, so secret scanners can find leaked ones.
-pub const TOKEN_PREFIX: &str = "cxt_";
 const ATTR: &str = "catalyx.credential.";
 pub const DEFAULT_VALID_DAYS: u32 = 90;
 pub const MAX_VALID_DAYS: u32 = 365;
@@ -47,12 +42,14 @@ pub const DEFAULT_REQUESTS_PER_MINUTE: u32 = 600;
 /// The most a token may be given, the same as a service's.
 pub const MAX_REQUESTS_PER_MINUTE: u32 = 100_000;
 
-/// The realm's access token lifespan: how long a JWT swapped for an access token lives.
-const JWT_MINUTES: u64 = 5;
+/// How long the JWTs of an access token's client live (Keycloak client attribute).
+pub const JWT_SECONDS: u64 = 300;
 /// How often owners' access is checked.
 pub const OWNER_CHECK_EVERY: Duration = Duration::from_secs(300);
 /// Last use is written to Keycloak at most this often per token.
 const LAST_USED_EVERY: u64 = 600;
+/// How many of the latest client sign-in events are read for last use.
+const LOGIN_EVENTS: u32 = 500;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -66,33 +63,32 @@ pub enum CredStatus {
 #[serde(rename_all = "camelCase")]
 pub struct Credential {
     pub name: String,
+    /// The program's client id, `cred-<name>`.
+    pub client_id: String,
     pub description: Option<String>,
     pub services: Vec<String>,
-    /// `cxt_` and the next 6 characters: enough to recognise a token, useless to call with.
-    pub token_start: Option<String>,
     pub owner: Option<String>,
     #[serde(skip)]
     pub owner_id: Option<String>,
     pub created_at: Option<String>,
     /// None: no end date (works until revoked).
     pub expires_at: Option<String>,
+    /// When the program last got a JWT with it.
     pub last_used_at: Option<String>,
     pub revoked_at: Option<String>,
     pub revoked_by: Option<String>,
     pub revoked_reason: Option<String>,
-    /// Its own limit, in every gateway call it makes; 0 = none (the apps' limits still apply).
+    /// Its own limit, over every app it calls; 0 = none (the apps' limits still apply).
     pub requests_per_minute: u32,
     pub status: CredStatus,
     #[serde(skip)]
-    pub client_id: String,
+    created_epoch: u64,
     #[serde(skip)]
     expires_epoch: Option<u64>,
     #[serde(skip)]
     revoked_epoch: Option<u64>,
     #[serde(skip)]
     last_used_epoch: Option<u64>,
-    #[serde(skip)]
-    token_hash: Option<String>,
     #[serde(skip)]
     owner_admin: bool,
     #[serde(skip)]
@@ -117,54 +113,21 @@ pub struct CreateRequest {
     pub requests_per_minute: Option<u32>,
 }
 
+/// What a program needs, shown once when a token is made or gets a new secret.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Issued {
+    pub credential: Credential,
+    pub client_id: String,
+    pub client_secret: String,
+    pub token_url: String,
+}
+
 /// What the gateway refuses: the JWTs of revoked or expired access tokens (`azp`).
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Denied {
     pub clients: Vec<String>,
 }
-
-/// The API's answer to the gateway's question about a request.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Authz {
-    /// Not an access token: the gateway checks the request as it is.
-    Pass,
-    /// An access token, swapped for this Keycloak JWT.
-    Swap(String),
-    /// Refused, with the status and the reason for the caller.
-    Deny(u16, &'static str),
-    /// Over the token's own limit: 429, try again in this many seconds.
-    Limited(u64),
-}
-
-/// A token bucket per access token: holds up to a minute's requests, refilled evenly.
-#[derive(Debug, Clone, Copy)]
-pub struct Bucket {
-    tokens: f64,
-    at: Instant,
-}
-
-impl Bucket {
-    pub fn full(rpm: u32) -> Self {
-        Bucket { tokens: f64::from(rpm), at: Instant::now() }
-    }
-
-    /// Takes one request, or says in how many whole seconds the next one is allowed.
-    pub fn take(&mut self, rpm: u32, now: Instant) -> Result<(), u64> {
-        let per_second = f64::from(rpm) / 60.0;
-        let elapsed = now.saturating_duration_since(self.at).as_secs_f64();
-        self.tokens = (self.tokens + elapsed * per_second).min(f64::from(rpm));
-        self.at = now;
-        if self.tokens >= 1.0 {
-            self.tokens -= 1.0;
-            Ok(())
-        } else {
-            Err(((1.0 - self.tokens) / per_second).ceil().max(1.0) as u64)
-        }
-    }
-}
-
-/// JWTs swapped for access tokens, by client id: (token, when to get a new one).
-pub type Minted = HashMap<String, (String, Instant)>;
 
 pub fn epoch_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -184,30 +147,6 @@ fn attr(c: &KcClient, key: &str) -> Option<String> {
 
 fn attrs<const N: usize>(pairs: [(&str, String); N]) -> HashMap<String, String> {
     pairs.into_iter().map(|(k, v)| (format!("{ATTR}{k}"), v)).collect()
-}
-
-/// SHA-256 of a token, hex. Tokens are 256 random bits, so a plain hash cannot be reversed or guessed.
-pub fn hash(token: &str) -> String {
-    Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn base64url(bytes: &[u8]) -> String {
-    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::with_capacity(bytes.len() * 4 / 3 + 1);
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
-        for i in 0..=chunk.len() {
-            out.push(A[(n >> (18 - 6 * i) & 63) as usize] as char);
-        }
-    }
-    out
-}
-
-/// A new access token: `cxt_` and 256 random bits.
-pub fn new_token() -> anyhow::Result<String> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
-    Ok(format!("{TOKEN_PREFIX}{}", base64url(&bytes)))
 }
 
 /// A Keycloak client `cred-*` as an access token; None if it lacks the attributes.
@@ -232,10 +171,10 @@ pub fn from_client(c: &KcClient) -> Option<Credential> {
         services: attr(c, "services")
             .map(|s| s.split(',').filter(|x| !x.is_empty()).map(str::to_string).collect())
             .unwrap_or_default(),
-        token_start: attr(c, "tokenStart"),
         owner: attr(c, "owner"),
         owner_id: attr(c, "ownerId"),
         owner_admin: attr(c, "ownerAdmin").as_deref() == Some("true"),
+        created_epoch: epoch_of(&created_at).unwrap_or(0),
         created_at: Some(created_at),
         expires_at,
         last_used_epoch: last_used_at.as_deref().and_then(epoch_of),
@@ -248,7 +187,6 @@ pub fn from_client(c: &KcClient) -> Option<Credential> {
         status,
         expires_epoch,
         revoked_epoch,
-        token_hash: attr(c, "tokenHash"),
         keycloak_id: c.id.clone(),
         enabled: c.enabled,
         name,
@@ -266,21 +204,16 @@ pub fn denied(creds: &[Credential], now: u64) -> Denied {
     Denied { clients }
 }
 
-/// Finds the access token a request carries. `Pass` for anything that is not one.
-pub fn lookup<'a>(creds: &'a [Credential], authorization: Option<&str>, now: u64) -> Result<Option<&'a Credential>, &'static str> {
-    let Some(token) = authorization.and_then(|v| v.strip_prefix("Bearer ")).map(str::trim) else {
-        return Ok(None);
-    };
-    if !token.starts_with(TOKEN_PREFIX) {
-        return Ok(None);
-    }
-    let h = hash(token);
-    match creds.iter().find(|c| c.token_hash.as_deref() == Some(h.as_str())) {
-        Some(c) if c.revoked_epoch.is_none() && !c.expires_epoch.is_some_and(|e| e <= now) => Ok(Some(c)),
-        Some(c) if c.revoked_epoch.is_some() => Err("access token revoked"),
-        Some(_) => Err("access token expired"),
-        None => Err("unknown access token"),
-    }
+/// Each active access token's own requests a minute, by client id, for the gateway: tokens without a
+/// limit of their own are left out.
+pub fn client_limits(creds: &[Credential], now: u64) -> Vec<(String, u32)> {
+    let mut limits: Vec<(String, u32)> = creds
+        .iter()
+        .filter(|c| c.revoked_epoch.is_none() && !c.expires_epoch.is_some_and(|e| e <= now) && c.requests_per_minute > 0)
+        .map(|c| (c.client_id.clone(), c.requests_per_minute))
+        .collect();
+    limits.sort();
+    limits
 }
 
 /// Disables access tokens whose time is up, so Keycloak gives their client no new JWT.
@@ -337,7 +270,7 @@ impl Gateway {
             .cloned()
             .collect();
         for c in &mut list {
-            if let Some(t) = used.get(&c.name).filter(|t| Some(**t) > c.last_used_epoch) {
+            if let Some(t) = used.get(&c.name).filter(|t| **t >= c.created_epoch && Some(**t) > c.last_used_epoch) {
                 c.last_used_at = Some(rfc3339(*t));
             }
         }
@@ -354,8 +287,8 @@ impl Gateway {
     }
 
     /// Makes an access token for services the caller may call (an admin: any approved service).
-    /// Returns it with the token itself, which is never shown again.
-    pub async fn create_credential(&self, req: CreateRequest, user: &AuthUser) -> Result<(Credential, String), ApiError> {
+    /// Returns it with its client secret, which is never shown again.
+    pub async fn create_credential(&self, req: CreateRequest, user: &AuthUser) -> Result<Issued, ApiError> {
         validate(&req).map_err(ApiError::BadRequest)?;
         let kc = self.keycloak()?;
         let services = self.fresh().await?;
@@ -379,7 +312,6 @@ impl Gateway {
         if self.registry.read().await.credentials.iter().any(|c| c.name == req.name) {
             return Err(ApiError::Conflict(format!("an access token named {} exists", req.name)));
         }
-        let token = new_token().map_err(unavailable)?;
         let days = req.valid_days.unwrap_or(DEFAULT_VALID_DAYS);
         let rpm = req.requests_per_minute.unwrap_or(DEFAULT_REQUESTS_PER_MINUTE);
         let mut attributes = attrs([
@@ -388,8 +320,6 @@ impl Gateway {
             ("ownerAdmin", admin.to_string()),
             ("createdAt", now()),
             ("services", req.services.join(",")),
-            ("tokenHash", hash(&token)),
-            ("tokenStart", token.chars().take(TOKEN_PREFIX.len() + 6).collect()),
             ("requestsPerMinute", rpm.to_string()),
         ]);
         if days > 0 {
@@ -398,30 +328,54 @@ impl Gateway {
         let client_id = format!("{CRED_PREFIX}{}", req.name);
         let description = req.description.clone().unwrap_or_default();
         let uuid = match kc
-            .create_service_account_client(&client_id, &description, &attributes)
+            .create_service_account_client(&client_id, &description, &attributes, &self.web_origins, JWT_SECONDS)
             .await
             .map_err(unavailable)?
         {
             Created::Id(id) => id,
             Created::AlreadyExists => return Err(ApiError::Conflict(format!("Keycloak already has a client {client_id}"))),
         };
-        // Roles; on failure take the client away again, so nothing half-made stays.
+        // Roles, then the secret Keycloak made; on failure take the client away again, so nothing
+        // half-made stays.
         let finish = async {
             let account = kc.service_account_user(&uuid).await?;
             for service in &grants {
                 kc.grant_client_role(&account, service, "invoke").await?;
             }
-            anyhow::Ok(())
+            kc.client_secret(&uuid).await
         };
-        if let Err(e) = finish.await {
-            let _ = kc.delete_client(&uuid).await;
-            return Err(unavailable(e));
-        }
+        let secret = match finish.await {
+            Ok(secret) => secret,
+            Err(e) => {
+                let _ = kc.delete_client(&uuid).await;
+                return Err(unavailable(e));
+            }
+        };
         tracing::info!(token = %req.name, owner = ?user.username, services = ?req.services, days, rpm, "access token created");
-        Ok((self.credential(&req.name, user).await?, token))
+        Ok(self.issued(self.credential(&req.name, user).await?, secret))
     }
 
-    /// Revokes an access token: the gateway refuses it at once, and its JWTs within seconds.
+    fn issued(&self, credential: Credential, client_secret: String) -> Issued {
+        Issued { client_id: credential.client_id.clone(), credential, client_secret, token_url: self.token_url.clone() }
+    }
+
+    /// A new secret for an active access token: the old one stops at once; JWTs already made with it
+    /// live out their few minutes.
+    pub async fn rotate_credential(&self, name: &str, user: &AuthUser) -> Result<Issued, ApiError> {
+        let kc = self.keycloak()?;
+        let c = self.credential(name, user).await?;
+        if c.status != CredStatus::Active {
+            return Err(ApiError::Conflict(format!("{name} is {:?}: only an active access token gets a new secret", c.status).to_lowercase()));
+        }
+        // Tokens made before D48 get the settings new ones are made with.
+        kc.set_machine_settings(&c.keycloak_id, &self.web_origins, JWT_SECONDS).await.map_err(unavailable)?;
+        let secret = kc.regenerate_secret(&c.keycloak_id).await.map_err(unavailable)?;
+        tracing::info!(token = %name, by = ?user.username, "access token secret renewed");
+        Ok(self.issued(c, secret))
+    }
+
+    /// Revokes an access token: Keycloak gives it no new JWT, and the gateway refuses the ones it has
+    /// within seconds.
     pub async fn revoke_credential(&self, name: &str, user: &AuthUser) -> Result<Credential, ApiError> {
         let kc = self.keycloak()?;
         let c = self.credential(name, user).await?;
@@ -437,8 +391,6 @@ impl Gateway {
             set.insert(format!("{ATTR}revokedReason"), r.to_string());
         }
         kc.update_client(&c.keycloak_id, Some(false), &set).await?;
-        self.minted.lock().await.remove(&c.client_id);
-        self.buckets.lock().await.remove(&c.name);
         tracing::info!(token = %c.name, by, reason, "access token revoked");
         self.refresh().await
     }
@@ -454,7 +406,7 @@ impl Gateway {
             CredStatus::Expired => c.expires_epoch,
         }
         .unwrap_or(0);
-        let safe = ended + JWT_MINUTES * 60;
+        let safe = ended + JWT_SECONDS;
         if safe > epoch_now() {
             return Err(ApiError::Conflict(format!("it can be deleted from {}", rfc3339(safe))));
         }
@@ -463,48 +415,20 @@ impl Gateway {
         self.refresh().await.map_err(unavailable)
     }
 
-    /// The gateway's question for every request (ext_authz): swap an access token for a JWT.
-    pub async fn authorize(&self, authorization: Option<&str>) -> Authz {
-        let now = epoch_now();
-        let found = {
-            let r = self.registry.read().await;
-            match lookup(&r.credentials, authorization, now) {
-                Ok(None) => return Authz::Pass,
-                Ok(Some(c)) => (c.name.clone(), c.client_id.clone(), c.keycloak_id.clone(), c.requests_per_minute),
-                Err(reason) => return Authz::Deny(401, reason),
+    /// Notes when each access token last got a JWT, from Keycloak's client sign-in events.
+    pub(crate) async fn read_logins(&self, kc: &Keycloak) {
+        match kc.client_logins(LOGIN_EVENTS).await {
+            Ok(events) => {
+                let mut used = self.last_used.lock().await;
+                for (client, t) in events {
+                    if let Some(name) = client.strip_prefix(CRED_PREFIX) {
+                        let last = used.entry(name.to_string()).or_insert(t);
+                        *last = (*last).max(t);
+                    }
+                }
             }
-        };
-        let (name, client_id, uuid, rpm) = found;
-        self.last_used.lock().await.insert(name.clone(), now);
-        if rpm > 0
-            && let Err(wait) = self.buckets.lock().await.entry(name.clone()).or_insert_with(|| Bucket::full(rpm)).take(rpm, Instant::now())
-        {
-            return Authz::Limited(wait);
+            Err(e) => tracing::warn!(error = %format!("{e:#}"), "could not read client sign-in events"),
         }
-        match self.jwt_for(&client_id, &uuid).await {
-            Ok(jwt) => Authz::Swap(jwt),
-            Err(e) => {
-                tracing::warn!(token = %name, error = %format!("{e:#}"), "could not get a JWT for an access token");
-                Authz::Deny(503, "identity service unavailable")
-            }
-        }
-    }
-
-    /// A JWT of the client, from the cache or new from Keycloak.
-    async fn jwt_for(&self, client_id: &str, uuid: &str) -> anyhow::Result<String> {
-        let kc = self.keycloak.as_ref().ok_or_else(|| anyhow::anyhow!("no Keycloak client"))?;
-        let mut minted = self.minted.lock().await;
-        if let Some((jwt, renew)) = minted.get(client_id)
-            && Instant::now() < *renew
-        {
-            return Ok(jwt.clone());
-        }
-        let secret = kc.client_secret(uuid).await?;
-        let t = kc.client_token(client_id, &secret).await?;
-        // Renew a minute early, so a caller never gets a JWT about to expire.
-        let renew = Instant::now() + Duration::from_secs(t.expires_in.saturating_sub(60).max(10));
-        minted.insert(client_id.to_string(), (t.access_token.clone(), renew));
-        Ok(t.access_token)
     }
 
     /// Writes last use to Keycloak, at most every LAST_USED_EVERY seconds per token.
@@ -512,7 +436,7 @@ impl Gateway {
         let used = self.last_used.lock().await.clone();
         for c in creds {
             let Some(&t) = used.get(&c.name) else { continue };
-            if c.last_used_epoch.is_some_and(|s| t < s + LAST_USED_EVERY) {
+            if t < c.created_epoch || c.last_used_epoch.is_some_and(|s| t < s + LAST_USED_EVERY) {
                 continue;
             }
             if let Err(e) = kc.update_attributes(&c.keycloak_id, &attrs([("lastUsedAt", rfc3339(t))])).await {
@@ -520,7 +444,6 @@ impl Gateway {
             }
         }
     }
-
     /// Revokes active access tokens whose owner lost access since making them.
     pub(crate) async fn check_owners(&self, kc: &Keycloak) {
         let creds = self.registry.read().await.credentials.clone();
@@ -580,52 +503,33 @@ mod tests {
     }
 
     #[test]
-    fn makes_unguessable_tokens_and_keeps_only_their_hash() {
-        let (a, b) = (new_token().unwrap(), new_token().unwrap());
-        assert!(a.starts_with("cxt_") && a.len() == 4 + 43, "{a}");
-        assert_ne!(a, b);
-        assert!(a[4..].chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
-        assert_eq!(hash("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-        assert_eq!(base64url(b"hi?"), "aGk_");
-        assert_eq!(base64url(b"hi"), "aGk");
-    }
-
-    #[test]
     fn reads_access_tokens_from_keycloak_clients() {
         let c = from_client(&client(
             "cred-reports",
-            &[("createdAt", "2026-12-15T10:00:00Z"), ("services", "billing,hello"), ("owner", "dev1"), ("tokenHash", "h")],
+            &[("createdAt", "2026-12-15T10:00:00Z"), ("services", "billing,hello"), ("owner", "dev1"), ("requestsPerMinute", "60")],
         ))
         .unwrap();
-        assert_eq!((c.name.as_str(), c.status, c.expires_at.as_deref()), ("reports", CredStatus::Active, None));
-        assert_eq!(c.services, ["billing", "hello"]);
+        assert_eq!((c.name.as_str(), c.client_id.as_str(), c.status, c.expires_at.as_deref()), ("reports", "cred-reports", CredStatus::Active, None));
+        assert_eq!((c.services.as_slice(), c.requests_per_minute), (["billing".to_string(), "hello".to_string()].as_slice(), 60));
         let old = from_client(&client("cred-old", &[("createdAt", "2020-01-01T00:00:00Z"), ("expiresAt", "2020-02-01T00:00:00Z")])).unwrap();
-        assert_eq!(old.status, CredStatus::Expired);
+        assert_eq!((old.status, old.requests_per_minute), (CredStatus::Expired, 0));
         assert!(from_client(&client("cred-x", &[])).is_none());
+        assert!(from_client(&client("svc-x", &[("createdAt", "2026-12-15T10:00:00Z")])).is_none());
     }
 
     #[test]
-    fn finds_tokens_by_hash_and_refuses_revoked_or_expired_ones() {
+    fn the_gateway_refuses_revoked_or_expired_tokens_and_limits_the_others() {
         let now = 2_000_000_000;
-        let token = "cxt_secret";
-        let mut ok = from_client(&client("cred-a", &[("createdAt", "2026-12-15T10:00:00Z")])).unwrap();
-        ok.token_hash = Some(hash(token));
-        let bearer = format!("Bearer {token}");
-        assert_eq!(lookup(std::slice::from_ref(&ok), Some(&bearer), now).unwrap().unwrap().name, "a");
-        assert!(lookup(std::slice::from_ref(&ok), Some("Bearer eyJ.a.b"), now).unwrap().is_none());
-        assert!(lookup(std::slice::from_ref(&ok), None, now).unwrap().is_none());
-        assert_eq!(lookup(std::slice::from_ref(&ok), Some("Bearer cxt_other"), now).unwrap_err(), "unknown access token");
-
-        let mut revoked = ok.clone();
+        let make = |id: &str, rpm: &str| from_client(&client(id, &[("createdAt", "2026-12-15T10:00:00Z"), ("requestsPerMinute", rpm)])).unwrap();
+        let ok = make("cred-a", "60");
+        let open = make("cred-o", "0");
+        let mut revoked = make("cred-r", "60");
         revoked.revoked_epoch = Some(now - 1);
-        assert_eq!(lookup(std::slice::from_ref(&revoked), Some(&bearer), now).unwrap_err(), "access token revoked");
-        let mut expired = ok.clone();
+        let mut expired = make("cred-e", "60");
         expired.expires_epoch = Some(now);
-        assert_eq!(lookup(std::slice::from_ref(&expired), Some(&bearer), now).unwrap_err(), "access token expired");
-
-        revoked.client_id = "cred-r".into();
-        expired.client_id = "cred-e".into();
-        assert_eq!(denied(&[ok, revoked, expired], now).clients, ["cred-e", "cred-r"]);
+        let all = [ok, open, revoked, expired];
+        assert_eq!(denied(&all, now).clients, ["cred-e", "cred-r"]);
+        assert_eq!(client_limits(&all, now), [("cred-a".to_string(), 60)], "no limit of its own: left out");
     }
 
     #[test]
@@ -648,20 +552,5 @@ mod tests {
         assert!(validate(&fast).is_err());
         fast.requests_per_minute = Some(0);
         assert!(validate(&fast).is_ok(), "0 = no limit of its own");
-    }
-
-    #[test]
-    fn limits_each_token_to_its_requests_a_minute() {
-        let start = Instant::now();
-        let mut b = Bucket { tokens: 3.0, at: start };
-        for _ in 0..3 {
-            assert_eq!(b.take(3, start), Ok(()));
-        }
-        assert_eq!(b.take(3, start), Err(20), "one request every 20 s at 3 a minute");
-        assert_eq!(b.take(3, start + Duration::from_secs(20)), Ok(()), "refilled evenly");
-        assert!(b.take(3, start + Duration::from_secs(21)).is_err());
-        let mut b = Bucket { tokens: 0.0, at: start };
-        assert_eq!(b.take(60, start + Duration::from_secs(3600)), Ok(()));
-        assert!(b.tokens <= 59.0, "never more than a minute's worth");
     }
 }

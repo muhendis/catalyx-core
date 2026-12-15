@@ -101,22 +101,6 @@ static_resources:
                     initial_fetch_timeout: 10s
                     api_config_source: {{ $xds }}
                 http_filters:
-                  # Access tokens (cxt_..., D44): the API swaps one for a short Keycloak JWT of
-                  # its credential, or refuses it; other requests pass unchanged. If the API cannot
-                  # answer, requests go on unchanged and an access token then fails the JWT check
-                  # below (401), so this filter never opens anything.
-                  - name: envoy.filters.http.ext_authz
-                    typed_config:
-                      "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
-                      transport_api_version: V3
-                      failure_mode_allow: true
-                      http_service:
-                        server_uri: { uri: {{ printf "http://catalyx-api.%s.svc.cluster.local:8082" .Release.Namespace | quote }}, cluster: catalyx-api-xds, timeout: 2s }
-                        path_prefix: /v3/authz
-                        authorization_request:
-                          allowed_headers: { patterns: [{ exact: authorization }] }
-                        authorization_response:
-                          allowed_upstream_headers: { patterns: [{ exact: authorization }] }
                   # Each service's route asks for requirement "token" and an RBAC rule on the
                   # token's audience; routes without them (up check, 404) need no token.
                   - name: envoy.filters.http.jwt_authn
@@ -137,6 +121,13 @@ static_resources:
                   - name: envoy.filters.http.rbac
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC
+                  # Rate limits, each 429 marked with x-catalyx-limit. First each access token's own
+                  # requests a minute over every service (D48; per client id, the JWT's azp, set by
+                  # the API for the whole virtual host), then each service's (per route).
+                  - name: catalyx.client_ratelimit
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+                      stat_prefix: access_token
                   - name: envoy.filters.http.local_ratelimit
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit

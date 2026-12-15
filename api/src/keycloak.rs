@@ -1,7 +1,7 @@
 //! Keycloak admin API, called as the API's own service account (client `catalyx-api`, client
 //! credentials). Used only for the gateway: the services published from the app (D42, clients
-//! `svc-*` and their role `invoke`) and the access tokens that call them (D44, clients `cred-*`
-//! with a service account, whose JWTs the API gets on the token's behalf).
+//! `svc-*` and their role `invoke`) and the access tokens that call them (D48, clients `cred-*`
+//! with a service account; programs get their JWTs from Keycloak themselves).
 
 use std::{
     collections::HashMap,
@@ -41,12 +41,8 @@ fn yes() -> bool {
     true
 }
 
-/// A token from the token endpoint.
-#[derive(Debug, Deserialize)]
-pub struct IssuedToken {
-    pub access_token: String,
-    pub expires_in: u64,
-}
+/// Keycloak's client attribute for the lifespan of the client's access tokens, in seconds.
+const LIFESPAN: &str = "access.token.lifespan";
 
 /// Result of creating a client.
 pub enum Created {
@@ -138,22 +134,6 @@ impl Keycloak {
         Ok(all.into_iter().filter(|c| c.client_id.starts_with(prefix)).collect())
     }
 
-    /// Client credentials grant for another client: the token a credential's caller would get.
-    pub async fn client_token(&self, client_id: &str, secret: &str) -> Result<IssuedToken> {
-        let url = format!("{}/realms/{}/protocol/openid-connect/token", self.base, self.realm);
-        let res = self
-            .http
-            .post(url)
-            .form(&[("grant_type", "client_credentials"), ("client_id", client_id), ("client_secret", secret)])
-            .send()
-            .await
-            .context("Keycloak token request")?;
-        if !res.status().is_success() {
-            bail!("Keycloak refused a token for {client_id}: HTTP {}", res.status());
-        }
-        res.json().await.context("Keycloak token response")
-    }
-
     /// Creates a client that signs nobody in: it only holds roles and names an audience.
     pub async fn create_client(&self, client_id: &str, description: &str, attributes: &HashMap<String, String>) -> Result<Created> {
         let body = json!({
@@ -171,13 +151,19 @@ impl Keycloak {
         self.create_client_rep(&body).await
     }
 
-    /// Creates a confidential client with a service account and nothing else: a machine caller.
+    /// Creates a confidential client with a service account and nothing else: a machine caller that
+    /// gets its JWTs with the client credentials grant. `web_origins`: pages that may ask for its
+    /// tokens from a browser (the app's Playground); `lifespan`: seconds its JWTs live.
     pub async fn create_service_account_client(
         &self,
         client_id: &str,
         description: &str,
         attributes: &HashMap<String, String>,
+        web_origins: &[String],
+        lifespan: u64,
     ) -> Result<Created> {
+        let mut attributes = attributes.clone();
+        attributes.insert(LIFESPAN.into(), lifespan.to_string());
         let body = json!({
             "clientId": client_id,
             "name": client_id,
@@ -189,9 +175,27 @@ impl Keycloak {
             "implicitFlowEnabled": false,
             "directAccessGrantsEnabled": false,
             "serviceAccountsEnabled": true,
+            "webOrigins": web_origins,
             "attributes": attributes,
         });
         self.create_client_rep(&body).await
+    }
+
+    /// Sets a machine client's browser origins and JWT lifespan, keeping the rest (clients made
+    /// before D48 lack them).
+    pub async fn set_machine_settings(&self, client_uuid: &str, web_origins: &[String], lifespan: u64) -> Result<()> {
+        let path = format!("/clients/{client_uuid}");
+        let mut rep: Value = Self::expect_ok(self.call(Method::GET, &path, None).await?, "read client")
+            .await?
+            .json()
+            .await?;
+        if !rep["attributes"].is_object() {
+            rep["attributes"] = json!({});
+        }
+        rep["attributes"][LIFESPAN] = json!(lifespan.to_string());
+        rep["webOrigins"] = json!(web_origins);
+        let res = self.call(Method::PUT, &path, Some(&rep)).await?;
+        Self::expect_ok(res, "update client").await.map(|_| ())
     }
 
     async fn create_client_rep(&self, body: &Value) -> Result<Created> {
@@ -286,10 +290,32 @@ impl Keycloak {
         user["id"].as_str().map(str::to_string).context("service account without id")
     }
 
+    /// A client's secret, read once when it is made, to show it to its maker.
     pub async fn client_secret(&self, client_uuid: &str) -> Result<String> {
         let path = format!("/clients/{client_uuid}/client-secret");
         let v: Value = Self::expect_ok(self.call(Method::GET, &path, None).await?, "read secret").await?.json().await?;
         v["value"].as_str().map(str::to_string).context("client without secret")
+    }
+
+    /// A new secret for a client; the old one stops working at once.
+    pub async fn regenerate_secret(&self, client_uuid: &str) -> Result<String> {
+        let path = format!("/clients/{client_uuid}/client-secret");
+        let v: Value = Self::expect_ok(self.call(Method::POST, &path, None).await?, "new secret").await?.json().await?;
+        v["value"].as_str().map(str::to_string).context("Keycloak returned no secret")
+    }
+
+    /// The latest client credentials sign-ins (event CLIENT_LOGIN), newest first: (clientId, epoch
+    /// seconds). Needs the realm's login events and the role view-events.
+    pub async fn client_logins(&self, max: u32) -> Result<Vec<(String, u64)>> {
+        let path = format!("/events?type=CLIENT_LOGIN&first=0&max={max}");
+        let events: Vec<Value> = Self::expect_ok(self.call(Method::GET, &path, None).await?, "read events")
+            .await?
+            .json()
+            .await?;
+        Ok(events
+            .iter()
+            .filter_map(|e| Some((e["clientId"].as_str()?.to_string(), e["time"].as_u64()? / 1000)))
+            .collect())
     }
 
 

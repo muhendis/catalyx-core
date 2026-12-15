@@ -3,8 +3,8 @@
 # published service. Same suite on every cluster; settings come from the installed release
 # (tests/lib.sh). Needs testUsers=true (the test users). It publishes the services it needs through
 # the API, as people do (D42): both1 asks, admin1 approves, so both1 may call them and dev1 may not;
-# they are removed at the end. It also calls the sample app hello and makes, uses, limits and revokes
-# access tokens (D44, D47; a revoked one is deleted by the next run).
+# they are removed at the end. It also calls the sample app hello and makes, uses, limits, renews and
+# revokes access tokens (D48: OAuth2 client credentials; a revoked one is deleted by the next run).
 # --skip-owner leaves out the test that waits for the API's owner check (up to 5 minutes).
 #   NAMESPACE=ai-platfom-poc tests/acceptance/gateway.sh [--skip-expiry] [--skip-owner]
 set -uo pipefail
@@ -114,9 +114,12 @@ result "the service got the caller's token and checked it too" "$ok" "username=$
 expect "the service's own role check still applies (Rust 403)"  /$TA/models/status "$BOTH" 403 catalyx-api
 
 echo "Rate limit ($TL: 3 requests a minute per gateway pod)"
-codes=""; for _ in 1 2 3 4 5 6 7 8; do call "/$TL/" "$BOTH"; codes="$codes $STATUS"; [ "$STATUS" = 429 ] && LIMITED="$SOURCE"; done
-ok=0; [[ "$codes" == *429* ]] && [ "${LIMITED:-}" = catalyx-gateway ] && ok=1
-result "over the limit -> 429 from the gateway" "$ok" "codes:$codes"
+codes=""; for _ in 1 2 3 4 5 6 7 8; do
+  call "/$TL/" "$BOTH" -D "$TMP/headers"; codes="$codes $STATUS"
+  [ "$STATUS" = 429 ] && LIMITED="$SOURCE|$(tr -d '\r' <"$TMP/headers" | awk -F': ' 'tolower($1)=="x-catalyx-limit" {print $2}')"
+done
+ok=0; [[ "$codes" == *429* ]] && [ "${LIMITED:-}" = "catalyx-gateway|app" ] && ok=1
+result "over the limit -> 429 from the gateway (x-catalyx-limit: app)" "$ok" "codes:$codes"
 expect "other services keep their own limit"                    /$TA/core/status "$BOTH" 200 other
 
 echo "Published from the app (D42): a developer asks, an admin approves, the gateway serves it"
@@ -164,13 +167,19 @@ ok=0; [ "$(jq -r .message <<<"$BODY")" = "hello, catalyx" ] && ok=1; result "GET
 call /hello/echo "$DEV" -X POST -H 'Content-Type: application/json' --data '{"a":1}'
 ok=0; [ "$(jq -c .youSent <<<"$BODY")" = '{"a":1}' ] && ok=1; result "POST /echo answers what it got" "$ok" "HTTP $STATUS"
 
-echo "Access tokens (D44): made in the app, shown once, swapped for a Keycloak JWT at the gateway"
+echo "Access tokens (D48): made in the app; the program gets its JWT from Keycloak (client credentials)"
 CAPI="$APP_URL/api/credentials"
 # capi <method> <path under /api/credentials> <token> [json] -> STATUS, BODY
 capi() {
   local args=("${CURL[@]}" -o "$TMP/body" -w '%{http_code}' -X "$1" -H "Authorization: Bearer $3" "$CAPI$2")
   [ -n "${4:-}" ] && args+=(-H 'Content-Type: application/json' --data "$4")
   STATUS="$("${args[@]}")"; BODY="$(cat "$TMP/body")"
+}
+# cc <client id> <secret> -> CC_STATUS, CC_BODY, JWT: what a program does at the token URL
+cc() {
+  CC_STATUS="$("${CURL[@]}" -o "$TMP/cc" -w '%{http_code}' -X POST "$TOKEN_URL" --data-urlencode grant_type=client_credentials \
+    --data-urlencode "client_id=$1" --data-urlencode "client_secret=$2")"
+  CC_BODY="$(cat "$TMP/cc")"; JWT="$(jq -r '.access_token // empty' <<<"$CC_BODY" 2>/dev/null)"
 }
 # A revoked token stays listed until the last JWT made for it expired; earlier runs' leftovers
 # (these tests and the e2e tests) go now.
@@ -189,65 +198,85 @@ ok=0; [ "$STATUS" = 403 ] && ok=1; result "user without a Catalyx role cannot ma
 capi POST "" "$DEV" "$(req "$TOK" "\"$TA\"" 1)"
 ok=0; [ "$STATUS" = 403 ] && ok=1; result "nor for an app they may not call (dev1, $TA)" "$ok" "HTTP $STATUS $(jq -r '.message // empty' <<<"$BODY")"
 capi POST "" "$DEV" "$(req "$TOK" '"hello"' 1)"
-CXT="$(jq -r '.accessToken // empty' <<<"$BODY")"
-ok=0; [ "$STATUS" = 201 ] && [[ "$CXT" == cxt_* ]] && [ ${#CXT} = 47 ] && [ "$(jq -r .credential.tokenStart <<<"$BODY")" = "${CXT:0:10}" ] && ok=1
-result "dev1 makes $TOK for hello -> 201, the token shown once" "$ok" "HTTP $STATUS ${CXT:0:10}…"
+CID="$(jq -r '.clientId // empty' <<<"$BODY")"; SECRET="$(jq -r '.clientSecret // empty' <<<"$BODY")"
+ok=0; [ "$STATUS" = 201 ] && [ "$CID" = "cred-$TOK" ] && [ ${#SECRET} -ge 20 ] && [ "$(jq -r .tokenUrl <<<"$BODY")" = "$TOKEN_URL" ] && ok=1
+result "dev1 makes $TOK for hello -> client ID, secret (once), token URL" "$ok" "HTTP $STATUS $CID"
 capi GET "" "$DEV"
-ok=0; ! grep -q "$CXT" <<<"$BODY" && [ "$(jq -r --arg n "$TOK" '.credentials[] | select(.name==$n) | .status' <<<"$BODY")" = active ] && ok=1
-result "the list shows it, never the token" "$ok" ""
+ok=0; ! grep -q "$SECRET" <<<"$BODY" && [ "$(jq -r --arg n "$TOK" '.credentials[] | select(.name==$n) | .status' <<<"$BODY")" = active ] && ok=1
+result "the list shows it, never the secret" "$ok" ""
 
-call /hello/ "$CXT"
-ok=0; [ "$STATUS" = 200 ] && [ "$(jq -r .caller.client <<<"$BODY")" = "cred-$TOK" ] && ok=1
-result "the token calls hello -> 200; hello got a Keycloak JWT" "$ok" "HTTP $STATUS client=$(jq -r '.caller.client // "?"' <<<"$BODY" 2>/dev/null)"
-expect "an app it was not made for -> 403"                      /$TA/core/status "$CXT" 403 catalyx-gateway
-expect "an unknown cxt_ token -> 401"                           /hello/ "cxt_${CXT:4:20}nope" 401 catalyx-gateway
-ok=0; [ "$(jq -r .error <<<"$BODY")" = "unknown access token" ] && ok=1; result "  ...saying why" "$ok" "$(jq -r .error <<<"$BODY" 2>/dev/null)"
-t0=$(date +%s%N); for _ in 1 2 3 4 5 6 7 8 9 10; do call /hello/ "$CXT"; done; t1=$(date +%s%N)
-t2=$(date +%s%N); for _ in 1 2 3 4 5 6 7 8 9 10; do call /hello/ "$DEV"; done; t3=$(date +%s%N)
-result "time per call through the ingress: access token vs JWT" 1 "$(( (t1 - t0) / 10000000 )) ms vs $(( (t3 - t2) / 10000000 )) ms"
-capi GET "" "$DEV"
-ok=0; [ "$(jq -r --arg n "$TOK" '.credentials[] | select(.name==$n) | .lastUsedAt' <<<"$BODY")" != null ] && ok=1
-result "the list shows when it was last used" "$ok" ""
+cc "$CID" "$SECRET"; FIRST="$JWT"
+life="$(claims "$JWT" | jq -r '(.exp - .iat)' 2>/dev/null)"
+ok=0; [ "$CC_STATUS" = 200 ] && [ "$(claims "$JWT" | jq -r .azp)" = "$CID" ] && [ "$life" = 300 ] && ok=1
+result "the program gets a 5-minute JWT from Keycloak with them" "$ok" "HTTP $CC_STATUS azp=$(claims "$JWT" | jq -r '.azp // "?"' 2>/dev/null) life=${life:-?}s"
+call /hello/ "$JWT"
+ok=0; [ "$STATUS" = 200 ] && [ "$(jq -r .caller.client <<<"$BODY")" = "$CID" ] && ok=1
+result "the JWT calls hello -> 200; hello sees the token's client" "$ok" "HTTP $STATUS client=$(jq -r '.caller.client // "?"' <<<"$BODY" 2>/dev/null)"
+expect "an app it was not made for -> 403"                      /$TA/core/status "$JWT" 403 catalyx-gateway
+cc "$CID" "wrong-$SECRET"
+ok=0; [ "$CC_STATUS" = 401 ] && [ -z "$JWT" ] && ok=1; result "a wrong secret gets no JWT (Keycloak 401)" "$ok" "HTTP $CC_STATUS $(jq -r '.error // empty' <<<"$CC_BODY" 2>/dev/null)"
+used=null; for _ in $(seq 1 12); do
+  capi GET "" "$DEV"; used="$(jq -r --arg n "$TOK" '.credentials[] | select(.name==$n) | .lastUsedAt' <<<"$BODY")"
+  [ "$used" != null ] && break; sleep 5
+done
+ok=0; [ "$used" != null ] && ok=1; result "the list shows when it last got a JWT (Keycloak's events)" "$ok" "$used"
+
+capi POST "/$TOK/secret" "$DEV"
+NEW="$(jq -r '.clientSecret // empty' <<<"$BODY")"
+ok=0; [ "$STATUS" = 200 ] && [ -n "$NEW" ] && [ "$NEW" != "$SECRET" ] && ok=1; result "the owner makes a new secret -> shown once" "$ok" "HTTP $STATUS"
+cc "$CID" "$SECRET"; a=$CC_STATUS; cc "$CID" "$NEW"; b=$CC_STATUS; NEWJWT="$JWT"
+ok=0; [ "$a" = 401 ] && [ "$b" = 200 ] && ok=1; result "  ...the old secret stops at once, the new one works" "$ok" "old $a, new $b"
+call /hello/ "$FIRST"
+ok=0; [ "$STATUS" = 200 ] && ok=1; result "  ...a JWT made with the old one lives out its minutes" "$ok" "HTTP $STATUS"
 
 capi POST "/$TOK/revoke" "$DEV"
 ok=0; [ "$STATUS" = 200 ] && [ "$(jq -r .status <<<"$BODY")" = revoked ] && ok=1
 result "the owner revokes it -> revoked" "$ok" "HTTP $STATUS"
-expect "the next call with it -> 401 at once"                   /hello/ "$CXT" 401 catalyx-gateway
-ok=0; [ "$(jq -r .error <<<"$BODY")" = "access token revoked" ] && ok=1; result "  ...saying why" "$ok" "$(jq -r .error <<<"$BODY" 2>/dev/null)"
+cc "$CID" "$NEW"
+ok=0; [[ "$CC_STATUS" == 4* ]] && [ -z "$JWT" ] && ok=1; result "  ...Keycloak gives it no new JWT" "$ok" "HTTP $CC_STATUS $(jq -r '.error_description // .error // empty' <<<"$CC_BODY" 2>/dev/null)"
+for _ in $(seq 1 10); do call /hello/ "$NEWJWT"; [ "$STATUS" = 403 ] && break; sleep 1; done
+ok=0; [ "$STATUS" = 403 ] && [ "$SOURCE" = catalyx-gateway ] && ok=1
+result "  ...and the gateway refuses the JWTs it has, within seconds" "$ok" "HTTP $STATUS from $SOURCE"
 capi DELETE "/$TOK" "$DEV"
 ok=0; [ "$STATUS" = 409 ] && ok=1; result "delete waits until its last JWT expired -> 409" "$ok" "$(jq -r '.message // empty' <<<"$BODY")"
+capi POST "/$TOK/secret" "$DEV"
+ok=0; [ "$STATUS" = 409 ] && ok=1; result "a revoked token gets no new secret -> 409" "$ok" "HTTP $STATUS"
 
 capi POST "" "$BOTH" "$(req "$TOK-n" "\"hello\",\"$TA\"" 0)"
-NOEXP="$(jq -r '.accessToken // empty' <<<"$BODY")"
+cc "$(jq -r '.clientId // empty' <<<"$BODY")" "$(jq -r '.clientSecret // empty' <<<"$BODY")"
 ok=0; [ "$STATUS" = 201 ] && [ "$(jq -r .credential.expiresAt <<<"$BODY")" = null ] && ok=1
 result "a token with no end date (both1, two apps)" "$ok" "HTTP $STATUS"
-call /$TA/core/status "$NOEXP"; a=$STATUS; call /hello/ "$NOEXP"
+call /$TA/core/status "$JWT"; a=$STATUS; call /hello/ "$JWT"
 ok=0; [ "$a" = 401 ] && [ "$STATUS" = 200 ] && ok=1
 result "  ...passes the gateway to both apps" "$ok" "$TA $a (the API's own check), hello $STATUS"
 capi POST "/$TOK-n/revoke" "$BOTH"; capi GET "" "$DEV"
 ok=0; ! jq -e --arg n "$TOK-n" '.credentials[] | select(.name==$n)' <<<"$BODY" >/dev/null && ok=1
 result "another developer does not see it" "$ok" ""
 
-# Each token's own requests a minute (600 unless its maker picks another; 0 = none of its own).
+# Each token's own requests a minute (600 unless its maker picks another; 0 = none of its own),
+# counted by the gateway per client ID over every app.
 capi GET "" "$DEV"
 ok=0; [ "$(jq -r --arg n "$TOK" '.credentials[] | select(.name==$n) | .requestsPerMinute' <<<"$BODY")" = 600 ] && ok=1
 result "a token gets 600 requests a minute unless its maker picks another" "$ok" ""
 capi POST "" "$DEV" "{\"name\":\"$TOK-r\",\"services\":[\"hello\"],\"validDays\":1,\"requestsPerMinute\":3}"
-LIM="$(jq -r '.accessToken // empty' <<<"$BODY")"
 ok=0; [ "$STATUS" = 201 ] && [ "$(jq -r .credential.requestsPerMinute <<<"$BODY")" = 3 ] && ok=1
 result "dev1 makes one with 3 requests a minute" "$ok" "HTTP $STATUS"
-codes=""; for i in 1 2 3 4 5; do call /hello/ "$LIM" -D "$TMP/headers"; codes="$codes $STATUS"; done
+cc "$(jq -r '.clientId // empty' <<<"$BODY")" "$(jq -r '.clientSecret // empty' <<<"$BODY")"
+sleep 5   # the gateway polls its limits every 3 s
+codes=""; for i in 1 2 3 4 5; do call /hello/ "$JWT" -D "$TMP/headers"; codes="$codes $STATUS"; done
 ok=0; [ "$codes" = " 200 200 200 429 429" ] && [ "$SOURCE" = catalyx-gateway ] && ok=1
 result "over its limit -> 429 from the gateway" "$ok" "codes:$codes"
-retry="$(tr -d '\r' <"$TMP/headers" | awk -F': ' 'tolower($1)=="retry-after" {print $2}')"
-ok=0; [ "$(jq -r .error <<<"$BODY")" = "access token rate limit exceeded" ] && [ "${retry:-0}" -ge 1 ] && ok=1
-result "  ...saying why, and when to try again" "$ok" "$(jq -r .error <<<"$BODY" 2>/dev/null), Retry-After: ${retry:-none}"
+hdr() { tr -d '\r' <"$TMP/headers" | awk -F': ' -v h="$1" 'tolower($1)==h {print $2}'; }
+ok=0; [ "$(hdr x-catalyx-limit)" = access-token ] && [ -n "$(hdr x-ratelimit-reset)" ] && ok=1
+result "  ...saying which limit, and when it refills" "$ok" "x-catalyx-limit: $(hdr x-catalyx-limit), x-ratelimit-reset: $(hdr x-ratelimit-reset)"
+call /hello/ "$DEV"
+ok=0; [ "$STATUS" = 200 ] && ok=1; result "  ...other callers of the same app go on" "$ok" "HTTP $STATUS"
 capi POST "" "$DEV" "{\"name\":\"$TOK-x\",\"services\":[\"hello\"],\"requestsPerMinute\":100001}"
 ok=0; [ "$STATUS" = 400 ] && ok=1; result "more than 100000 a minute -> 400" "$ok" "HTTP $STATUS"
 capi POST "/$TOK-r/revoke" "$DEV"
 
 if [ -z "${SKIP_OWNER:-}" ]; then
-echo "Access tokens end with their owner's access (D44): the API checks every 5 minutes"
+echo "Access tokens end with their owner's access (D44, D48): the API checks every 5 minutes"
 # Keycloak's admin API takes tokens of its own admin clients; admin1 manages users of realm catalyx.
 KCA="$ID_URL/admin/realms/catalyx"
 kc() { # method path [json] -> KC_STATUS, KC_BODY (as admin1)
@@ -295,12 +324,12 @@ MADE=(
 )
 made=0; for n in "${!MADE[@]}"; do
   capi POST "" "${MADE[$n]%%|*}" "$(req "$n" "${MADE[$n]#*|}" 1)"; [ "$STATUS" = 201 ] && made=$((made + 1))
-  [ "$n" = "$O-off" ] && OFF_CXT="$(jq -r '.accessToken // empty' <<<"$BODY")"
+  [ "$n" = "$O-off" ] && OFF_ID_SECRET="$(jq -r '"\(.clientId) \(.clientSecret)"' <<<"$BODY")"
 done
 ok=0; [ "$made" = 6 ] && ok=1
 result "six access tokens made (two new developers, a new admin, dev1, both1)" "$ok" "$made of 6"
-call /hello/ "$OFF_CXT"
-ok=0; [ "$STATUS" = 200 ] && ok=1; result "  ...one of them works before" "$ok" "HTTP $STATUS"
+cc $OFF_ID_SECRET; call /hello/ "$JWT"
+ok=0; [ "$CC_STATUS$STATUS" = 200200 ] && ok=1; result "  ...one of them works before" "$ok" "token $CC_STATUS, hello $STATUS"
 
 # Their owners lose access in each way the API looks for.
 kc GET "/users/$OFF_ID"; kc PUT "/users/$OFF_ID" "$(jq -c '.enabled = false' <<<"$KC_BODY")"; a=$KC_STATUS
@@ -333,8 +362,9 @@ for n in "$O-off" "$O-del" "$O-adm" "$O-inv" "$O-svc"; do
 done
 got="$(jq -r --arg n "$O-keep" '.credentials[] | select(.name==$n) | .status' <<<"$BODY")"
 ok=0; [ "$got" = active ] && ok=1; result "  the token whose owner kept access stays active" "$ok" "$got"
-expect "  a call with the disabled owner's token -> 401" /hello/ "$OFF_CXT" 401 catalyx-gateway
-ok=0; [ "$(jq -r .error <<<"$BODY")" = "access token revoked" ] && ok=1; result "    ...saying why" "$ok" "$(jq -r .error <<<"$BODY" 2>/dev/null)"
+cc $OFF_ID_SECRET
+ok=0; [[ "$CC_STATUS" == 4* ]] && [ -z "$JWT" ] && ok=1
+result "  the disabled owner's token gets no new JWT" "$ok" "HTTP $CC_STATUS $(jq -r '.error_description // .error // empty' <<<"$CC_BODY" 2>/dev/null)"
 capi POST "/$O-keep/revoke" "$(token both1)"
 fi
 
