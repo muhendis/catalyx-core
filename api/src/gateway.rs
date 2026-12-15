@@ -572,12 +572,16 @@ fn route_configuration(services: &[&Service], deny: &credentials::Denied, limits
     })
 }
 
-/// A principal matching a claim of the verified token (jwt_authn's `payload` metadata).
+/// A principal matching a claim of the verified token: jwt_authn's `payload` in the request's
+/// dynamic metadata (`sourced_metadata`; the older `metadata` principal is deprecated in Envoy).
 fn claim(name: &str, value: Value) -> Value {
-    json!({ "metadata": {
-        "filter": "envoy.filters.http.jwt_authn",
-        "path": [{ "key": "payload" }, { "key": name }],
-        "value": value
+    json!({ "sourced_metadata": {
+        "metadata_source": "DYNAMIC",
+        "metadata_matcher": {
+            "filter": "envoy.filters.http.jwt_authn",
+            "path": [{ "key": "payload" }, { "key": name }],
+            "value": value
+        }
     } })
 }
 
@@ -742,7 +746,7 @@ mod tests {
         assert_eq!(list[0]["route"]["regex_rewrite"]["substitution"], "/api/");
         assert_eq!(list[0]["typed_per_filter_config"]["envoy.filters.http.local_ratelimit"]["token_bucket"]["max_tokens"], 5);
         let aud = &list[1]["typed_per_filter_config"]["envoy.filters.http.rbac"]["rbac"]["rules"]["policies"]["audience"];
-        assert_eq!(aud["principals"][0]["or_ids"]["ids"][0]["metadata"]["value"]["string_match"]["exact"], "svc-billing");
+        assert_eq!(aud["principals"][0]["or_ids"]["ids"][0]["sourced_metadata"]["metadata_matcher"]["value"]["string_match"]["exact"], "svc-billing");
 
         let clusters = gw.discovery("clusters").await.unwrap();
         let names: Vec<&str> = clusters["resources"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
@@ -775,8 +779,10 @@ mod tests {
         let rule = audience_rule("svc-a", &deny);
         let ids = &rule["rbac"]["rules"]["policies"]["audience"]["principals"][0]["and_ids"]["ids"];
         let denied = &ids[1]["not_id"]["or_ids"]["ids"];
-        assert_eq!(denied[0]["metadata"]["path"][1]["key"], "azp");
-        assert_eq!(denied[0]["metadata"]["value"]["string_match"]["exact"], "cred-x");
-        assert_eq!(denied[1]["metadata"]["value"]["string_match"]["exact"], "cred-y");
+        let matcher = |i: usize| &denied[i]["sourced_metadata"]["metadata_matcher"];
+        assert_eq!(denied[0]["sourced_metadata"]["metadata_source"], "DYNAMIC");
+        assert_eq!(matcher(0)["path"][1]["key"], "azp");
+        assert_eq!(matcher(0)["value"]["string_match"]["exact"], "cred-x");
+        assert_eq!(matcher(1)["value"]["string_match"]["exact"], "cred-y");
     }
 }
