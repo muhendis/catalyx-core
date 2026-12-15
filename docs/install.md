@@ -39,7 +39,7 @@ The chart needs no cluster-admin rights: it creates no CRDs, no cluster roles an
 
 | Address | Serves |
 | --- | --- |
-| App address (`hosts.app`) | The web UI, and the API under `/api` |
+| App address (`hosts.app`) | The web UI, the API under `/api`, the published services under `/gateway/<service>/` |
 | Identity address (`hosts.identity`) | Keycloak: sign-in pages and admin console |
 
 | Cluster | App address | Identity address |
@@ -80,7 +80,7 @@ The same command also upgrades an existing install. Add a flag only when it appl
 
 | Add | When |
 | --- | --- |
-| `--set testUsers=true` | Test clusters. Creates the users `dev1`, `admin1`, `both1`, `norole1`, which the automated tests use. Never in production |
+| `--set testUsers=true` | Test clusters. Creates the users `dev1`, `admin1`, `both1`, `norole1` and the clients the automated tests use. Never in production |
 | `--set passwords.existingSecret=<name>` | Production. Passwords come from your own Secret instead of the built-in defaults ([details](operations.md#passwords)) |
 | `--set api.enabled=false --set web.enabled=false` | The API and web images are not built for this cluster yet. Installs only Keycloak and PostgreSQL; `imageRegistry` is then not needed |
 
@@ -94,7 +94,8 @@ What happens during the install:
 1. The ConfigMaps, the Secret and the PostgreSQL disk are created.
 2. PostgreSQL starts; Keycloak connects to it and imports the `catalyx` realm (first install only).
 3. The API starts and reports ready once it has loaded Keycloak's signing keys; the web UI starts.
-4. After every install or upgrade, the Job `catalyx-keycloak-admin` creates the permanent Keycloak admin
+4. The API gateway starts and gets its routes from the API within seconds; the sample app hello starts.
+5. After every install or upgrade, the Job `catalyx-keycloak-admin` creates the permanent Keycloak admin
    `catalyx-kc-admin` and deletes the temporary one.
 
 The first install takes a few minutes, mostly Keycloak's first start.
@@ -106,8 +107,9 @@ helm test catalyx -n ai-platfom-poc      # from inside the cluster: Keycloak, AP
 helm status catalyx -n ai-platfom-poc    # the addresses and where the passwords are
 ```
 
-Then open `https://<app address>` in a browser and sign in. With `testUsers=true` the full test suites can
-run too ([development.md](development.md#tests)).
+Then open `https://<app address>` in a browser and sign in. As a developer, *Playground* → *Send* calls the
+sample app through the gateway and should answer `hello world`. With `testUsers=true` the full test suites
+can run too ([development.md](development.md#tests)).
 
 ## Examples
 
@@ -120,7 +122,8 @@ make e2e     # browser tests
 ```
 
 `make deploy` alone runs only the install command (with `testUsers=true`). The browser needs to trust the
-laptop's own certificate authority, stored in Secret `catalyx-ingress-tls` (key `ca.crt`). If the laptop's
+laptop's own certificate authority, stored in Secret `catalyx-ingress-tls` (key `ca.crt`); once it does, the
+Playground offers the same file for programs (`/ca.crt`). If the laptop's
 IP address changes, change `DOMAIN` in the [Makefile](../Makefile) and run `make platform deploy`.
 
 **OpenShift.** After `oc login` ([openshift.md](openshift.md) has every step):
@@ -184,7 +187,7 @@ install starts.
 | Labels | `commonLabels`, `podAnnotations` |
 | Test users | `testUsers` (off by default) |
 | Metrics | `metrics.enabled` |
-| Name shown in the Admin panel | `environment` (empty: the app address) |
+| Name shown in the admin console | `environment` (empty: the app address) |
 
 ## Before production
 
@@ -197,5 +200,6 @@ install starts.
       With several clusters (test, then prod): one shared registry, so prod runs the tested image (D11).
 - [ ] The addresses are covered by the ingress controller's certificate, or by `ingress.tlsSecret`.
 - [ ] Backups are copied off the cluster, or a company PostgreSQL with its own backups (`externalDatabase`).
+- [ ] Access tokens and published services reviewed: who owns what (the app lists every token for admins).
 - [ ] `replicas` and `resources` sized for the expected load. Keycloak with two or more replicas forms a
       cluster by itself.

@@ -23,6 +23,7 @@ The install fails early if that Secret exists but lacks a key. Without `existing
 | `passwords.database` | Database user `keycloak` (Keycloak's database login) |
 | `passwords.keycloakAdmin` | Keycloak admin console, user `catalyx-kc-admin` (master realm) |
 | `passwords.keycloakBootstrap` | Temporary admin `bootstrap-admin`; the admin Job deletes it after install |
+| `passwords.apiClient` | Secret of Keycloak client `catalyx-api` (`api-client-secret`) |
 | `passwords.testUsers` | `dev1`, `admin1`, `both1`, `norole1` (only with `testUsers: true`) |
 
 Postgres and Keycloak store a password when they first start, so on an existing install
@@ -46,7 +47,22 @@ kubectl -n $NS exec catalyx-postgres-0 -- psql -U keycloak -d keycloak -c "ALTER
 # then set the same values in values.yaml (or your Secret) and run the usual helm upgrade --install
 ```
 
-`passwords.keycloakBootstrap` needs no migration: it is only used on a fresh database.
+`passwords.keycloakBootstrap` needs no migration: it is only used on a fresh database. To change
+`api-client-secret`, regenerate or set the secret of client `catalyx-api` in realm `catalyx` (*Credentials*),
+then put the same value in the Secret and upgrade; until both match, publishing and access tokens fail
+(`503`) and people's own sign-in tokens keep working.
+
+## API gateway and access tokens
+
+Publishing services, access tokens, limits and the Playground: [gateway.md](gateway.md). On a running install:
+
+| Task | How |
+| --- | --- |
+| Stop a program at once | Revoke its access token in the app (*Access tokens*; a Catalyx admin sees every token) |
+| Stop everything a person made | Disable the person in Keycloak: within 5 minutes the API revokes their access tokens, with the reason |
+| See who called what | `kubectl -n ai-platfom-poc logs deploy/catalyx-gateway`: one JSON line per request with the calling client (`azp`, `cred-<name>` for an access token), the user's ID (`sub`), service, status and time |
+| See what the API did | `kubectl -n ai-platfom-poc logs deploy/catalyx-api`: tokens made, revoked (and why), services published |
+| Gateway health | Connected systems in the admin console; `GET /ready` on port 8081 of each gateway pod |
 
 ## Permissions
 
@@ -84,12 +100,13 @@ the passwords Secret. No Postgres pod, PVC, NetworkPolicy or backup job is creat
 ## Metrics
 
 Keycloak serves Prometheus metrics on its management port: Service `catalyx-keycloak-management`,
-port `management` (9000), path `/metrics` (cluster-internal, never routed). Point your Prometheus
-at it; the chart ships no ServiceMonitor.
+port `management` (9000), path `/metrics` (cluster-internal, never routed). The API gateway serves Envoy's
+metrics at `/stats/prometheus` on port 8081 of each pod (requests, status codes, rate-limited and
+authorization counts per route). Point your Prometheus at them; the chart ships no ServiceMonitor.
 
 ## Configuration
 
 Non-secret settings live in ConfigMaps that pods read with `envFrom`: `catalyx-database` (standard
 libpq `PG*` variables), `catalyx-keycloak-config`, `catalyx-api-config`, `catalyx-web-config`,
-`catalyx-keycloak-realm`. Passwords only in the Secret. Pods restart when their ConfigMap changes
+`catalyx-gateway-config`, `catalyx-keycloak-realm`. Passwords only in the Secret. Pods restart when their ConfigMap changes
 (checksum annotations).

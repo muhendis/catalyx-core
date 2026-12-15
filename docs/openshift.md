@@ -46,6 +46,8 @@ What the cluster must allow (usual defaults; ask the cluster admins if a check f
 - Docker-strategy builds for project users (the `system:build-strategy-docker` cluster role).
 - Builds that pull the base images from `docker.io` and `gcr.io` (`rust`, `node`, `nginx-unprivileged`,
   `distroless`). Without internet access, point the `FROM` lines at a mirror.
+- Pods that pull the public images of Keycloak (`quay.io`), PostgreSQL and Envoy (`docker.io`), or their
+  mirror in `keycloak.image`, `postgres.image`, `gateway.image`. The sample app hello runs the API image.
 - A build pod with 4 GiB of memory within the namespace quota, or a smaller `BUILD_MEMORY`.
 
 See the builds: `oc get builds`, `oc logs -f build/<name>`, `oc get istag`.
@@ -71,10 +73,15 @@ automated tests need it). Without built images, replace the `imageRegistry` line
 helm test catalyx -n ai-platfom-poc
 tests/acceptance/identity.sh        # CA_CERT=<file> if the router certificate is not publicly trusted
 tests/acceptance/api.sh             # every 401 must come from the API
+tests/acceptance/gateway.sh         # the gateway, hello, access tokens (waits up to 5 min for the owner check)
 tests/e2e/run.sh                    # browser tests
 oc get routes                       # one edge Route per Ingress path, http redirected
 oc get pod -o custom-columns=NAME:.metadata.name,SCC:.metadata.annotations.openshift\.io/scc   # restricted-v2
 ```
+
+The router's certificate: if it comes from a company CA that machines do not trust by default, create Secret
+`catalyx-ingress-tls` with that CA in key `ca.crt` (nothing else is needed in it); the app then offers it at
+`/ca.crt` beside the Playground's curl (`ingress.caSecret`, D45).
 
 ## Laptop and OpenShift share one values.yaml
 

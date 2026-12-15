@@ -1,7 +1,10 @@
 # Catalyx Core
 
-Catalyx Core is a web platform with two panels, **Developer** and **Admin**. Users sign in with
-**Keycloak**; a **Rust API** decides who may do what; **PostgreSQL** stores Keycloak's data.
+Catalyx Core is a chat-first web app for developers with an **admin console** for Catalyx admins. Users sign
+in with **Keycloak**; a **Rust API** decides who may do what; an **API gateway** (Envoy) publishes services and
+checks every call to them; **PostgreSQL** stores Keycloak's data. Developers make **access tokens** for their
+programs and try every call in a **Playground**, starting with the sample app **hello** that comes with every
+install.
 
 It ships as **one Helm chart with one settings file** (`values.yaml`). The same chart and the same file
 install on a laptop (K3s), on any Kubernetes cluster and on OpenShift. The only things you type per cluster
@@ -12,8 +15,11 @@ flowchart LR
   user([Browser]) -- HTTPS --> ing["Ingress"]
   ing -- "app address /" --> web["Web UI"]
   ing -- "app address /api" --> api["API (Rust)"]
+  ing -- "app address /gateway" --> gw["API gateway (Envoy)"]
+  gw --> svc["Published services, hello"]
+  gw -. "routes, access tokens" .-> api
   ing -- "identity address" --> kc["Keycloak"]
-  api -. "signing keys" .-> kc
+  api -. "signing keys, clients" .-> kc
   kc --> pg[("PostgreSQL")]
 ```
 
@@ -41,6 +47,7 @@ ingress controller with a certificate and a default StorageClass; the full guide
 | [Install](docs/install.md) | Install, check, upgrade or remove it on K3s, Kubernetes or OpenShift |
 | [OpenShift](docs/openshift.md) | Install on OpenShift step by step |
 | [Access](docs/access.md) | Grant permissions, make admins, add a new role |
+| [API gateway](docs/gateway.md) | Publish a service, give and take access, make access tokens, use the Playground |
 | [Operations](docs/operations.md) | Change passwords, back up and restore, use a company database, collect metrics |
 | [Development](docs/development.md) | Build, run and test it; find your way around the repository; web UI rules |
 | [Decisions](docs/decisions.md) | Know why things are built the way they are |

@@ -66,7 +66,7 @@ sequenceDiagram
 
   B->>K: Sign in (Authorization Code + PKCE)
   K-->>B: Access token: issuer, audience catalyx-api, roles, 5 min lifetime
-  B->>A: GET /api/... with Authorization: Bearer <token>
+  B->>A: GET /api/... with Authorization: Bearer token
   Note over A: Check signature (Keycloak's keys, cached),<br/>issuer, audience, expiry, then the role
   A-->>B: 200, or 401 (bad token) / 403 (missing role)
   B->>K: Refresh before the token expires (new token, current roles)
@@ -87,6 +87,33 @@ sequenceDiagram
 The web UI also reads the roles from the token, but only to decide which panels to show. The API checks
 every role again on every request; hiding a button is never the security.
 
+### A call through the API gateway
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Program reports (access token cxt_…)
+  participant G as API gateway (app address /gateway)
+  participant A as API (port 8082, gateway pods only)
+  participant K as Keycloak
+  participant S as Service (for example hello)
+
+  P->>G: GET /gateway/hello/ with Authorization: Bearer cxt_…
+  G->>A: ext_authz: may this request pass?
+  Note over A: Find the token by its SHA-256 hash: known, not revoked,<br/>not expired, within its requests a minute
+  A->>K: Client credentials of cred-reports (only when its cached JWT is old)
+  A-->>G: 200 with the JWT of cred-reports, or 401 / 429 with the reason
+  Note over G: JWT signature and issuer, expiry,<br/>the service's audience, the service's rate limit
+  G->>S: GET / with the JWT
+  S-->>P: The service's answer
+```
+
+A person's sign-in token takes the same path without the swap: the API answers "pass" for anything that is
+not an access token, and while the API is unreachable Envoy lets such requests through to the JWT check
+(`failure_mode_allow`), so only access tokens depend on the API. Envoy gets its routes from the API too
+(REST xDS every 3 s), built from `values.yaml` and the services approved in Keycloak. Details:
+[gateway.md](gateway.md).
+
 ## Security model
 
 | Question | Answer |
@@ -101,6 +128,9 @@ every role again on every request; hiding a button is never the security.
 | Where are passwords? | Only in a Secret: `catalyx-secrets`, or your own Secret named in `passwords.existingSecret` |
 | Who can reach the database? | Only Keycloak and the backup job (NetworkPolicy) |
 | Who may call a published service? | Whoever holds the service's Keycloak role `invoke`; the gateway checks the token for the service's audience ([gateway.md](gateway.md)) |
+| How do programs call one? | With an access token made in the app: 256 random bits, shown once, only its SHA-256 hash kept (in Keycloak). The gateway swaps it for a 5-minute JWT of the token's own client, whose service account holds `invoke` of the chosen apps. Revoked at once by its owner or an admin, and by the API within 5 minutes when the owner loses access |
+| What may the API change in Keycloak? | Through its service account (client `catalyx-api`, secret `api-client-secret`): clients and users of realm `catalyx` (realm-management `manage-clients`, `manage-users` and their view/query rights), for published services (`svc-*`) and access tokens (`cred-*`). Every change is an admin event |
+| Who can reach the API's gateway port and hello? | Only gateway pods (NetworkPolicies `catalyx-api` and `catalyx-hello`, with `networkPolicy.enabled`) |
 
 ## The components
 
@@ -131,7 +161,7 @@ and what is different on OpenShift.
 | --- | --- |
 | Solves | Decides who may call what: the only place that enforces roles |
 | Runs as | Deployment + Service (port 8080, and 8082 for the gateway's routes and access-token checks); ConfigMap `catalyx-api-config`; Secret key `api-client-secret`; image `<imageRegistry>/catalyx-api:<commit>`. Health checks on port 8081, which is not in the Service and never exposed. With `networkPolicy.enabled`, NetworkPolicy `catalyx-api` lets only gateway pods reach 8082 |
-| Why this way | Every request is checked here: signature, issuer, audience, expiry, then the role from `resource_access.catalyx-api.roles`. It trusts nothing in front of it, so security is the same whatever ingress a cluster has. Keycloak's keys come from the in-cluster Service, not the public address (no hairpin traffic, no certificate trust needed inside the cluster). The pod reports ready only once it has the keys. Error responses carry `"source":"catalyx-api"`, so a test can tell an API refusal from a proxy's. Small distroless image, read-only root filesystem The API also keeps the services published from the app, in Keycloak, through its own service account (client `catalyx-api`, client credentials, the realm-management roles to manage clients and users): Keycloak stays the one store for who may call what (D42). The same way it keeps access tokens, as hashes on clients `cred-<name>`, and swaps them for Keycloak JWTs when the gateway asks (D44) |
+| Why this way | Every request is checked here: signature, issuer, audience, expiry, then the role from `resource_access.catalyx-api.roles`. It trusts nothing in front of it, so security is the same whatever ingress a cluster has. Keycloak's keys come from the in-cluster Service, not the public address (no hairpin traffic, no certificate trust needed inside the cluster). The pod reports ready only once it has the keys. Error responses carry `"source":"catalyx-api"`, so a test can tell an API refusal from a proxy's. Small distroless image, read-only root filesystem. The API also keeps the services published from the app, in Keycloak, through its own service account (client `catalyx-api`, client credentials, the realm-management roles to manage clients and users): Keycloak stays the one store for who may call what (D42). The same way it keeps access tokens, as hashes on clients `cred-<name>`, and swaps them for Keycloak JWTs when the gateway asks (D44) |
 | On OpenShift | Nothing different |
 
 Endpoints today:
@@ -185,10 +215,13 @@ What the realm `catalyx` contains:
 | Item | What it is |
 | --- | --- |
 | Client `catalyx-web` | Public client of the web UI: Authorization Code + PKCE, redirects only to the app address |
-| Client `catalyx-api` | Holds the roles. Signs nobody in itself. An audience mapper on `catalyx-web` puts `catalyx-api` into every token |
-| Roles | `catalyx-developer`, `catalyx-admin`, `catalyx-model-host` ([access.md](access.md)) |
+| Client `catalyx-api` | Holds the roles. An audience mapper on `catalyx-web` puts `catalyx-api` into every token. Confidential, with a service account the API uses to keep published services and access tokens (D42, D44) |
+| Client `svc-hello` | The sample app's permission: role `invoke` |
+| Clients `svc-<name>`, `cred-<name>` | Made by the API: a service published from the app (role `invoke`, attributes `catalyx.gateway.*`); an access token (service account, attributes `catalyx.credential.*`, only the token's hash) |
+| Roles | `catalyx-developer` (includes `svc-hello` `invoke`), `catalyx-admin` (includes `catalyx-developer`), `catalyx-model-host` ([access.md](access.md)) |
 | Group `catalyx-admins` | Catalyx admins: the `catalyx-admin` role plus user management in this realm |
 | Admin events | On, with details, kept 90 days: every permission change is recorded |
+| Login events | `CLIENT_LOGIN` and `CLIENT_LOGIN_ERROR`, kept 90 days: every JWT issued to a client, an access token's included |
 | Test users and clients | `dev1`, `admin1`, `both1`, `norole1` and the `catalyx-acceptance*` clients, only with `testUsers=true`. The tests publish the services they need through the API and remove them |
 
 ### PostgreSQL: `catalyx-postgres`
@@ -264,6 +297,6 @@ Some things belong to the cluster, not the application, and are deliberately not
 | Piece | K3s on the dev laptop | OpenShift |
 | --- | --- | --- |
 | Ingress controller | Traefik from its official chart, installed by [`scripts/infra-k3s.sh`](../scripts/infra-k3s.sh) as the default IngressClass, HTTP → HTTPS | The OpenShift router |
-| TLS certificate | Wildcard `*.<laptop-ip>.sslip.io` from a local CA (Secret `catalyx-ingress-tls`), Traefik's default certificate | The router's wildcard certificate |
+| TLS certificate | Wildcard `*.<laptop-ip>.sslip.io` from a local CA (Secret `catalyx-ingress-tls`, with the CA in key `ca.crt`, which the app offers at `/ca.crt`), Traefik's default certificate | The router's wildcard certificate |
 | Image registry and builds | Dev registry container `catalyx-registry` on `127.0.0.1:5000`; `scripts/build.sh` builds with Docker | The internal registry; `scripts/build-openshift.sh` builds with OpenShift Builds (ImageStream + BuildConfig per image) |
 | Off-cluster backup copies | Not set up | The platform's backup tool |

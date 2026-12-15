@@ -7,12 +7,13 @@ adding a permission see [access.md](access.md#add-a-new-permission).
 
 | Path | What |
 | --- | --- |
-| [`api/`](../api) | Rust/axum API. `src/main.rs` routes and handlers, `src/auth.rs` token and role checks, `src/jwks.rs` Keycloak key cache, `src/config.rs` settings from the environment |
-| [`web/`](../web) | React + Vite + TypeScript single-page app. `src/App.tsx` landing page, app shell and panels, `src/ui.tsx` shared UI parts, `src/preview/` the preview screens and their sample data (D38), `src/auth.ts` sign-in (oidc-client-ts, PKCE, tokens in memory) and role names, `src/api.ts` API calls, `src/theme.ts` day/night theme, `src/icons.tsx` SVG icons and the Catalyx mark, `src/styles.css` the design (Vodafone palette), `nginx.conf` |
-| [`charts/catalyx/`](../charts/catalyx) | The Helm chart: `values.yaml` (the one settings file), `values.schema.json`, one template per component, `files/realm-catalyx.json` (the Keycloak realm) |
+| [`api/`](../api) | Rust/axum API. `src/main.rs` routes and handlers, `src/auth.rs` token and role checks, `src/jwks.rs` Keycloak key cache, `src/config.rs` settings from the environment, `src/gateway.rs` published services and Envoy's routes (xDS), `src/credentials.rs` access tokens and the gateway's token swap, `src/keycloak.rs` Keycloak admin API client, `src/bin/catalyx-hello.rs` the sample app hello |
+| [`web/`](../web) | React + Vite + TypeScript single-page app. `src/App.tsx` landing page, app shell and panels, `src/ui.tsx` shared UI parts, `src/preview/` the preview screens and their sample data (D38), `src/auth.ts` sign-in (oidc-client-ts, PKCE, tokens in memory) and role names, `src/api.ts` API calls, `src/account.tsx` user menu and Connected systems, `src/credentials.tsx` Access tokens, `src/playground.tsx` Playground, `src/theme.ts` day/night theme, `src/icons.tsx` SVG icons and the Catalyx mark, `src/styles.css` the design (Vodafone palette), `nginx.conf` |
+| [`charts/catalyx/`](../charts/catalyx) | The Helm chart: `values.yaml` (the one settings file), `values.schema.json`, one template per component, `templates/_gateway.tpl` (Envoy's configuration), `files/realm-catalyx.json` (the Keycloak realm) |
 | [`scripts/`](../scripts) | `infra-k3s.sh` (K3s platform: Traefik and TLS), `registry-local.sh` (dev registry), `build.sh` (build and push images, write their tags), `build-openshift.sh` (the same, built inside OpenShift) |
 | [`tests/`](../tests) | `lib.sh` (settings from the installed release), `acceptance/` (API, gateway and identity tests), `e2e/` (browser tests) |
 | [`docs/`](.) | This documentation |
+| [`.claude/skills/catalyx-way/`](../.claude/skills/catalyx-way) | The way of working: static checks, the K3s loop, the UI walk (`scripts/static-checks.sh`, `scripts/ui-walk.sh`) |
 | [`Makefile`](../Makefile) | The dev laptop loop |
 | [`CLAUDE.md`](../CLAUDE.md) | Rules for working on the repo with Claude Code |
 
@@ -63,7 +64,7 @@ line in `values.yaml` ([openshift.md](openshift.md#2-build-the-api-and-web-image
 `values.yaml` holds only the image name and commit, never a registry, so it is the same for every cluster.
 Each cluster's install command names its registry: `--set imageRegistry=…` (decision D36).
 
-The Admin panel shows the version and commit the running API was built from.
+The admin console's Platform overview shows the version and commit the running API was built from.
 
 ## Tests
 

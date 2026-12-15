@@ -11,6 +11,9 @@ console** for Catalyx admins, behind a company sign-in. It provides the parts ev
 - **Permissions:** who may do what, granted by Catalyx admins and recorded.
 - **An API that enforces them** (Rust).
 - **An API gateway** (Envoy) that publishes services and checks every call to them: token, permission, rate limit.
+  A sample app, **hello**, comes with every install so the whole path can be tried at once.
+- **Access tokens** for programs: made in the app, shown once, limited in time and requests a minute,
+  revoked at once, and revoked by themselves when their owner loses access.
 - **One way to install it** on any cluster (a Helm chart).
 
 Its motto is **AI for AI**. The goal built on top of it: developers **deploy by chat**. They ask Catalyx for a model, an agent, an MCP
@@ -62,7 +65,7 @@ stone and charcoal tones. It works on small screens.
 | API gateway | Publishes services at `/gateway/<service>/`; checks the token, the service's Keycloak role and a rate limit per service. Developers ask to publish a service through the API and a Catalyx admin approves it there (screens for this come with app deployment, under *Deploys*); platform services are listed in `values.yaml`, among them the sample app **hello**. Programs call with **access tokens** made in the app, each with its own requests a minute, revoked at once when needed or by themselves when their owner loses access ([gateway.md](gateway.md)) |
 | Install | One Helm chart and one settings file for K3s, Kubernetes and OpenShift; namespace rights are enough ([install.md](install.md)) |
 | Data | PostgreSQL on a persistent disk, nightly backup; a company PostgreSQL can replace it |
-| Production basics | Passwords from your own Secret, settings checked before install, network policy on the database, more replicas with disruption budgets, Keycloak metrics |
+| Production basics | Passwords from your own Secret, settings checked before install, network policies (the database; the API's gateway port and hello only from the gateway), more replicas with disruption budgets, Keycloak and gateway metrics |
 | Tests | Install smoke test, API, gateway, identity and browser tests ([development.md](development.md#tests)) |
 
 ## Where it runs
@@ -78,6 +81,10 @@ stone and charcoal tones. It works on small screens.
   `catalyx-admins` small and watch the admin events ([access.md](access.md#mvp-limit)).
 - **Realm changes are applied by hand.** The realm file in Git is imported only into a new Keycloak. Running
   ones are changed by the super admin ([access.md](access.md#changing-the-realm-on-a-live-install)).
+- **Rate limits are counted per pod.** A service's limit per gateway pod, an access token's per API pod: with
+  two replicas each allows up to twice the number. A shared limit service comes when it is needed.
+- **No screens for publishing yet.** Services are published and approved through the API until app
+  deployment brings its screens (under *Deploys*).
 - **Backups stay on the cluster.** Copying them elsewhere is the platform's backup tool's job.
 - **Each cluster builds its own images.** The laptop and OpenShift build the same commit into their own
   registries, so the images match by commit, not byte for byte. With several clusters (test, then prod), one
@@ -89,8 +96,9 @@ Not started; each needs a decision first:
 
 - Deploy by chat with admin approval: a chat that turns a request into a change, an approval queue for Catalyx
   admins, and a merge that rolls the approved change out.
+- App deployment: deploy an app from Catalyx and publish it behind the gateway, with its screens under *Deploys*.
 - Model hosting, behind `catalyx-model-host`.
-- A Catalyx console in the Admin panel that grants only allowed permissions through the API, replacing the
+- A screen in the admin console that grants only allowed permissions through the API, replacing the
   Keycloak console for admins.
 - The full install on OpenShift, with images built there.
 - One shared image registry once there are several production clusters.

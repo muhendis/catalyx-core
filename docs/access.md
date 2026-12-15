@@ -32,6 +32,7 @@ so taking a role from a person also takes it from their programs ([gateway.md](g
 | User | An account in realm `catalyx` | Sign in; use what their roles allow |
 | Catalyx admin | A member of group `catalyx-admins` | Everything a developer can; the admin console; grant and revoke roles of users in realm `catalyx` |
 | Super admin | `catalyx-kc-admin` in realm `master` (password in the passwords Secret) | Everything in Keycloak: make Catalyx admins, create roles, change the realm |
+| The Catalyx API | The service account of client `catalyx-api` (secret `api-client-secret`) | Manage clients and users of realm `catalyx` (`manage-clients`, `view-clients`, `query-clients`, `manage-users`, `view-users`, `query-users`): it keeps published services (`svc-*`) and access tokens (`cred-*`) and checks their owners. It acts only on requests the API has allowed |
 
 The group `catalyx-admins` gives its members the `catalyx-admin` role and these Keycloak rights, in realm
 `catalyx` only: `view-users`, `query-users`, `query-groups`, `manage-users`, `view-clients`, `query-clients`.
@@ -41,7 +42,7 @@ It cannot create roles or change clients; that stays with the super admin.
 
 As a Catalyx admin:
 
-1. Open `https://<identity address>/admin/catalyx/console/` (the Admin panel's *Open Keycloak admin console*
+1. Open `https://<identity address>/admin/catalyx/console/` (the admin console's *Open Keycloak admin console*
    button goes there) and sign in with your own Catalyx account.
 2. Users → the user → Role mapping → Assign role → filter by clients → `catalyx-api` → choose the role
    (for example `catalyx-model-host`) → Assign.
@@ -63,7 +64,12 @@ To remove an admin, leave the group in the same place.
 
 Keycloak records every change as an admin event: who, what, when, from which address. They are kept 90 days.
 See them in realm `catalyx` → Events → Admin events. A role grant shows as `CREATE` on `CLIENT_ROLE_MAPPING`,
-a revoke as `DELETE`.
+a revoke as `DELETE`. Changes the API makes (a published service, an access token made or revoked) show with
+the API's service account as the actor; who asked is in the client's attributes (`owner`, `revokedBy`).
+
+Login events (`CLIENT_LOGIN`, `CLIENT_LOGIN_ERROR`, also 90 days) record every JWT issued to a client, those
+swapped for access tokens included. The gateway logs every call with the caller's client and user ID
+(`kubectl logs deploy/catalyx-gateway`).
 
 ## MVP limit
 
@@ -74,7 +80,7 @@ permission features. So:
 - Keep `catalyx-admins` small.
 - Review the admin events.
 
-Later, a Catalyx console in the Admin panel will grant only allowed permissions through the API, and admins
+Later, a screen in the Catalyx admin console will grant only allowed permissions through the API, and admins
 will no longer need Keycloak's console. The roles stay the same, so nothing has to be migrated.
 
 ## Add a new permission
@@ -194,6 +200,16 @@ the same, so a new cluster starts exactly like the old ones.
 
 Two examples of what this covers: a new role (above), and a new app address, which needs the client
 `catalyx-web`'s *Valid redirect URIs* and *Valid post logout redirect URIs* set to `https://<new app address>/*`.
+
+A realm imported before 2026-12-15 also needs what came with the API gateway (the laptop's realm was changed
+this way):
+
+| Change | Decision |
+| --- | --- |
+| Client `catalyx-api`: *Client authentication* on, *Service accounts roles* on, its secret = `api-client-secret`, default client scope `kc-admin-api`; its service account gets the realm-management roles above | D42 |
+| Client `svc-hello` with role `invoke`; `catalyx-developer` includes it (composite) | D44 |
+| Events: save events on, types `CLIENT_LOGIN` and `CLIENT_LOGIN_ERROR`, expiry 90 days | D43 |
+| Client `catalyx-acceptance-service` removed (test clusters) | 2026-12-15 |
 
 On a test cluster there is a shortcut: uninstall, delete the PostgreSQL PVC, and install again; the realm is
 then imported fresh. This deletes all users and data.

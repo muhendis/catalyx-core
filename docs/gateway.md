@@ -28,7 +28,7 @@ sequenceDiagram
 
   C->>K: Get a token (sign-in), or use an access token cxt_… made in the app
   K-->>C: JWT: issuer, audiences, 5 min lifetime
-  C->>G: GET /gateway/billing/invoices with Authorization: Bearer <token>
+  C->>G: GET /gateway/billing/invoices with Authorization: Bearer token
   Note over G: 0. an access token is swapped for its Keycloak JWT (see Access tokens)<br/>1. signature (Keycloak's keys) and issuer<br/>2. expiry (5 s tolerance)<br/>3. the service's audience (svc-billing) in the token<br/>4. the service's rate limit
   G->>S: GET /invoices, same Authorization header
   S-->>C: The service's answer, unchanged

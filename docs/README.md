@@ -7,7 +7,7 @@
 | [install.md](install.md) | Install, check, upgrade or remove it on K3s, Kubernetes or OpenShift |
 | [openshift.md](openshift.md) | Install on OpenShift step by step |
 | [access.md](access.md) | Grant permissions, make admins, add a new role |
-| [gateway.md](gateway.md) | Publish a service behind the API gateway, give and take access, set rate limits |
+| [gateway.md](gateway.md) | Publish a service behind the API gateway, give and take access, make access tokens, use the Playground and the sample app hello |
 | [operations.md](operations.md) | Change passwords, back up and restore, use a company database, collect metrics |
 | [development.md](development.md) | Build, run and test it; find your way around the repository; web UI rules |
 | [decisions.md](decisions.md) | Know why things are built the way they are |
@@ -20,5 +20,6 @@ Where to start:
 | New to the project | [overview.md](overview.md), then [architecture.md](architecture.md) |
 | Installing it | [install.md](install.md) |
 | A Catalyx admin | [access.md](access.md) |
+| Calling or publishing an API | [gateway.md](gateway.md) |
 | Running it | [operations.md](operations.md) |
 | Changing the code | [development.md](development.md) and [decisions.md](decisions.md) |
