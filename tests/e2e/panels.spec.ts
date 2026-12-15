@@ -195,6 +195,17 @@ test("developer makes an access token, tries it in the Playground and revokes it
   await expect(page.getByTestId("pg-status")).toHaveText("HTTP 200");
   await expect(page.getByTestId("pg-out")).toContainText(`"client": "cred-${name}"`);
 
+  // The same call with curl: shown with the token shortened, copied whole.
+  const curl = page.getByTestId("pg-curl");
+  await expect(curl).toContainText(`TOKEN='${token.slice(0, 12)}…'`);
+  await expect(curl).toContainText("/gateway/hello/");
+  await expect(curl).not.toContainText(token);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByTestId("pg-curl-copy").click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain(`TOKEN='${token}'`);
+  expect(copied).toContain('-H "Authorization: Bearer $TOKEN"');
+
   // Revoked: refused at once.
   await page.getByTestId("nav-tokens").click();
   await page.getByTestId(`token-revoke-${name}`).click();

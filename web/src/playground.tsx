@@ -4,6 +4,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import { callApi, type GatewayService } from "./api";
+import { CopyButton } from "./credentials";
 import { PlayIcon } from "./icons";
 import { Card, PageHead, StatePill, type Tone } from "./ui";
 
@@ -23,6 +24,11 @@ function tone(status: number): Tone {
   if (status < 300) return "ok";
   if (status < 500) return "busy";
   return "bad";
+}
+
+/** A POSIX shell single-quoted string: safe for any text, quotes included. */
+function shellQuote(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
 /** Who answered: the gateway and the services mark their own errors with `source`. */
@@ -97,11 +103,20 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
     }
   };
 
-  const curl = [
-    `curl -X ${method} ${window.location.origin}${url}`,
-    `  -H "Authorization: Bearer ${mode === "mine" ? "$TOKEN" : accessToken.trim() ? `${accessToken.trim().slice(0, 10)}…` : "<access token>"}"`,
-    ...(hasBody ? [`  -H "Content-Type: application/json" -d '${body.replace(/\s+/g, " ")}'`] : []),
-  ].join(" \\\n");
+  // The command a program would run. The page shows the token shortened; Copy gives the whole command,
+  // token included, ready to paste into a shell.
+  const command = (tok: string) =>
+    [
+      `TOKEN=${shellQuote(tok)}`,
+      [
+        `curl -sS${method === "GET" ? "" : ` -X ${method}`} ${shellQuote(`${window.location.origin}${url}`)}`,
+        `  -H "Authorization: Bearer $TOKEN"`,
+        `  -H "Accept: application/json"`,
+        ...(hasBody ? [`  -H "Content-Type: application/json"`, `  --data-raw ${shellQuote(body)}`] : []),
+      ].join(" \\\n"),
+    ].join("\n");
+  const shownToken = token ? (token.length > 16 ? `${token.slice(0, 12)}…` : token) : "<your access token>";
+  const fullToken = token || "<your access token>";
 
   return (
     <section className="stack" data-testid="playground">
@@ -197,8 +212,23 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
         </Card>
       )}
 
-      <Card title="The same from a program" icon={<PlayIcon />}>
-        <pre className="snippet">{curl}</pre>
+      <Card title="The same with curl" icon={<PlayIcon />}>
+        <div className="stack">
+          <div className="secret-head">
+            <small>
+              {mode === "mine"
+                ? "Uses your sign-in token, which lasts 5 minutes. A program should use an access token."
+                : "Copy gives the whole command, the token included. Keep it as secret as the token."}
+            </small>
+            <CopyButton text={command(fullToken)} testId="pg-curl-copy" />
+          </div>
+          <pre className="snippet pg-curl" data-testid="pg-curl">
+            {command(shownToken)}
+          </pre>
+          <small className="muted">
+            If the machine does not trust this address's certificate yet, add <code>--cacert &lt;CA file&gt;</code>.
+          </small>
+        </div>
       </Card>
     </section>
   );
