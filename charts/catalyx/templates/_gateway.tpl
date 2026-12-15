@@ -5,22 +5,15 @@ values with those published in the app (D42).
 */}}
 
 {{/*
-{"services": [...]}: values gateway.services with defaults, the sample service hello (D44) when
-gateway.hello is on, plus, with testUsers, two services for
-the acceptance tests that forward to catalyx-api and need the role of the test-only Keycloak client
-catalyx-acceptance-service. The API reads them as CATALYX_GATEWAY_STATIC.
+{"services": [...]}: values gateway.services with defaults and the sample service hello (D44) when
+gateway.hello is on. The API reads them as CATALYX_GATEWAY_STATIC. The acceptance tests publish the
+services they need through the API, as people do, and remove them again.
 */}}
 {{- define "catalyx.gatewayServices" -}}
 {{- $out := list -}}
 {{- $all := .Values.gateway.services -}}
 {{- if .Values.gateway.hello.enabled -}}
 {{- $all = append $all (dict "name" "hello" "url" (printf "http://catalyx-hello.%s.svc.cluster.local:8080/" .Release.Namespace) "audience" "svc-hello" "requestsPerMinute" 600) -}}
-{{- end -}}
-{{- if .Values.testUsers -}}
-{{- $api := printf "http://catalyx-api.%s.svc.cluster.local:8080/api/" .Release.Namespace -}}
-{{- $all = concat $all (list
-  (dict "name" "catalyx-test" "url" $api "audience" "catalyx-acceptance-service")
-  (dict "name" "catalyx-test-limit" "url" $api "audience" "catalyx-acceptance-service" "requestsPerMinute" 3)) -}}
 {{- end -}}
 {{- $seen := dict -}}
 {{- range $all -}}

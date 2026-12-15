@@ -135,17 +135,6 @@
           }
         }
       ]
-    },
-    {
-      "clientId": "catalyx-acceptance-service",
-      "name": "Test service behind the gateway (tests only)",
-      "description": "Stands for a published service: the gateway routes /gateway/catalyx-test* need this audience, which tokens carry when the user holds its role invoke",
-      "enabled": true,
-      "bearerOnly": true,
-      "publicClient": false,
-      "standardFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": false
     }
   ],
   "roles": {
@@ -178,12 +167,6 @@
         {
           "name": "catalyx-model-host",
           "description": "May host models (GET /api/models/status). Granted per user by a Catalyx admin"
-        }
-      ],
-      "catalyx-acceptance-service": [
-        {
-          "name": "invoke",
-          "description": "May call the test service through the gateway"
         }
       ],
       "svc-hello": [
@@ -298,9 +281,6 @@
         "catalyx-api": [
           "catalyx-developer",
           "catalyx-admin"
-        ],
-        "catalyx-acceptance-service": [
-          "invoke"
         ]
       }
     },

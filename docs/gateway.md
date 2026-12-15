@@ -233,7 +233,7 @@ A service that is published should not also be reachable around the gateway:
 | Image | `docker.io/envoyproxy/envoy:distroless-v1.40.2` (`gateway.image`): no shell, runs as any non-root user ID, read-only root filesystem |
 | Turn it off | `gateway.enabled: false`. The gateway needs `api.enabled` (the install refuses it otherwise) |
 | Access tokens | Envoy's ext_authz filter runs before the JWT check and asks `catalyx-api:8082/v3/authz` (2 s timeout); if the API cannot answer, the request goes on unchanged, so only access tokens fail (`401`) |
-| Tests | `tests/acceptance/gateway.sh` (needs `testUsers=true`, which publishes two test services in front of the API; it also publishes, approves, calls and removes one the way the app does, calls hello, makes, uses, limits, revokes and times an access token, and waits for the owner check to revoke tokens whose owner lost access), part of `make test` (`make test-quick` skips the waits); the e2e tests use the Playground and access tokens in the browser |
+| Tests | `tests/acceptance/gateway.sh` (needs `testUsers=true` for its users; it publishes the services it needs through the API and removes them at the end, checks publishing step by step, calls hello, makes, uses, limits, revokes and times an access token, and waits for the owner check to revoke tokens whose owner lost access), part of `make test` (`make test-quick` skips the waits); the e2e tests use the Playground and access tokens in the browser |
 
 ## Next
 

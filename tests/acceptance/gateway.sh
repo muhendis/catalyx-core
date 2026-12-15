@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # API gateway acceptance tests: through the cluster's ingress to the Envoy gateway, to a
 # published service. Same suite on every cluster; settings come from the installed release
-# (tests/lib.sh). Needs testUsers=true: the chart then publishes two test services that
-# forward to catalyx-api and need the role invoke of Keycloak client catalyx-acceptance-service
-# (both1 has it, dev1 does not). It also publishes a service the way the app does (D42) and removes it,
-# and calls the sample app hello and makes, uses and revokes access tokens (D44; a revoked one is
-# deleted by the next run).
+# (tests/lib.sh). Needs testUsers=true (the test users). It publishes the services it needs through
+# the API, as people do (D42): both1 asks, admin1 approves, so both1 may call them and dev1 may not;
+# they are removed at the end. It also calls the sample app hello and makes, uses, limits and revokes
+# access tokens (D44, D47; a revoked one is deleted by the next run).
 # --skip-owner leaves out the test that waits for the API's owner check (up to 5 minutes).
 #   NAMESPACE=ai-platfom-poc tests/acceptance/gateway.sh [--skip-expiry] [--skip-owner]
 set -uo pipefail
@@ -50,59 +49,79 @@ expect() { # name path token status source [curl args...]
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
 echo "Catalyx gateway — $ENVIRONMENT ($GW)"
-[ "$(info testUsers)" = true ] || { echo "needs testUsers=true (the test services and users)" >&2; exit 2; }
+[ "$(info testUsers)" = true ] || { echo "needs testUsers=true (the test users)" >&2; exit 2; }
 
 DEV="$(token dev1)"; BOTH="$(token both1)"; NOROLE="$(token norole1)"
 for u in DEV BOTH; do
   [ -n "${!u}" ] || { echo "could not get a token for $u — is Keycloak up and the password right?" >&2; exit 1; }
 done
-# Does both1's token carry the test service's audience? (Keycloak adds it for the role.)
-claims() { local p; p="$(cut -d. -f2 <<<"$1" | tr '_-' '/+')"; while [ $(( ${#p} % 4 )) -ne 0 ]; do p="$p="; done; base64 -d <<<"$p" 2>/dev/null; }
-aud="$(claims "$BOTH" | jq -c '.aud' 2>/dev/null)"
 
-echo "Routing"
-expect "gateway root answers (up check, no token)"              /                         ""     200 catalyx-gateway
-expect "unknown service -> 404"                                 /no-such-service/x        ""     404 catalyx-gateway
-expect "path traversal stays in the gateway (../)"              /catalyx-test/../nope/x   "$BOTH" 404 catalyx-gateway --path-as-is
-
-echo "Tokens (checked by the gateway, before the service)"
-expect "missing token -> 401"                                   /catalyx-test/core/status ""          401 catalyx-gateway
-expect "garbage token -> 401"                                   /catalyx-test/core/status "not.a.jwt" 401 catalyx-gateway
-TAMPERED="${BOTH%.*}.$(printf '%s' "${BOTH##*.}" | rev)"
-expect "bad signature -> 401"                                   /catalyx-test/core/status "$TAMPERED" 401 catalyx-gateway
-
-echo "Per-service permission (role invoke of the service's Keycloak client)"
-expect "user without the service's role -> 403"                 /catalyx-test/core/status "$DEV"  403 catalyx-gateway
-expect "user with the role -> 200 from the service"             /catalyx-test/core/status "$BOTH" 200 other
-ok=0; [ "$(jq -r '.username // empty' <<<"$BODY" 2>/dev/null)" = both1 ] && ok=1
-result "the service got the caller's token and checked it too" "$ok" "username=$(jq -r '.username // "?"' <<<"$BODY" 2>/dev/null) aud=$aud"
-expect "the service's own role check still applies (Rust 403)"  /catalyx-test/models/status "$BOTH" 403 catalyx-api
-
-echo "Rate limit (catalyx-test-limit: 3 requests a minute per gateway pod)"
-codes=""; for _ in 1 2 3 4 5 6 7 8; do call /catalyx-test-limit/core/status "$BOTH"; codes="$codes $STATUS"; [ "$STATUS" = 429 ] && LIMITED="$SOURCE"; done
-ok=0; [[ "$codes" == *429* ]] && [ "${LIMITED:-}" = catalyx-gateway ] && ok=1
-result "over the limit -> 429 from the gateway" "$ok" "codes:$codes"
-expect "other services keep their own limit"                    /catalyx-test/core/status "$BOTH" 200 other
-
-echo "Published from the app (D42): a developer asks, an admin approves, the gateway serves it"
 API="$APP_URL/api/gateway/services"
-SVC="acc-$(date +%s)"
-TARGET="http://catalyx-api.$NAMESPACE.svc.cluster.local:8080/api/"
-ADMIN="$(token admin1)"
 # api <method> <path under /api/gateway/services> <token> [json] -> STATUS, BODY
 api() {
   local args=("${CURL[@]}" -o "$TMP/body" -w '%{http_code}' -X "$1" -H "Authorization: Bearer $3" "$API$2")
   [ -n "${4:-}" ] && args+=(-H 'Content-Type: application/json' --data "$4")
   STATUS="$("${args[@]}")"; BODY="$(cat "$TMP/body")"
 }
-cleanup() { [ -n "${ADMIN:-}" ] && api DELETE "/$SVC" "$ADMIN" >/dev/null 2>&1; rm -rf "$TMP"; }
-trap cleanup EXIT
 # wait_for <path> <token-fn> <status>: the gateway polls the API every 3 s
 wait_for() {
   local i; for i in $(seq 1 15); do call "$1" "$($2)"; [ "$STATUS" = "$3" ] && return 0; sleep 2; done; return 1
 }
 dev_token() { token dev1; }
 both_token() { token both1; }
+STAMP="$(date +%s)"
+TA="acc-$STAMP-a"   # forwards to the API: the service gets the caller's token and checks it too
+TL="acc-$STAMP-l"   # hello behind a limit of 3 requests a minute
+REMOVE=("$TA" "$TL")
+cleanup() {
+  local a t; t="$(token admin1)"
+  for a in "${REMOVE[@]}"; do api DELETE "/$a" "$t" >/dev/null 2>&1; done
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+echo "Test services: published through the API as people do, removed at the end"
+# Earlier runs' leftovers first (a run that was stopped).
+api GET "" "$BOTH"
+for old in $(jq -r '.services[]? | select(.name | startswith("acc-")) | .name' <<<"$BODY"); do api DELETE "/$old" "$BOTH"; done
+api POST "" "$BOTH" "{\"name\":\"$TA\",\"url\":\"http://catalyx-api.$NAMESPACE.svc.cluster.local:8080/api/\",\"description\":\"acceptance test\",\"requestsPerMinute\":0}"; a=$STATUS
+api POST "" "$BOTH" "{\"name\":\"$TL\",\"url\":\"http://catalyx-hello.$NAMESPACE.svc.cluster.local:8080/\",\"description\":\"acceptance test\",\"requestsPerMinute\":3}"; b=$STATUS
+ADMIN="$(token admin1)"
+api POST "/$TA/approve" "$ADMIN"; c=$STATUS; api POST "/$TL/approve" "$ADMIN"; d=$STATUS
+BOTH="$(token both1)"   # a new token carries their audiences
+wait_for "/$TA/core/status" both_token 200
+ok=0; [ "$a$b$c$d" = 201201200200 ] && [ "$STATUS" = 200 ] && ok=1
+result "both1 publishes $TA and $TL, admin1 approves them" "$ok" "$a $b $c $d, then HTTP $STATUS"
+claims() { local p; p="$(cut -d. -f2 <<<"$1" | tr '_-' '/+')"; while [ $(( ${#p} % 4 )) -ne 0 ]; do p="$p="; done; base64 -d <<<"$p" 2>/dev/null; }
+aud="$(claims "$BOTH" | jq -c '.aud' 2>/dev/null)"
+
+echo "Routing"
+expect "gateway root answers (up check, no token)"              /                         ""     200 catalyx-gateway
+expect "unknown service -> 404"                                 /no-such-service/x        ""     404 catalyx-gateway
+expect "path traversal stays in the gateway (../)"              /$TA/../nope/x  "$BOTH" 404 catalyx-gateway --path-as-is
+
+echo "Tokens (checked by the gateway, before the service)"
+expect "missing token -> 401"                                   /$TA/core/status ""          401 catalyx-gateway
+expect "garbage token -> 401"                                   /$TA/core/status "not.a.jwt" 401 catalyx-gateway
+TAMPERED="${BOTH%.*}.$(printf '%s' "${BOTH##*.}" | rev)"
+expect "bad signature -> 401"                                   /$TA/core/status "$TAMPERED" 401 catalyx-gateway
+
+echo "Per-service permission (role invoke of the service's Keycloak client)"
+expect "user without the service's role -> 403"                 /$TA/core/status "$DEV"  403 catalyx-gateway
+expect "user with the role -> 200 from the service"             /$TA/core/status "$BOTH" 200 other
+ok=0; [ "$(jq -r '.username // empty' <<<"$BODY" 2>/dev/null)" = both1 ] && ok=1
+result "the service got the caller's token and checked it too" "$ok" "username=$(jq -r '.username // "?"' <<<"$BODY" 2>/dev/null) aud=$aud"
+expect "the service's own role check still applies (Rust 403)"  /$TA/models/status "$BOTH" 403 catalyx-api
+
+echo "Rate limit ($TL: 3 requests a minute per gateway pod)"
+codes=""; for _ in 1 2 3 4 5 6 7 8; do call "/$TL/" "$BOTH"; codes="$codes $STATUS"; [ "$STATUS" = 429 ] && LIMITED="$SOURCE"; done
+ok=0; [[ "$codes" == *429* ]] && [ "${LIMITED:-}" = catalyx-gateway ] && ok=1
+result "over the limit -> 429 from the gateway" "$ok" "codes:$codes"
+expect "other services keep their own limit"                    /$TA/core/status "$BOTH" 200 other
+
+echo "Published from the app (D42): a developer asks, an admin approves, the gateway serves it"
+SVC="acc-$STAMP-p"; REMOVE+=("$SVC")
+TARGET="http://catalyx-api.$NAMESPACE.svc.cluster.local:8080/api/"
 REQ="{\"name\":\"$SVC\",\"url\":\"$TARGET\",\"description\":\"acceptance test\",\"requestsPerMinute\":600}"
 
 api POST "" "$NOROLE" "$REQ"
@@ -131,8 +150,8 @@ api DELETE "/$SVC" "$BOTH"
 ok=0; [ "$STATUS" = 204 ] && ok=1; result "an admin may remove it -> 204" "$ok" "HTTP $STATUS"
 wait_for "/$SVC/core/status" dev_token 404; ok=0; [ "$STATUS" = 404 ] && [ "$SOURCE" = catalyx-gateway ] && ok=1
 result "removed service is gone from the gateway -> 404" "$ok" "HTTP $STATUS from $SOURCE"
-api DELETE "/catalyx-test" "$BOTH"
-ok=0; [ "$STATUS" = 409 ] && ok=1; result "a service from values.yaml cannot be removed in the app -> 409" "$ok" "HTTP $STATUS"
+api DELETE "/hello" "$BOTH"
+ok=0; [ "$STATUS" = 409 ] && ok=1; result "a service from values.yaml (hello) cannot be removed -> 409" "$ok" "HTTP $STATUS"
 
 echo "Sample app hello (D44): installed with Catalyx, every developer may call it"
 expect "no token -> 401 from the gateway"                       /hello/                   ""        401 catalyx-gateway
@@ -167,8 +186,8 @@ req() { echo "{\"name\":\"$1\",\"services\":[$2],\"validDays\":$3,\"description\
 
 capi POST "" "$NOROLE" "$(req "$TOK" '"hello"' 1)"
 ok=0; [ "$STATUS" = 403 ] && ok=1; result "user without a Catalyx role cannot make one" "$ok" "HTTP $STATUS"
-capi POST "" "$DEV" "$(req "$TOK" '"catalyx-test"' 1)"
-ok=0; [ "$STATUS" = 403 ] && ok=1; result "nor for an app they may not call (dev1, catalyx-test)" "$ok" "HTTP $STATUS $(jq -r '.message // empty' <<<"$BODY")"
+capi POST "" "$DEV" "$(req "$TOK" "\"$TA\"" 1)"
+ok=0; [ "$STATUS" = 403 ] && ok=1; result "nor for an app they may not call (dev1, $TA)" "$ok" "HTTP $STATUS $(jq -r '.message // empty' <<<"$BODY")"
 capi POST "" "$DEV" "$(req "$TOK" '"hello"' 1)"
 CXT="$(jq -r '.accessToken // empty' <<<"$BODY")"
 ok=0; [ "$STATUS" = 201 ] && [[ "$CXT" == cxt_* ]] && [ ${#CXT} = 47 ] && [ "$(jq -r .credential.tokenStart <<<"$BODY")" = "${CXT:0:10}" ] && ok=1
@@ -180,7 +199,7 @@ result "the list shows it, never the token" "$ok" ""
 call /hello/ "$CXT"
 ok=0; [ "$STATUS" = 200 ] && [ "$(jq -r .caller.client <<<"$BODY")" = "cred-$TOK" ] && ok=1
 result "the token calls hello -> 200; hello got a Keycloak JWT" "$ok" "HTTP $STATUS client=$(jq -r '.caller.client // "?"' <<<"$BODY" 2>/dev/null)"
-expect "an app it was not made for -> 403"                      /catalyx-test/core/status "$CXT" 403 catalyx-gateway
+expect "an app it was not made for -> 403"                      /$TA/core/status "$CXT" 403 catalyx-gateway
 expect "an unknown cxt_ token -> 401"                           /hello/ "cxt_${CXT:4:20}nope" 401 catalyx-gateway
 ok=0; [ "$(jq -r .error <<<"$BODY")" = "unknown access token" ] && ok=1; result "  ...saying why" "$ok" "$(jq -r .error <<<"$BODY" 2>/dev/null)"
 t0=$(date +%s%N); for _ in 1 2 3 4 5 6 7 8 9 10; do call /hello/ "$CXT"; done; t1=$(date +%s%N)
@@ -198,13 +217,13 @@ ok=0; [ "$(jq -r .error <<<"$BODY")" = "access token revoked" ] && ok=1; result 
 capi DELETE "/$TOK" "$DEV"
 ok=0; [ "$STATUS" = 409 ] && ok=1; result "delete waits until its last JWT expired -> 409" "$ok" "$(jq -r '.message // empty' <<<"$BODY")"
 
-capi POST "" "$BOTH" "$(req "$TOK-n" '"hello","catalyx-test"' 0)"
+capi POST "" "$BOTH" "$(req "$TOK-n" "\"hello\",\"$TA\"" 0)"
 NOEXP="$(jq -r '.accessToken // empty' <<<"$BODY")"
 ok=0; [ "$STATUS" = 201 ] && [ "$(jq -r .credential.expiresAt <<<"$BODY")" = null ] && ok=1
 result "a token with no end date (both1, two apps)" "$ok" "HTTP $STATUS"
-call /catalyx-test/core/status "$NOEXP"; a=$STATUS; call /hello/ "$NOEXP"
+call /$TA/core/status "$NOEXP"; a=$STATUS; call /hello/ "$NOEXP"
 ok=0; [ "$a" = 401 ] && [ "$STATUS" = 200 ] && ok=1
-result "  ...passes the gateway to both apps" "$ok" "catalyx-test $a (the API's own check), hello $STATUS"
+result "  ...passes the gateway to both apps" "$ok" "$TA $a (the API's own check), hello $STATUS"
 capi POST "/$TOK-n/revoke" "$BOTH"; capi GET "" "$DEV"
 ok=0; ! jq -e --arg n "$TOK-n" '.credentials[] | select(.name==$n)' <<<"$BODY" >/dev/null && ok=1
 result "another developer does not see it" "$ok" ""
@@ -238,7 +257,7 @@ kc() { # method path [json] -> KC_STATUS, KC_BODY (as admin1)
 }
 client_uuid() { kc GET "/clients?clientId=$1"; jq -r '.[0].id // empty' <<<"$KC_BODY"; }
 role_json() { kc GET "/clients/$1/roles/$2"; jq -c '[{id, name}]' <<<"$KC_BODY"; }
-API_UUID="$(client_uuid catalyx-api)"; TEST_UUID="$(client_uuid catalyx-acceptance-service)"
+API_UUID="$(client_uuid catalyx-api)"; TEST_UUID="$(client_uuid "svc-$TA")"
 DEV_ROLE="$(role_json "$API_UUID" catalyx-developer)"; ADMIN_ROLE="$(role_json "$API_UUID" catalyx-admin)"
 INVOKE_ROLE="$(role_json "$TEST_UUID" invoke)"
 kc GET '/users?username=dev1&exact=true'; DEV_ID="$(jq -r '.[0].id' <<<"$KC_BODY")"
@@ -269,8 +288,8 @@ declare -A MADE   # token name -> "owner token|apps"
 MADE=(
   ["$O-off"]="$(token "$O-off")|\"hello\""
   ["$O-del"]="$(token "$O-del")|\"hello\""
-  ["$O-adm"]="$(token "$O-adm")|\"catalyx-test\""
-  ["$O-inv"]="$(token dev1)|\"catalyx-test\""
+  ["$O-adm"]="$(token "$O-adm")|\"$TA\""
+  ["$O-inv"]="$(token dev1)|\"$TA\""
   ["$O-svc"]="$(token dev1)|\"$OSVC\""
   ["$O-keep"]="$(token both1)|\"hello\""
 )
@@ -297,7 +316,7 @@ want() { case "$1" in
   "$O-off") echo "the owner's account is disabled" ;;
   "$O-del") echo "the owner's account was deleted" ;;
   "$O-adm") echo "the owner is no longer a Catalyx admin" ;;
-  "$O-inv") echo "the owner may no longer call catalyx-test" ;;
+  "$O-inv") echo "the owner may no longer call $TA" ;;
   "$O-svc") echo "$O-svc is no longer published" ;;
 esac; }
 waited=0
@@ -316,14 +335,14 @@ got="$(jq -r --arg n "$O-keep" '.credentials[] | select(.name==$n) | .status' <<
 ok=0; [ "$got" = active ] && ok=1; result "  the token whose owner kept access stays active" "$ok" "$got"
 expect "  a call with the disabled owner's token -> 401" /hello/ "$OFF_CXT" 401 catalyx-gateway
 ok=0; [ "$(jq -r .error <<<"$BODY")" = "access token revoked" ] && ok=1; result "    ...saying why" "$ok" "$(jq -r .error <<<"$BODY" 2>/dev/null)"
-capi POST "/$O-keep/revoke" "$BOTH"
+capi POST "/$O-keep/revoke" "$(token both1)"
 fi
 
 if [ -z "${SKIP_EXPIRY:-}" ]; then
   SHORT="$(token both1 catalyx-acceptance-expiry)"
   echo "  ...  waiting 18s for a 10s token to expire (the gateway allows 5s skew)"
   sleep 18
-  expect "expired token -> 401" /catalyx-test/core/status "$SHORT" 401 catalyx-gateway
+  expect "expired token -> 401" /$TA/core/status "$SHORT" 401 catalyx-gateway
 fi
 
 echo

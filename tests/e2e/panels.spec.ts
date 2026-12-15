@@ -190,7 +190,6 @@ test("developer makes an access token, tries it in the Playground and revokes it
   await signIn(page, "dev1");
   await page.getByTestId("nav-tokens").click();
   await expect(page.getByTestId("access-tokens")).toBeVisible();
-  await expect(page.getByTestId("token-service-catalyx-test")).toBeVisible(); // listed; the API decides who may use it
   await page.getByTestId("token-name").fill(name);
   await page.getByTestId("token-service-hello").check();
   await expect(page.getByTestId("token-rpm")).toHaveValue("600");

@@ -189,7 +189,7 @@ What the realm `catalyx` contains:
 | Roles | `catalyx-developer`, `catalyx-admin`, `catalyx-model-host` ([access.md](access.md)) |
 | Group `catalyx-admins` | Catalyx admins: the `catalyx-admin` role plus user management in this realm |
 | Admin events | On, with details, kept 90 days: every permission change is recorded |
-| Test users and clients | `dev1`, `admin1`, `both1`, `norole1` and the `catalyx-acceptance*` clients (`catalyx-acceptance-service` stands for a published service; `both1` holds its role `invoke`), only with `testUsers=true` |
+| Test users and clients | `dev1`, `admin1`, `both1`, `norole1` and the `catalyx-acceptance*` clients, only with `testUsers=true`. The tests publish the services they need through the API and remove them |
 
 ### PostgreSQL: `catalyx-postgres`
 

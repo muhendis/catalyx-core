@@ -87,7 +87,7 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
 - **API health on port 8081**, not in the Service, never routed. The gateway does the same (`/ready`, metrics on 8081; Envoy admin on 127.0.0.1 only).
 - **API gateway = Envoy in our namespace (D41)**, no Istio/kgateway/CRDs. Services at `/gateway/<name>/`; Envoy checks
   token + the service's audience (Keycloak client `<name>` with role `invoke`) + rate limit, forwards the token. Its
-  own answers carry `"source":"catalyx-gateway"`. `testUsers` adds test services `catalyx-test*` → catalyx-api.
+  own answers carry `"source":"catalyx-gateway"`. The acceptance tests publish their own services through the API (`acc-*`) and remove them; no test services in the chart.
 - **Services published from the app live in Keycloak (D42)**: client `svc-<name>`, role `invoke`, attributes
   `catalyx.gateway.*`; the API changes them as its service account (`catalyx-api`, confidential, Secret key
   `api-client-secret`). Envoy polls routes/clusters from the API over REST xDS on port 8082 (gateway pods only);
