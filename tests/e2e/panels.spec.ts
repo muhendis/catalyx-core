@@ -194,7 +194,7 @@ test("developer makes an access token, tries it in the Playground and revokes it
   await page.getByTestId("token-name").fill(name);
   await page.getByTestId("token-service-hello").check();
   await expect(page.getByTestId("token-rpm")).toHaveValue("600");
-  await page.getByTestId("token-rpm").selectOption("60");
+  await page.getByTestId("token-rpm").fill("60"); // typed: any whole number, 0 = none of its own
   await page.getByTestId("token-submit").click();
 
   // Shown once.

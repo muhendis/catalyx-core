@@ -31,8 +31,9 @@ export function CopyButton({ text, testId }: { text: string; testId?: string }) 
 }
 
 const EMPTY = { name: "", description: "", services: [] as string[], days: "90", rpm: "600" };
-/** Requests a minute an access token may make, to pick from; 0 = no limit of its own. */
+/** Suggestions for an access token's requests a minute; any whole number up to MAX_RPM may be typed. */
 const RPM = [60, 300, 600, 1200, 6000];
+const MAX_RPM = 100_000;
 
 const limit = (rpm: number) => (rpm > 0 ? `${rpm.toLocaleString()}/min` : "No limit");
 
@@ -201,15 +202,24 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
           </label>
           <label className="field">
             Requests per minute
-            <select data-testid="token-rpm" value={form.rpm} onChange={(e) => setForm({ ...form, rpm: e.target.value })}>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={MAX_RPM}
+              step={1}
+              required
+              list="token-rpm-picks"
+              data-testid="token-rpm"
+              value={form.rpm}
+              onChange={(e) => setForm({ ...form, rpm: e.target.value })}
+            />
+            <datalist id="token-rpm-picks">
               {RPM.map((r) => (
-                <option key={r} value={r}>
-                  {r.toLocaleString()} a minute
-                </option>
+                <option key={r} value={r} />
               ))}
-              <option value="0">no limit of its own</option>
-            </select>
-            <small>Over it, the gateway answers 429 with Retry-After. Each app's own limit still applies.</small>
+            </datalist>
+            <small>0 to {MAX_RPM.toLocaleString()}; 0 = no limit of its own. Over it, the gateway answers 429 with Retry-After; each app's own limit still applies.</small>
           </label>
           <div className="form-actions span-all">
             <button className="btn btn-primary" type="submit" disabled={sending || form.services.length === 0} data-testid="token-submit">
