@@ -1142,6 +1142,7 @@ button.banner:hover { border-color: var(--busy-dot); }
 .secret-head > small { flex: 1 1 18rem; }
 .secret-head small { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
 .secret-value { display: block; padding: 0.6rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-wrap: anywhere; word-break: break-all; max-height: 9rem; overflow-y: auto; }
+code.secret-value { white-space: normal; } /* long secrets and URLs wrap; inline code does not */
 .token-list { display: flex; flex-direction: column; gap: 0.5rem; }
 .tbl-inner { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .tbl-inner th, .tbl-inner td { padding: 0.5rem 0.75rem; }
