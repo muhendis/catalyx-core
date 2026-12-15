@@ -58,6 +58,7 @@ claims() { local p; p="$(cut -d. -f2 <<<"$1" | tr '_-' '/+')"; while [ $(( ${#p}
 aud="$(claims "$BOTH" | jq -c '.aud' 2>/dev/null)"
 
 echo "Routing"
+expect "gateway root answers (up check, no token)"              /                         ""     200 catalyx-gateway
 expect "unknown service -> 404"                                 /no-such-service/x        ""     404 catalyx-gateway
 expect "path traversal stays in the gateway (../)"              /catalyx-test/../nope/x   "$BOTH" 404 catalyx-gateway --path-as-is
 

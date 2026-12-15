@@ -208,14 +208,14 @@ interface System {
 type GatewayState = "checking" | "ok" | "absent" | "bad";
 
 /**
- * Is the API gateway answering at /gateway/? It answers an unknown path with its own JSON 404
- * ("source":"catalyx-gateway"); without the gateway the web app answers the path instead.
+ * Is the API gateway answering at /gateway/? It answers its root with {"status":"ok","source":
+ * "catalyx-gateway"}; without the gateway the web app answers the path instead.
  */
 async function checkGateway(): Promise<GatewayState> {
   try {
     const r = await fetch("/gateway/", { cache: "no-store" });
     const body = (await r.json().catch(() => null)) as { source?: string } | null;
-    if (body?.source === "catalyx-gateway") return "ok";
+    if (r.ok && body?.source === "catalyx-gateway") return "ok";
     return r.ok ? "absent" : "bad";
   } catch {
     return "bad";

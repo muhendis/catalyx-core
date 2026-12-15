@@ -76,15 +76,19 @@ static_resources:
                           subject: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:payload:sub)%"
                           duration_ms: "%DURATION%"
                           request_id: "%REQ(X-REQUEST-ID)%"
-                # Envoy's own answers (401, 403, 404, 429, 503) are JSON marked with their source,
+                # Envoy's own errors (401, 403, 404, 429, 503) are JSON marked with their source,
                 # like the API's ("source":"catalyx-api"); a service's answers pass unchanged.
                 local_reply_config:
-                  body_format:
-                    content_type: application/json
-                    json_format:
-                      error: "%LOCAL_REPLY_BODY%"
-                      status: "%RESPONSE_CODE%"
-                      source: catalyx-gateway
+                  mappers:
+                    - filter:
+                        status_code_filter:
+                          comparison: { op: GE, value: { default_value: 400, runtime_key: local_reply_error_from } }
+                      body_format_override:
+                        content_type: application/json
+                        json_format:
+                          error: "%LOCAL_REPLY_BODY%"
+                          status: "%RESPONSE_CODE%"
+                          source: catalyx-gateway
                 route_config:
                   name: gateway
                   virtual_hosts:
@@ -112,6 +116,11 @@ static_resources:
                               filter_enforced: { runtime_key: ratelimit_enforced, default_value: { numerator: 100, denominator: HUNDRED } }
                             {{- end }}
                         {{- end }}
+                        # Up check for browsers and monitors: no token, no service behind it.
+                        - match: { path: /gateway/ }
+                          direct_response: { status: 200, body: { inline_string: '{"status":"ok","source":"catalyx-gateway"}' } }
+                          response_headers_to_add:
+                            - { header: { key: content-type, value: application/json }, append_action: OVERWRITE_IF_EXISTS_OR_ADD }
                         - match: { prefix: / }
                           direct_response: { status: 404, body: { inline_string: "no such service" } }
                 http_filters:

@@ -32,6 +32,7 @@ sequenceDiagram
 
 | The gateway answers | When | Body |
 | --- | --- | --- |
+| `200` | `GET /gateway/`: an up check for browsers and monitors, no token needed | `{"status":"ok","source":"catalyx-gateway"}` |
 | `404` | No service of that name | `{"error":"no such service","source":"catalyx-gateway",...}` |
 | `401` | No token, a malformed or forged token, a wrong issuer, or an expired token | `{"error":"Jwt is missing",...,"source":"catalyx-gateway"}` and similar |
 | `403` | A valid token without the service's audience: the caller lacks the service's role | `{"error":"Audiences in Jwt are not allowed",...,"source":"catalyx-gateway"}` |
@@ -128,7 +129,7 @@ A service that is published should not also be reachable around the gateway:
 | Exposure | Path `/gateway` of Ingress `catalyx-app`, so TLS and the address are the same as the app's |
 | Health | `GET /ready` on port 8081 (readiness and liveness). Port 8081 is not in the Service |
 | Metrics | `GET /stats/prometheus` on port 8081 of each pod |
-| Keycloak's keys | From the in-cluster Service `catalyx-keycloak:8080`, cached 5 minutes, fetched again every 5 s while missing |
+| Keycloak's keys | From the in-cluster Service `catalyx-keycloak:8080`, cached 5 minutes. While Keycloak is unreachable (for example while it restarts) the gateway answers `401` and tries again 5 s after each failed fetch |
 | Image | `docker.io/envoyproxy/envoy:distroless-v1.40.2` (`gateway.image`): no shell, runs as any non-root user ID, read-only root filesystem |
 | Turn it off | `gateway.enabled: false` |
 | Tests | `tests/acceptance/gateway.sh` (needs `testUsers=true`, which publishes two test services in front of the API), part of `make test` |
