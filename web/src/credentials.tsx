@@ -7,7 +7,7 @@ import { callApi, errorText, sendApi, type Credential, type GatewayService, type
 import { CopyIcon, KeyIcon, PlayIcon, PlusIcon, RefreshIcon } from "./icons";
 import { Card, PageHead, StatePill, Tag, type Tone } from "./ui";
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : "—");
 const TONE: Record<Credential["status"], Tone> = { active: "ok", expired: "idle", revoked: "bad" };
 const LABEL: Record<Credential["status"], string> = { active: "Active", expired: "Expired", revoked: "Revoked" };
 
@@ -79,6 +79,13 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
   const [sending, setSending] = useState(false);
   const [created, setCreated] = useState<Issued | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // The private CA of this address, when the cluster serves one at /ca.crt (ingress.caSecret, D45).
+  const [hasCa, setHasCa] = useState(false);
+  useEffect(() => {
+    fetch("/ca.crt", { method: "HEAD", cache: "no-store" })
+      .then((r) => setHasCa(r.ok))
+      .catch(() => setHasCa(false));
+  }, []);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -157,8 +164,10 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
   const origin = window.location.origin;
   const example = created
     ? [
-        tokenCommand(created.tokenUrl, created.clientId, created.clientSecret, false),
-        ...created.credential.services.map((s) => `curl -H "Authorization: Bearer $TOKEN" ${origin}/gateway/${s}/`),
+        tokenCommand(created.tokenUrl, created.clientId, created.clientSecret, hasCa),
+        ...created.credential.services.map(
+          (s) => `curl -H "Authorization: Bearer $TOKEN"${hasCa ? " --cacert catalyx-ca.crt" : ""} ${origin}/gateway/${s}/`,
+        ),
       ].join("\n")
     : "";
   return (
@@ -187,6 +196,16 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
             <small className="muted">
               The program sends these to the token URL (grant type client_credentials), gets a token for 5 minutes and calls the
               gateway with it. OAuth2 libraries do this and the renewal for you.
+              {hasCa && (
+                <>
+                  {" "}
+                  This address uses a private certificate authority:{" "}
+                  <a href="/ca.crt" download="catalyx-ca.crt" data-testid="access-token-ca">
+                    download the CA certificate
+                  </a>{" "}
+                  for <code>--cacert catalyx-ca.crt</code>.
+                </>
+              )}
             </small>
             <pre className="snippet pg-curl">{example}</pre>
             <div className="form-actions">
@@ -291,7 +310,7 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
       )}
       {list && (
         <div className="tbl-wrap">
-          <table className="tbl">
+          <table className="tbl tbl-tokens">
             <thead>
               <tr>
                 <th>Token</th>
