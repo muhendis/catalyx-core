@@ -44,6 +44,7 @@ ingress controller with a certificate and a default StorageClass; the full guide
 | --- | --- |
 | [Overview](docs/overview.md) | Know what Catalyx Core is, what it does today and what comes next |
 | [Architecture](docs/architecture.md) | Understand the design: components, request flow, security model, Kubernetes objects |
+| [Diagrams](docs/diagrams.md) | See the parts and every flow as pictures |
 | [Install](docs/install.md) | Install, check, upgrade or remove it on K3s, Kubernetes or OpenShift |
 | [OpenShift](docs/openshift.md) | Install on OpenShift step by step |
 | [Access](docs/access.md) | Grant permissions, make admins, add a new role |

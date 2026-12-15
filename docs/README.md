@@ -4,6 +4,7 @@
 | --- | --- |
 | [overview.md](overview.md) | Know what Catalyx Core is, what it does today and what comes next |
 | [architecture.md](architecture.md) | Understand the design: components, request flow, security model, Kubernetes objects |
+| [diagrams.md](diagrams.md) | See the parts and every flow as pictures: sign-in, calls through the gateway, access tokens, publishing, builds |
 | [install.md](install.md) | Install, check, upgrade or remove it on K3s, Kubernetes or OpenShift |
 | [openshift.md](openshift.md) | Install on OpenShift step by step |
 | [access.md](access.md) | Grant permissions, make admins, add a new role |
@@ -17,7 +18,7 @@ Where to start:
 
 | You are | Start with |
 | --- | --- |
-| New to the project | [overview.md](overview.md), then [architecture.md](architecture.md) |
+| New to the project | [overview.md](overview.md), [diagrams.md](diagrams.md), then [architecture.md](architecture.md) |
 | Installing it | [install.md](install.md) |
 | A Catalyx admin | [access.md](access.md) |
 | Calling or publishing an API | [gateway.md](gateway.md) |

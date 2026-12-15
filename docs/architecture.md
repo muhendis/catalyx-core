@@ -1,7 +1,8 @@
 # Architecture
 
 The high-level design of Catalyx Core: the parts, how a request flows through them, and why each part is
-built the way it is. The reasons behind each choice are recorded in [decisions.md](decisions.md).
+built the way it is. The reasons behind each choice are recorded in [decisions.md](decisions.md); every flow
+as a picture is in [diagrams.md](diagrams.md).
 
 ## The big picture
 
