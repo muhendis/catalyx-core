@@ -89,13 +89,23 @@ impl Keycloak {
         Ok(t.access_token)
     }
 
+    /// One admin API request. On 401 the cached token is dropped and the request sent once more with a
+    /// new one: Keycloak may have restarted, or the client's scopes or roles changed since it was issued.
     async fn call(&self, method: Method, path: &str, body: Option<&Value>) -> Result<reqwest::Response> {
         let url = format!("{}/admin/realms/{}{}", self.base, self.realm, path);
-        let mut req = self.http.request(method, url).bearer_auth(self.token().await?);
-        if let Some(b) = body {
-            req = req.json(b);
+        let send = |token: String| {
+            let mut req = self.http.request(method.clone(), &url).bearer_auth(token);
+            if let Some(b) = body {
+                req = req.json(b);
+            }
+            req.send()
+        };
+        let res = send(self.token().await?).await.with_context(|| format!("Keycloak admin {path}"))?;
+        if res.status() != StatusCode::UNAUTHORIZED {
+            return Ok(res);
         }
-        req.send().await.with_context(|| format!("Keycloak admin {path}"))
+        *self.token.lock().await = None;
+        send(self.token().await?).await.with_context(|| format!("Keycloak admin {path}"))
     }
 
     async fn expect_ok(res: reqwest::Response, what: &str) -> Result<reqwest::Response> {

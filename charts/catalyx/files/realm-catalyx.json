@@ -25,7 +25,17 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
       "clientAuthenticatorType": "client-secret",
-      "secret": "${CATALYX_API_CLIENT_SECRET}"
+      "secret": "${CATALYX_API_CLIENT_SECRET}",
+      "defaultClientScopes": [
+        "basic",
+        "roles",
+        "profile",
+        "email",
+        "web-origins",
+        "acr",
+        "service_account",
+        "kc-admin-api"
+      ]
     },
     {
       "clientId": "catalyx-web",
