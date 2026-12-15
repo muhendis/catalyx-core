@@ -1138,7 +1138,8 @@ button.banner:hover { border-color: var(--busy-dot); }
 .tag-list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .btn.danger { color: var(--bad); }
 .secret { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
-.secret-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.secret-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.secret-head > small { flex: 1 1 18rem; }
 .secret-head small { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
 .secret-value { display: block; padding: 0.6rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-wrap: anywhere; word-break: break-all; max-height: 9rem; overflow-y: auto; }
 .token-list { display: flex; flex-direction: column; gap: 0.5rem; }
