@@ -5,7 +5,7 @@ the controller's default certificate is used ("tls: [{}]" is OpenShift's documen
 */ -}}
 {{- $tls := ternary (list (dict "hosts" (list .Values.hosts.identity .Values.hosts.app) "secretName" .Values.ingress.tlsSecret)) (list dict) (ne .Values.ingress.tlsSecret "") -}}
 {{- range $name, $host := dict "keycloak" .Values.hosts.identity "app" .Values.hosts.app }}
-{{- if or (eq $name "keycloak") $.Values.web.enabled $.Values.api.enabled }}
+{{- if or (eq $name "keycloak") $.Values.web.enabled $.Values.api.enabled $.Values.gateway.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -29,6 +29,9 @@ spec:
           {{- else }}
           {{- if $.Values.api.enabled }}
           - { path: /api, pathType: Prefix, backend: { service: { name: catalyx-api, port: { name: http } } } }
+          {{- end }}
+          {{- if $.Values.gateway.enabled }}
+          - { path: /gateway, pathType: Prefix, backend: { service: { name: catalyx-gateway, port: { name: http } } } }
           {{- end }}
           {{- if $.Values.web.enabled }}
           - { path: /, pathType: Prefix, backend: { service: { name: catalyx-web, port: { name: http } } } }

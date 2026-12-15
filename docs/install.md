@@ -102,7 +102,7 @@ The first install takes a few minutes, mostly Keycloak's first start.
 ## 4. Check it
 
 ```bash
-helm test catalyx -n ai-platfom-poc      # from inside the cluster: Keycloak, API and web answer correctly
+helm test catalyx -n ai-platfom-poc      # from inside the cluster: Keycloak, API, gateway and web answer correctly
 helm status catalyx -n ai-platfom-poc    # the addresses and where the passwords are
 ```
 

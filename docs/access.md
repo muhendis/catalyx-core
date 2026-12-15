@@ -16,6 +16,9 @@ Keycloak puts the user's roles into their token, and the API checks them on ever
 
 A user can have any combination. A user with none sees "No access" after signing in.
 
+Services published behind the API gateway have a role each: `invoke` of the Keycloak client named after the
+service. Granting and revoking it works the same way as below; [gateway.md](gateway.md) has the details.
+
 ## Who is who
 
 | Person | Is | Can |

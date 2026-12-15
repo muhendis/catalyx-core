@@ -13,6 +13,8 @@ flowchart LR
     ing["Ingress<br/>catalyx-app · catalyx-keycloak"]
     web["Web UI<br/>catalyx-web"]
     api["API<br/>catalyx-api"]
+    gw["API gateway<br/>catalyx-gateway"]
+    svc["Published services<br/>(any namespace)"]
     kc["Keycloak<br/>catalyx-keycloak"]
     pg[("PostgreSQL<br/>catalyx-postgres")]
     bk["Nightly backup<br/>catalyx-postgres-backup"]
@@ -20,6 +22,9 @@ flowchart LR
 
     ing -- "app address /" --> web
     ing -- "app address /api" --> api
+    ing -- "app address /gateway" --> gw
+    gw --> svc
+    gw -. "signing keys" .-> kc
     ing -- "identity address" --> kc
     api -. "signing keys" .-> kc
     kc --> pg
@@ -28,19 +33,21 @@ flowchart LR
   end
 ```
 
-Five parts, each with one job:
+Six parts, each with one job:
 
 | Part | Job |
 | --- | --- |
 | Web UI (React) | The chat-first app in the browser, the admin console (D40), and preview screens with sample data (D38) |
-| API (Rust) | The only place that decides who may do what |
+| API (Rust) | Decides who may do what in Catalyx itself |
+| API gateway (Envoy) | Checks every call to a published service: token, the service's permission, rate limit ([gateway.md](gateway.md)) |
 | Keycloak | Sign-in, users, roles and tokens (OpenID Connect) |
 | PostgreSQL | Keycloak's data |
 | Backup job | A nightly copy of the database |
 
 Two web addresses lead into the cluster:
 
-- **App address** (for example `catalyx.example.com`): the web UI, and the API under `/api`.
+- **App address** (for example `catalyx.example.com`): the web UI, the API under `/api`, and the published
+  services under `/gateway/<service>/`.
 - **Identity address** (for example `id.example.com`): Keycloak's sign-in pages and admin consoles.
 
 ## How a request flows
@@ -81,13 +88,14 @@ every role again on every request; hiding a button is never the security.
 | --- | --- |
 | Who signs users in? | Keycloak, realm `catalyx` |
 | Where are roles stored? | In Keycloak, as client roles of `catalyx-api` ([access.md](access.md)) |
-| Who enforces roles? | The API, on every request. Nothing in front of it (ingress, router) is trusted |
+| Who enforces roles? | The API, on every request. Nothing in front of it (ingress, router) is trusted. For a published service, the gateway checks who may call it and the service checks the rest |
 | How does the API trust a token? | RS256 signature checked against Keycloak's public keys, fetched from the in-cluster Service `catalyx-keycloak:8080` (cached, refreshed every 5 minutes and when a token names an unknown key) |
 | Who can grant permissions? | Members of group `catalyx-admins`, in the `catalyx` realm's admin console |
 | Who can change Keycloak itself? | The super admin `catalyx-kc-admin` (master realm) |
 | Is every change recorded? | Yes: Keycloak admin events, kept 90 days |
 | Where are passwords? | Only in a Secret: `catalyx-secrets`, or your own Secret named in `passwords.existingSecret` |
 | Who can reach the database? | Only Keycloak and the backup job (NetworkPolicy) |
+| Who may call a published service? | Whoever holds the service's Keycloak role `invoke`; the gateway checks the token for the service's audience ([gateway.md](gateway.md)) |
 
 ## The components
 
@@ -99,7 +107,7 @@ and what is different on OpenShift.
 | | |
 | --- | --- |
 | Solves | Brings HTTPS traffic from outside the cluster to the right service, by address and path |
-| Runs as | Ingress `catalyx-app` (`/api` → API, `/` → web) and Ingress `catalyx-keycloak` (→ Keycloak) |
+| Runs as | Ingress `catalyx-app` (`/api` → API, `/gateway` → API gateway, `/` → web) and Ingress `catalyx-keycloak` (→ Keycloak) |
 | Why this way | Ingress is the one exposure object that every cluster serves with only namespace rights. Gateway API needs a GatewayClass that a cluster-admin installs on OpenShift; a Route exists only on OpenShift. TLS ends at the ingress controller: `tls: [{}]` means "use the controller's default certificate", so the chart holds no certificates. `ingress.tlsSecret` names one when a cluster has no default |
 | On OpenShift | The router turns each Ingress into edge Routes (one per path) on the router's wildcard certificate, with `http` redirected to `https`. The annotation `route.openshift.io/termination: edge` asks for that; other controllers ignore it. `oc get routes` shows them |
 
@@ -130,6 +138,15 @@ Endpoints today:
 | `GET /api/models/status` | `catalyx-model-host` | Confirms the caller may host models; the model endpoints will need the same role |
 | `GET /healthz`, `GET /readyz` (port 8081) | none | Liveness; readiness (ready once the keys are loaded) |
 
+### API gateway: `catalyx-gateway`
+
+| | |
+| --- | --- |
+| Solves | One checked way in for the services Catalyx publishes: who may call which service, and how often |
+| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-gateway-config` (Envoy's configuration, rendered from `gateway.services`); image `docker.io/envoyproxy/envoy:distroless-v1.40.2`. Health (`/ready`) and metrics (`/stats/prometheus`) on port 8081, which is not in the Service; Envoy's admin interface listens on 127.0.0.1 only |
+| Why this way | Envoy checks the token (signature with Keycloak's keys from the in-cluster Service, issuer, expiry), the service's audience and the service's rate limit, then forwards the request with the token. It is a plain Deployment, so it needs no CRDs, cluster roles or node agents, unlike Istio or kgateway (D41). Its own answers are JSON with `"source":"catalyx-gateway"`; the services' answers pass unchanged. One JSON log line per request names the calling client and user |
+| On OpenShift | Nothing different: runs as the assigned user ID, read-only root filesystem |
+
 ### Keycloak: `catalyx-keycloak`
 
 | | |
@@ -148,7 +165,7 @@ What the realm `catalyx` contains:
 | Roles | `catalyx-developer`, `catalyx-admin`, `catalyx-model-host` ([access.md](access.md)) |
 | Group `catalyx-admins` | Catalyx admins: the `catalyx-admin` role plus user management in this realm |
 | Admin events | On, with details, kept 90 days: every permission change is recorded |
-| Test users and clients | `dev1`, `admin1`, `both1`, `norole1` and the `catalyx-acceptance*` clients, only with `testUsers=true` |
+| Test users and clients | `dev1`, `admin1`, `both1`, `norole1` and the `catalyx-acceptance*` clients (`catalyx-acceptance-service` stands for a published service; `both1` holds its role `invoke`), only with `testUsers=true` |
 
 ### PostgreSQL: `catalyx-postgres`
 
@@ -173,7 +190,7 @@ What the realm `catalyx` contains:
 | | |
 | --- | --- |
 | Solves | Keeping configuration out of the images, and passwords out of configuration |
-| Runs as | ConfigMaps (`catalyx-database`, `catalyx-keycloak-config`, `catalyx-api-config`, `catalyx-web-config`, `catalyx-keycloak-realm`, `catalyx-info`) and Secret `catalyx-secrets` |
+| Runs as | ConfigMaps (`catalyx-database`, `catalyx-keycloak-config`, `catalyx-api-config`, `catalyx-web-config`, `catalyx-gateway-config`, `catalyx-keycloak-realm`, `catalyx-info`) and Secret `catalyx-secrets` |
 | Why this way | The same images run everywhere; each pod reads its settings from its own ConfigMap (`envFrom`) and its passwords from the Secret only. Each pod carries a checksum of its settings, so changing them restarts exactly the pods that use them. In production the passwords come from a Secret you manage (`passwords.existingSecret`, filled by Vault or External Secrets); the install stops if that Secret lacks a key. `catalyx-info` holds the addresses for the tests and scripts |
 | On OpenShift | Nothing different |
 
@@ -204,6 +221,7 @@ Everything the chart creates, all named `catalyx-…` (one Catalyx per namespace
 | Ingress | `catalyx-app`, `catalyx-keycloak` | The way in |
 | Deployment, Service | `catalyx-web` | Web UI |
 | Deployment, Service | `catalyx-api` | API |
+| Deployment, Service, ConfigMap | `catalyx-gateway`, `catalyx-gateway-config` | API gateway |
 | Deployment, Service | `catalyx-keycloak`, `catalyx-keycloak-management` | Keycloak |
 | Job (after install/upgrade) | `catalyx-keycloak-admin` | Keycloak: permanent admin |
 | StatefulSet, Service, PVC | `catalyx-postgres`, `data-catalyx-postgres-0` | PostgreSQL (PVC kept on uninstall) |
@@ -211,7 +229,7 @@ Everything the chart creates, all named `catalyx-…` (one Catalyx per namespace
 | CronJob, PVC | `catalyx-postgres-backup` | Backup (PVC kept on uninstall) |
 | Secret | `catalyx-secrets` | Passwords (not with `passwords.existingSecret`) |
 | ConfigMap | `catalyx-database`, `catalyx-keycloak-config`, `catalyx-keycloak-realm`, `catalyx-api-config`, `catalyx-web-config`, `catalyx-info` | Settings |
-| PodDisruptionBudget | `catalyx-api`, `catalyx-web`, `catalyx-keycloak` | Only for components with more than one replica |
+| PodDisruptionBudget | `catalyx-api`, `catalyx-web`, `catalyx-gateway`, `catalyx-keycloak` | Only for components with more than one replica |
 | Pod (`helm test` only) | `catalyx-smoke-test` | Install check |
 
 ## Platform pieces outside the chart

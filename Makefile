@@ -25,7 +25,9 @@ deploy:
 	  --wait --timeout 15m
 test:
 	tests/acceptance/api.sh
-test-quick: ## without the 18 s expired-token wait
+	tests/acceptance/gateway.sh
+test-quick: ## without the 18 s expired-token waits
 	tests/acceptance/api.sh --skip-expiry
+	tests/acceptance/gateway.sh --skip-expiry
 e2e:
 	tests/e2e/run.sh

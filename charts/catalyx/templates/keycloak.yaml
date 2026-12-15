@@ -5,6 +5,7 @@
 {{- $clients := list -}}
 {{- range $realm.clients }}{{ if not (hasPrefix "catalyx-acceptance" .clientId) }}{{ $clients = append $clients . }}{{ end }}{{ end -}}
 {{- $_ := set $realm "clients" $clients -}}
+{{- range $id, $_ := $realm.roles.client }}{{ if hasPrefix "catalyx-acceptance" $id }}{{ $_ := unset $realm.roles.client $id }}{{ end }}{{ end -}}
 {{- end -}}
 {{- $realmJson := toPrettyJson $realm -}}
 {{- $config := include (print $.Template.BasePath "/config.yaml") . | sha256sum -}}

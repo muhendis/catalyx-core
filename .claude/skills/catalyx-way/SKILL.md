@@ -23,7 +23,8 @@ that touches architecture.
   that works everywhere (an Ingress the cluster's default IngressClass serves, a default StorageClass, a
   Secret the user names) instead.
 - **Standard objects only.** No vendor CRDs, no subcharts that pin UIDs, no controllers: on OpenShift we are
-  namespace-admin only (D6, D30, D32). Things like Argo CD or KServe are the platform's job.
+  namespace-admin only (D6, D30, D32). Things like Argo CD or KServe are the platform's job. The same holds for
+  traffic: the API gateway is a plain Envoy Deployment in our namespace (D41), not Istio or kgateway.
 - **Pick the best practice yourself.** When a choice is technical, choose the production best practice, do it,
   and say why. Ask the owner only when the answer depends on something they control (company systems,
   cluster-admin rights, money, a product decision). When you ask, give numbered options with your
@@ -83,6 +84,14 @@ an acceptance test that proves 200 with the role and 403 without.
 Token and role checks stay in Rust: signature, `iss`, `aud`, `exp`, then the role. Error bodies carry
 `"source":"catalyx-api"`; the tests use it to tell the API's 401/403 from a router's. Build and test
 through `scripts/static-checks.sh --api` or the container command in `CLAUDE.md`.
+
+### A service behind the API gateway
+
+A published service is an entry in `gateway.services` (name, in-cluster `http://` URL, audience, limit) plus a
+Keycloak client named after the audience with the role `invoke`, in Git and in the live realm.
+`templates/_gateway.tpl` renders Envoy's configuration; `scripts/static-checks.sh` has Envoy validate it as an
+arbitrary UID. The gateway's own answers carry `"source":"catalyx-gateway"`; `tests/acceptance/gateway.sh`
+proves 404/401/403/200/429 through the ingress. How-to for others: `docs/gateway.md`.
 
 ### The web UI
 

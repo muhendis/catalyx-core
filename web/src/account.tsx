@@ -14,6 +14,7 @@ import {
   LayersIcon,
   LogOutIcon,
   RefreshIcon,
+  ShieldIcon,
 } from "./icons";
 import { Avatar, PageHead, StatePill, type Tone } from "./ui";
 
@@ -204,17 +205,38 @@ interface System {
   link?: { href: string; text: string };
 }
 
+type GatewayState = "checking" | "ok" | "absent" | "bad";
+
+/**
+ * Is the API gateway answering at /gateway/? It answers an unknown path with its own JSON 404
+ * ("source":"catalyx-gateway"); without the gateway the web app answers the path instead.
+ */
+async function checkGateway(): Promise<GatewayState> {
+  try {
+    const r = await fetch("/gateway/", { cache: "no-store" });
+    const body = (await r.json().catch(() => null)) as { source?: string } | null;
+    if (body?.source === "catalyx-gateway") return "ok";
+    return r.ok ? "absent" : "bad";
+  } catch {
+    return "bad";
+  }
+}
+
 /**
  * What Catalyx depends on, and whether it reaches it. Live: Keycloak and the API come from GET
- * /api/admin/status. Systems for deploying by chat are listed as not connected until their backend exists.
+ * /api/admin/status, the gateway from the browser. Systems for deploying by chat are listed as not
+ * connected until their backend exists.
  */
 export function ConnectedSystems({ user, cfg }: { user: User; cfg: RuntimeConfig }) {
   const [result, setResult] = useState<ApiResult | null>(null);
+  const [gateway, setGateway] = useState<GatewayState>("checking");
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     setBusy(true);
     try {
-      setResult(await callApi("/api/admin/status", user.access_token));
+      const [status, gw] = await Promise.all([callApi("/api/admin/status", user.access_token), checkGateway()]);
+      setResult(status);
+      setGateway(gw);
     } finally {
       setBusy(false);
     }
@@ -262,6 +284,26 @@ export function ConnectedSystems({ user, cfg }: { user: User; cfg: RuntimeConfig
         ["Version", body?.version ?? "—"],
         ["Commit", body ? <code key="c">{body.commit.slice(0, 12)}</code> : "—"],
         ["Environment", body?.environment ?? cfg.environment],
+      ],
+    },
+    {
+      id: "gateway",
+      icon: <ShieldIcon />,
+      name: "API gateway (Envoy)",
+      role: "Checks tokens and limits in front of published services",
+      ...toneState(
+        gateway === "ok"
+          ? ["ok", "Reachable"]
+          : gateway === "absent"
+            ? ["idle", "Not installed"]
+            : gateway === "bad"
+              ? ["bad", "Not reachable"]
+              : checking,
+      ),
+      rows: [
+        ["Address", <code key="a" className="truncate">{`${window.location.origin}/gateway/<service>/`}</code>],
+        ["Checks", "The token, the service's audience (a Keycloak role) and its rate limit"],
+        ["Services", <span key="s"><code>gateway.services</code> in values.yaml</span>],
       ],
     },
     {
@@ -321,7 +363,7 @@ export function ConnectedSystems({ user, cfg }: { user: User; cfg: RuntimeConfig
     <section className="stack" data-testid="connected-systems">
       <PageHead
         title="Connected systems"
-        text="What Catalyx depends on and whether it reaches it, checked live by the API. The systems that deploying by chat needs are listed until they are connected."
+        text="What Catalyx depends on and whether it reaches it, checked live. The systems that deploying by chat needs are listed until they are connected."
         actions={
           <button className="btn btn-ghost" onClick={load} disabled={busy}>
             <RefreshIcon width={14} height={14} className={busy ? "spin" : undefined} />

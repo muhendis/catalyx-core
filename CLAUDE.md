@@ -1,7 +1,7 @@
 # Catalyx Core
 
-A chat-first web app and an admin console behind Keycloak sign-in, a Rust/axum API and
-PostgreSQL, shipped as **one Helm chart** plus one small static values file per
+A chat-first web app and an admin console behind Keycloak sign-in, a Rust/axum API, an Envoy API
+gateway for published services, and PostgreSQL, shipped as **one Helm chart** plus one small static values file per
 environment. Target namespace `ai-platfom-poc` (spelled this
 way on purpose; do not "fix" it).
 
@@ -14,14 +14,14 @@ agreed with the owner, including the ones that look odd.
 |---|---|
 | `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes |
 | `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` landing page + app shell + panels, `src/ui.tsx` shared UI parts, `src/account.tsx` user menu + Connected systems (D39, D40), `src/preview/` preview screens with sample data (D38), `src/theme.ts` day/night, `src/icons.tsx` SVG icons, `src/styles.css` Vodafone palette |
-| `charts/catalyx/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm) |
+| `charts/catalyx/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm), `templates/_gateway.tpl` (Envoy config from `gateway.services`, D41) |
 | `scripts/infra-k3s.sh` | K3s platform only: Traefik (default IngressClass, HTTP→HTTPS) + wildcard TLS as its default certificate |
 | `scripts/build.sh` | Build + push api/web as `<REGISTRY>/catalyx-<app>:<commit>`, write `catalyx-<app>:<commit>` into `values.yaml` |
 | `scripts/build-openshift.sh` | Same on OpenShift: ImageStream + BuildConfig per image, source = `git archive` of the commit, tagged with the commit in the internal registry, same `values.yaml` line (D35, D36) |
 | `scripts/registry-local.sh` | Dev registry on 127.0.0.1:5000 |
-| `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/identity.sh`, `e2e/` (Playwright in a container) |
+| `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/gateway.sh`, `acceptance/identity.sh`, `e2e/` (Playwright in a container) |
 | `.claude/skills/catalyx-way/` | The way of working: decide like prod, no surprises, prove it (static checks → K3s loop → UI walk → image commit). `scripts/static-checks.sh` (read-only chart/web/API checks), `scripts/ui-walk.sh` (every screen transition and preview action, screenshots) |
-| `docs/` | `README.md` (index), `overview.md` (what it does today), `architecture.md` (design, objects), `install.md`, `openshift.md`, `access.md` (roles: grant, add a new one), `operations.md` (passwords, backup/restore, external DB, metrics), `development.md` (build, tests), `decisions.md` (why), `versions.md` (pins) |
+| `docs/` | `README.md` (index), `overview.md` (what it does today), `architecture.md` (design, objects), `install.md`, `openshift.md`, `access.md` (roles: grant, add a new one), `gateway.md` (publish a service, give access), `operations.md` (passwords, backup/restore, external DB, metrics), `development.md` (build, tests), `decisions.md` (why), `versions.md` (pins) |
 
 ## Install
 
@@ -83,7 +83,10 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
   `catalyx` realm; Catalyx admins grant permissions in the realm's own admin console. Admin events are on (90 days).
   Keycloak's admin API accepts tokens from its own clients (`admin-cli`, the console), not `catalyx-acceptance`.
 - **Issuer = public identity URL; JWKS from the in-cluster Service** `catalyx-keycloak:8080`.
-- **API health on port 8081**, not in the Service, never routed.
+- **API health on port 8081**, not in the Service, never routed. The gateway does the same (`/ready`, metrics on 8081; Envoy admin on 127.0.0.1 only).
+- **API gateway = Envoy in our namespace (D41)**, no Istio/kgateway/CRDs. Services at `/gateway/<name>/`; Envoy checks
+  token + the service's audience (Keycloak client `<name>` with role `invoke`) + rate limit, forwards the token. Its
+  own answers carry `"source":"catalyx-gateway"`. `testUsers` adds test services `catalyx-test*` → catalyx-api.
 - **Rust error bodies carry `"source":"catalyx-api"`**; tests use it to tell a Rust 401/403 from the ingress controller's.
 
 ## Environment facts (dev laptop)

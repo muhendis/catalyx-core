@@ -1,5 +1,5 @@
 {{- /* Keep one pod up during node drains, for every component that runs more than one. */ -}}
-{{- range $name, $c := dict "api" .Values.api "web" .Values.web "keycloak" .Values.keycloak }}
+{{- range $name, $c := dict "api" .Values.api "web" .Values.web "gateway" .Values.gateway "keycloak" .Values.keycloak }}
 {{- if and (dig "enabled" true $c) (gt (int $c.replicas) 1) }}
 ---
 apiVersion: policy/v1

@@ -9,6 +9,7 @@ CHART="$ROOT/charts/catalyx"
 CHECK_DIR="${CHECK_DIR:-/tmp/catalyx-checks}"
 SET=(--set hosts.app=catalyx.example.com --set hosts.identity=id.example.com --set imageRegistry=localhost:5000/catalyx-core)
 fails=0
+mkdir -p "$CHECK_DIR"
 ok()   { printf '  ok    %s\n' "$1"; }
 bad()  { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 # expect_fail <name> <helm template args...>: the chart must refuse these values.
@@ -29,6 +30,10 @@ expect_fail "missing hostnames"        --set imageRegistry=localhost:5000/cataly
 expect_fail "placeholder hostnames"    --set 'hosts.app=catalyx.<domain>' --set 'hosts.identity=id.<domain>' --set imageRegistry=localhost:5000/catalyx-core
 expect_fail "missing imageRegistry"    --set hosts.app=catalyx.example.com --set hosts.identity=id.example.com
 expect_fail "an unknown top-level key" "${SET[@]}" --set replicaz=2
+expect_fail "a gateway service named catalyx-*" "${SET[@]}" --set 'gateway.services[0].name=catalyx-x' --set 'gateway.services[0].url=http://x:8080/'
+expect_fail "a gateway service with an https URL" "${SET[@]}" --set 'gateway.services[0].name=x' --set 'gateway.services[0].url=https://x:8080/'
+expect_fail "a gateway service listed twice" "${SET[@]}" --set 'gateway.services[0].name=x' --set 'gateway.services[0].url=http://x/' \
+  --set 'gateway.services[1].name=x' --set 'gateway.services[1].url=http://y/'
 # The chart must stay free of vendor CRDs and fixed UIDs (D30, D32, D15).
 rendered="$(helm template catalyx "$CHART" -n ai-platfom-poc "${SET[@]}" --set testUsers=true 2>/dev/null)"
 kinds="$(printf '%s\n' "$rendered" | awk '/^kind:/{print $2}' | sort -u | tr '\n' ' ')"
@@ -36,6 +41,22 @@ std='ConfigMap CronJob Deployment Ingress Job NetworkPolicy PersistentVolumeClai
 odd=""; for k in $kinds; do [[ " $std " == *" $k "* ]] || odd="$odd $k"; done
 [ -z "$odd" ] && ok "only standard kinds ($kinds)" || bad "non-standard kinds:$odd"
 if printf '%s\n' "$rendered" | grep -Eq '^\s*(runAsUser|fsGroup):'; then bad "a fixed runAsUser/fsGroup is rendered by default"; else ok "no fixed UID/fsGroup by default"; fi
+# Two objects of the same kind and name: one silently replaces the other at install.
+dups="$(printf '%s\n' "$rendered" | awk '/^---/{k=""; m=0} /^kind:/{k=$2} /^metadata:/{m=1; next} m && /^  name:/{print k "/" $2; m=0} /^[a-z]/{m=0}' | sort | uniq -d | tr '\n' ' ')"
+[ -z "$dups" ] && ok "every object is rendered once" || bad "rendered twice: $dups"
+
+echo "== gateway (Envoy validates its rendered config, as an arbitrary UID like OpenShift's)"
+gw_image="$(helm template catalyx "$CHART" -n ai-platfom-poc "${SET[@]}" --show-only templates/gateway.yaml 2>/dev/null | awk '/^ +image:/{print $2; exit}')"
+for tu in false true; do
+  helm template catalyx "$CHART" -n ai-platfom-poc "${SET[@]}" --set testUsers=$tu --show-only templates/gateway.yaml 2>/dev/null \
+    | awk '/envoy.yaml: \|-/{f=1; next} /^---/{f=0} f' | sed 's/^    //' >"$CHECK_DIR/envoy-$tu.yaml"
+  if docker run --rm --user 1000770000:0 --read-only --cap-drop ALL -v "$CHECK_DIR/envoy-$tu.yaml:/etc/envoy/envoy.yaml:ro" \
+      "$gw_image" --mode validate -c /etc/envoy/envoy.yaml >"$CHECK_DIR/envoy-$tu.log" 2>&1; then
+    ok "envoy config valid (testUsers=$tu, $gw_image)"
+  else
+    bad "envoy config (testUsers=$tu, log: $CHECK_DIR/envoy-$tu.log)"; grep -iE "error|exception" "$CHECK_DIR/envoy-$tu.log" | head -5
+  fi
+done
 
 echo "== web (type-check + build in node:22-slim)"
 mkdir -p "$CHECK_DIR/web" "$CHECK_DIR/web-node_modules"

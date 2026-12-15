@@ -14,7 +14,8 @@
     "externalDatabase",
     "backup",
     "metrics",
-    "ingress"
+    "ingress",
+    "gateway"
   ],
   "definitions": {
     "host": {
@@ -463,6 +464,73 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "image",
+        "replicas",
+        "resources",
+        "services"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "$ref": "#/definitions/image"
+        },
+        "replicas": {
+          "$ref": "#/definitions/replicas"
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "url"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50,
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                "not": {
+                  "pattern": "^catalyx-"
+                },
+                "description": "URL path /gateway/<name>/; catalyx-* is reserved"
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^http://[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:[0-9]{1,5})?(/[-a-zA-Z0-9._~/]*)?$",
+                "description": "in-cluster http URL of the service; its path is the base path"
+              },
+              "audience": {
+                "type": "string",
+                "pattern": "^([a-zA-Z0-9][-a-zA-Z0-9._:/]*)?$",
+                "description": "required in the token aud; \"\" = name"
+              },
+              "requestsPerMinute": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3600
+              }
+            }
+          }
         }
       }
     }

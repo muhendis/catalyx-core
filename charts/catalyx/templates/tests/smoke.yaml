@@ -1,7 +1,8 @@
 {{- /*
 helm test catalyx -n <namespace>
 In-cluster checks that work the same on every platform (bash /dev/tcp, no extra image):
-Keycloak serves the realm with the expected issuer, the API is up and rejects a missing token.
+Keycloak serves the realm with the expected issuer, the API is up and rejects a missing token,
+the gateway answers.
 */ -}}
 apiVersion: v1
 kind: Pod
@@ -36,6 +37,10 @@ spec:
           {{- if .Values.api.enabled }}
           r="$(get catalyx-api 8080 /api/core/status)"
           check "api rejects a missing token (401)" "$r" " 401 "
+          {{- end }}
+          {{- if .Values.gateway.enabled }}
+          r="$(get catalyx-gateway 8080 /gateway/no-such-service)"
+          check "gateway answers for an unknown service (404)" "$r" '"source":"catalyx-gateway"'
           {{- end }}
           {{- if .Values.web.enabled }}
           r="$(get catalyx-web 8080 /config.json)"

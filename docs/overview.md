@@ -10,6 +10,7 @@ console** for Catalyx admins, behind a company sign-in. It provides the parts ev
 - **Sign-in and users** (Keycloak).
 - **Permissions:** who may do what, granted by Catalyx admins and recorded.
 - **An API that enforces them** (Rust).
+- **An API gateway** (Envoy) that publishes services and checks every call to them: token, permission, rate limit.
 - **One way to install it** on any cluster (a Helm chart).
 
 Its motto is **AI for AI**. The goal built on top of it: developers **deploy by chat**. They ask Catalyx for a model, an agent, an MCP
@@ -37,7 +38,7 @@ console). *Exit console* returns to the screen the admin left.
 
 The **user card** at the bottom of the sidebar opens the user menu: name, email and roles,
 *Password and sessions* (Keycloak's account page) and *Sign out*. **Connected systems** is live: whether the
-API reaches Keycloak (signing keys loaded), the API's version and commit, what PostgreSQL holds, and the Git
+API reaches Keycloak (signing keys loaded), the API's version and commit, whether the API gateway answers, what PostgreSQL holds, and the Git
 server, rollout and LLM endpoint as *not connected yet* until deploying by chat gets its backend.
 
 **Preview screens** show how deploying by chat will work, with sample data: a *Preview* tag in the top bar,
@@ -58,10 +59,11 @@ stone and charcoal tones. It works on small screens.
 | Roles | `catalyx-developer`, `catalyx-admin`, `catalyx-model-host` ([access.md](access.md)) |
 | Granting permissions | Catalyx admins grant and revoke roles in Keycloak's console; every change is recorded for 90 days |
 | API | Checks every token and role itself; three endpoints, one per role ([architecture.md](architecture.md#api-catalyx-api)) |
+| API gateway | Publishes services at `/gateway/<service>/`; checks the token, the service's Keycloak role and a rate limit per service. Services are listed in `values.yaml` for now; publishing from the panel comes next ([gateway.md](gateway.md)) |
 | Install | One Helm chart and one settings file for K3s, Kubernetes and OpenShift; namespace rights are enough ([install.md](install.md)) |
 | Data | PostgreSQL on a persistent disk, nightly backup; a company PostgreSQL can replace it |
 | Production basics | Passwords from your own Secret, settings checked before install, network policy on the database, more replicas with disruption budgets, Keycloak metrics |
-| Tests | Install smoke test, API, identity and browser tests ([development.md](development.md#tests)) |
+| Tests | Install smoke test, API, gateway, identity and browser tests ([development.md](development.md#tests)) |
 
 ## Where it runs
 

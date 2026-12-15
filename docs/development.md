@@ -11,7 +11,7 @@ adding a permission see [access.md](access.md#add-a-new-permission).
 | [`web/`](../web) | React + Vite + TypeScript single-page app. `src/App.tsx` landing page, app shell and panels, `src/ui.tsx` shared UI parts, `src/preview/` the preview screens and their sample data (D38), `src/auth.ts` sign-in (oidc-client-ts, PKCE, tokens in memory) and role names, `src/api.ts` API calls, `src/theme.ts` day/night theme, `src/icons.tsx` SVG icons and the Catalyx mark, `src/styles.css` the design (Vodafone palette), `nginx.conf` |
 | [`charts/catalyx/`](../charts/catalyx) | The Helm chart: `values.yaml` (the one settings file), `values.schema.json`, one template per component, `files/realm-catalyx.json` (the Keycloak realm) |
 | [`scripts/`](../scripts) | `infra-k3s.sh` (K3s platform: Traefik and TLS), `registry-local.sh` (dev registry), `build.sh` (build and push images, write their tags), `build-openshift.sh` (the same, built inside OpenShift) |
-| [`tests/`](../tests) | `lib.sh` (settings from the installed release), `acceptance/` (API and identity tests), `e2e/` (browser tests) |
+| [`tests/`](../tests) | `lib.sh` (settings from the installed release), `acceptance/` (API, gateway and identity tests), `e2e/` (browser tests) |
 | [`docs/`](.) | This documentation |
 | [`Makefile`](../Makefile) | The dev laptop loop |
 | [`CLAUDE.md`](../CLAUDE.md) | Rules for working on the repo with Claude Code |
@@ -28,8 +28,8 @@ K3s single node, Traefik as the ingress controller, a local registry, all in one
 | `make registry` | Start the dev registry on `127.0.0.1:5000` |
 | `make build` | Build and push the API and web images; write their commit tags into `values.yaml` |
 | `make deploy` | The install command, with the laptop's addresses and registry, and `testUsers=true` |
-| `make test` | API acceptance tests |
-| `make test-quick` | The same, without the 18 s wait of the expired-token test |
+| `make test` | API and gateway acceptance tests |
+| `make test-quick` | The same, without the 18 s waits of the expired-token tests |
 | `make e2e` | Browser tests |
 
 Use `~/.kube/config` (`export KUBECONFIG=$HOME/.kube/config`); K3s's own kubeconfig is readable only by root.
@@ -74,10 +74,11 @@ K3s the CA is found by itself.
 
 | Suite | Command | Checks |
 | --- | --- | --- |
-| Smoke | `helm test catalyx -n ai-platfom-poc` | From inside the cluster: Keycloak's issuer, the API answers `401` without a token, the web serves its config. No test users needed |
+| Smoke | `helm test catalyx -n ai-platfom-poc` | From inside the cluster: Keycloak's issuer, the API answers `401` without a token, the gateway answers `404` for an unknown service, the web serves its config. No test users needed |
 | API | `make test` ([`tests/acceptance/api.sh`](../tests/acceptance/api.sh)) | Each role gets `200` on its endpoint and `403` elsewhere; grant and revoke of `catalyx-model-host` through Keycloak; missing, malformed, tampered and expired tokens get `401` from the API itself |
+| Gateway | `make test` ([`tests/acceptance/gateway.sh`](../tests/acceptance/gateway.sh)) | Through the ingress to the Envoy gateway and on to the test services in front of the API: unknown service and `../` get `404`; missing, malformed, tampered and expired tokens get `401` from the gateway; a user without the service's role gets `403` from the gateway, a user with it `200` from the service, which sees the same token and still applies its own role checks; over the limit gets `429` from the gateway |
 | Identity | [`tests/acceptance/identity.sh`](../tests/acceptance/identity.sh) | Keycloak only: reachable, tokens carry the right issuer, audience and roles. For installs without the API and web |
-| Browser | `make e2e` ([`tests/e2e/`](../tests/e2e)) | Playwright in a container: each test user lands on Home and sees the right menu, live panels and preview screens (each with its Preview note); the API calls from the panels succeed; a task typed on Home opens a draft chat; an admin works like a developer and switches to the admin console and back; the user menu closes on Escape and signs out; Keycloak's account page opens; Connected systems shows Keycloak and the API as connected; the day/night toggle switches the theme and remembers it; the manifesto opens and closes; a Catalyx admin can manage users in Keycloak's console |
+| Browser | `make e2e` ([`tests/e2e/`](../tests/e2e)) | Playwright in a container: each test user lands on Home and sees the right menu, live panels and preview screens (each with its Preview note); the API calls from the panels succeed; a task typed on Home opens a draft chat; an admin works like a developer and switches to the admin console and back; the user menu closes on Escape and signs out; Keycloak's account page opens; Connected systems shows Keycloak and the API as connected and the gateway as reachable; the day/night toggle switches the theme and remembers it; the manifesto opens and closes; a Catalyx admin can manage users in Keycloak's console |
 
 The test users all have the password from `passwords.testUsers` (or `test-password` in your Secret):
 

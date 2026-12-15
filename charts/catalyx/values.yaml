@@ -53,6 +53,26 @@ web:
     requests: { cpu: 25m, memory: 32Mi }
     limits: { memory: 64Mi }
 
+# API gateway (Envoy) for the services published under https://<hosts.app>/gateway/<name>/.
+# It checks the caller's Keycloak token (signature, issuer, expiry and the service's audience)
+# and the service's rate limit, then forwards the request with the token, so the service can
+# check it as well. Only namespaced objects (Deployment, Service, ConfigMap): nothing cluster-wide.
+# Publishing a service: docs/gateway.md.
+gateway:
+  enabled: true
+  image: docker.io/envoyproxy/envoy:distroless-v1.40.2
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  services: []
+  # - name: billing                # https://<hosts.app>/gateway/billing/... ; a-z, 0-9, -
+  #   url: http://billing.team-a.svc.cluster.local:8080/   # in-cluster; /gateway/billing/x -> /x
+  #   audience: billing            # the token's aud must hold it; "" = the name. A Keycloak client
+  #                                # of this name with a role: whoever holds the role may call
+  #   requestsPerMinute: 600       # for the whole service, per gateway pod; 0 = no limit
+  #   timeoutSeconds: 30           # per request
+
 keycloak:
   image: quay.io/keycloak/keycloak:26.8.2
   replicas: 1                # >1: the pods form a cluster through the database (jdbc-ping)

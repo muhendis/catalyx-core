@@ -147,6 +147,7 @@ test("admin console shows live status of the connected systems", async ({ page }
   await expect(page.getByTestId("connected-systems")).toBeVisible();
   await expect(page.getByTestId("system-identity-status")).toHaveText("Connected");
   await expect(page.getByTestId("system-api-status")).toHaveText("Connected");
+  await expect(page.getByTestId("system-gateway-status")).toHaveText("Reachable");
   for (const id of ["git", "rollout", "llm"]) {
     await expect(page.getByTestId(`system-${id}-status`)).toHaveText("Not connected yet");
   }
