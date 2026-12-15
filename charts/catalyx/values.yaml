@@ -39,7 +39,7 @@ imageRegistry: ""
 
 api:
   enabled: true
-  image: catalyx-api:4255f51b8efd
+  image: catalyx-api:b66c777f2f52
   replicas: 1
   resources:
     requests: { cpu: 50m, memory: 32Mi }
@@ -47,7 +47,7 @@ api:
 
 web:
   enabled: true
-  image: catalyx-web:4255f51b8efd
+  image: catalyx-web:b66c777f2f52
   replicas: 1
   resources:
     requests: { cpu: 25m, memory: 32Mi }
@@ -66,6 +66,14 @@ gateway:
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
+  # hello: the sample service, published at /gateway/hello/ (D44), so an install can be tried end
+  # to end. Runs the API image (binary catalyx-hello); every catalyx-developer may call it.
+  hello:
+    enabled: true
+    replicas: 1
+    resources:
+      requests: { cpu: 10m, memory: 16Mi }
+      limits: { memory: 64Mi }
   services: []               # published from Git: always on, no approval in the app
   # - name: billing                # https://<hosts.app>/gateway/billing/... ; a-z, 0-9, -
   #   url: http://billing.team-a.svc.cluster.local:8080/   # in-cluster; /gateway/billing/x -> /x

@@ -1,7 +1,7 @@
 //! Keycloak admin API, called as the API's own service account (client `catalyx-api`, client
 //! credentials). Used only for the gateway: the services published from the app (D42, clients
-//! `svc-*` and their role `invoke`) and the credentials that call them (D43, clients `cred-*` with
-//! a service account, their secrets, tokens and token events).
+//! `svc-*` and their role `invoke`) and the access tokens that call them (D44, clients `cred-*`
+//! with a service account, whose JWTs the API gets on the token's behalf).
 
 use std::{
     collections::HashMap,
@@ -39,22 +39,6 @@ pub struct KcClient {
 
 fn yes() -> bool {
     true
-}
-
-/// A token event (CLIENT_LOGIN or CLIENT_LOGIN_ERROR) from Keycloak's event store.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KcEvent {
-    /// Milliseconds since the epoch.
-    pub time: u64,
-    #[serde(rename = "type")]
-    pub kind: String,
-    #[serde(default)]
-    pub ip_address: Option<String>,
-    #[serde(default)]
-    pub error: Option<String>,
-    #[serde(default)]
-    pub details: HashMap<String, String>,
 }
 
 /// A token from the token endpoint.
@@ -308,17 +292,14 @@ impl Keycloak {
         v["value"].as_str().map(str::to_string).context("client without secret")
     }
 
-    /// A new secret; the old one stops working at once.
-    pub async fn regenerate_secret(&self, client_uuid: &str) -> Result<String> {
-        let path = format!("/clients/{client_uuid}/client-secret");
-        let v: Value = Self::expect_ok(self.call(Method::POST, &path, None).await?, "new secret").await?.json().await?;
-        v["value"].as_str().map(str::to_string).context("client without secret")
-    }
 
-    /// Token events of a client, newest first (needs realm events on and `view-events`).
-    pub async fn token_events(&self, client_id: &str, max: u32) -> Result<Vec<KcEvent>> {
-        let path = format!("/events?client={client_id}&type=CLIENT_LOGIN&type=CLIENT_LOGIN_ERROR&first=0&max={max}");
-        let res = self.call(Method::GET, &path, None).await?;
-        Self::expect_ok(res, "read events").await?.json().await.context("event list")
+    /// Whether a user is enabled; None if the user no longer exists.
+    pub async fn user_enabled(&self, user_id: &str) -> Result<Option<bool>> {
+        let res = self.call(Method::GET, &format!("/users/{user_id}"), None).await?;
+        if res.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let user: Value = Self::expect_ok(res, "read user").await?.json().await?;
+        Ok(Some(user["enabled"].as_bool().unwrap_or(false)))
     }
 }

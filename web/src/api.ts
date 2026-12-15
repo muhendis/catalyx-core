@@ -81,35 +81,18 @@ export interface GatewayService {
   approvedAt: string | null;
 }
 
-/** A credential: a machine caller of gateway services (D43). */
+/** An access token (D43, D44); the token itself is shown only when it is made. */
 export interface Credential {
   name: string;
-  clientId: string;
   description: string | null;
   services: string[];
-  tokenMinutes: number;
+  tokenStart: string | null;
   owner: string | null;
   createdAt: string | null;
   expiresAt: string | null;
+  lastUsedAt: string | null;
   revokedAt: string | null;
   revokedBy: string | null;
+  revokedReason: string | null;
   status: "active" | "expired" | "revoked";
-}
-
-/** A token Keycloak issued to a credential, from its events. */
-export interface IssuedTokenInfo {
-  tokenId: string;
-  issuedAt: string;
-  expiresAt: string;
-  ipAddress: string | null;
-  status: "valid" | "expired" | "revoked";
-}
-
-/** A token issued through the app. */
-export interface NewToken {
-  accessToken: string;
-  tokenType: string;
-  expiresIn: number;
-  tokenId: string | null;
-  expiresAt: string | null;
 }

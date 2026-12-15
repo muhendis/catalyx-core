@@ -5,13 +5,17 @@ values with those published in the app (D42).
 */}}
 
 {{/*
-{"services": [...]}: values gateway.services with defaults, plus, with testUsers, two services for
+{"services": [...]}: values gateway.services with defaults, the sample service hello (D44) when
+gateway.hello is on, plus, with testUsers, two services for
 the acceptance tests that forward to catalyx-api and need the role of the test-only Keycloak client
 catalyx-acceptance-service. The API reads them as CATALYX_GATEWAY_STATIC.
 */}}
 {{- define "catalyx.gatewayServices" -}}
 {{- $out := list -}}
 {{- $all := .Values.gateway.services -}}
+{{- if .Values.gateway.hello.enabled -}}
+{{- $all = append $all (dict "name" "hello" "url" (printf "http://catalyx-hello.%s.svc.cluster.local:8080/" .Release.Namespace) "audience" "svc-hello" "requestsPerMinute" 600) -}}
+{{- end -}}
 {{- if .Values.testUsers -}}
 {{- $api := printf "http://catalyx-api.%s.svc.cluster.local:8080/api/" .Release.Namespace -}}
 {{- $all = concat $all (list
@@ -104,6 +108,22 @@ static_resources:
                     initial_fetch_timeout: 10s
                     api_config_source: {{ $xds }}
                 http_filters:
+                  # Access tokens (cxt_..., D44): the API swaps one for a short Keycloak JWT of
+                  # its credential, or refuses it; other requests pass unchanged. If the API cannot
+                  # answer, requests go on unchanged and an access token then fails the JWT check
+                  # below (401), so this filter never opens anything.
+                  - name: envoy.filters.http.ext_authz
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+                      transport_api_version: V3
+                      failure_mode_allow: true
+                      http_service:
+                        server_uri: { uri: {{ printf "http://catalyx-api.%s.svc.cluster.local:8082" .Release.Namespace | quote }}, cluster: catalyx-api-xds, timeout: 2s }
+                        path_prefix: /v3/authz
+                        authorization_request:
+                          allowed_headers: { patterns: [{ exact: authorization }] }
+                        authorization_response:
+                          allowed_upstream_headers: { patterns: [{ exact: authorization }] }
                   # Each service's route asks for requirement "token" and an RBAC rule on the
                   # token's audience; routes without them (up check, 404) need no token.
                   - name: envoy.filters.http.jwt_authn

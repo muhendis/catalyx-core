@@ -20,7 +20,7 @@ use std::{
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
 use crate::{
     auth::{ApiError, AuthUser, ROLE_ADMIN},
@@ -234,12 +234,18 @@ pub struct Gateway {
     statics: Vec<Service>,
     pub(crate) keycloak: Option<Keycloak>,
     pub(crate) registry: RwLock<Registry>,
+    /// The client holding the Catalyx roles (`catalyx-api`).
+    pub(crate) role_client: String,
+    /// When each access token was last used (epoch seconds), by name; saved to Keycloak now and then.
+    pub(crate) last_used: Mutex<HashMap<String, u64>>,
+    /// JWTs swapped for access tokens.
+    pub(crate) minted: Mutex<credentials::Minted>,
 }
 
 impl Gateway {
     /// `statics`: the JSON list from CATALYX_GATEWAY_STATIC. `keycloak`: None when the API has no
     /// client secret; then only the values services exist.
-    pub fn new(statics: &str, keycloak: Option<Keycloak>) -> Result<Arc<Self>> {
+    pub fn new(statics: &str, keycloak: Option<Keycloak>, role_client: String) -> Result<Arc<Self>> {
         let list: Vec<StaticService> = serde_json::from_str(statics).context("CATALYX_GATEWAY_STATIC")?;
         let statics = list
             .into_iter()
@@ -264,7 +270,14 @@ impl Gateway {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(Arc::new(Self { statics, keycloak, registry: RwLock::new(Registry::default()) }))
+        Ok(Arc::new(Self {
+            statics,
+            keycloak,
+            registry: RwLock::new(Registry::default()),
+            role_client,
+            last_used: Mutex::new(HashMap::new()),
+            minted: Mutex::new(HashMap::new()),
+        }))
     }
 
     pub(crate) fn keycloak(&self) -> Result<&Keycloak, ApiError> {
@@ -303,9 +316,20 @@ impl Gateway {
     pub fn spawn_refresher(self: &Arc<Self>) {
         let this = self.clone();
         tokio::spawn(async move {
+            let mut owners_checked: Option<std::time::Instant> = None;
             loop {
-                if let Err(e) = this.refresh().await {
-                    tracing::warn!(error = %format!("{e:#}"), "gateway registry refresh failed");
+                match this.refresh().await {
+                    Err(e) => tracing::warn!(error = %format!("{e:#}"), "gateway registry refresh failed"),
+                    Ok(()) => {
+                        if let Some(kc) = &this.keycloak {
+                            let creds = this.registry.read().await.credentials.clone();
+                            this.save_last_used(kc, &creds).await;
+                            if owners_checked.is_none_or(|t| t.elapsed() >= credentials::OWNER_CHECK_EVERY) {
+                                this.check_owners(kc).await;
+                                owners_checked = Some(std::time::Instant::now());
+                            }
+                        }
+                    }
                 }
                 tokio::time::sleep(REFRESH_EVERY).await;
             }
@@ -488,7 +512,7 @@ fn claim(name: &str, value: Value) -> Value {
 }
 
 /// The token must name the service in `aud` (a string or a list, as Keycloak writes it), and must not
-/// come from a revoked or expired credential (`azp`) or be a revoked token (`jti`).
+/// be a JWT of a revoked or expired access token (`azp`).
 fn audience_rule(audience: &str, deny: &credentials::Denied) -> Value {
     let exact = json!({ "string_match": { "exact": audience } });
     let aud = json!({ "or_ids": { "ids": [
@@ -499,7 +523,6 @@ fn audience_rule(audience: &str, deny: &credentials::Denied) -> Value {
         .clients
         .iter()
         .map(|c| claim("azp", json!({ "string_match": { "exact": c } })))
-        .chain(deny.tokens.iter().map(|t| claim("jti", json!({ "string_match": { "exact": t } }))))
         .collect();
     let principal = if denied.is_empty() {
         aud
@@ -632,7 +655,7 @@ mod tests {
     #[tokio::test]
     async fn serves_routes_for_approved_services_only() {
         let statics = r#"[{"name":"orders","url":"http://orders.shop.svc.cluster.local:9000/api","audience":"orders","requestsPerMinute":5}]"#;
-        let gw = Gateway::new(statics, None).unwrap();
+        let gw = Gateway::new(statics, None, "catalyx-api".into()).unwrap();
         assert!(gw.discovery("routes").await.is_none(), "nothing before the first load");
         gw.refresh().await.unwrap();
         gw.registry.write().await.app = Some(vec![
@@ -665,13 +688,12 @@ mod tests {
         let principal = &plain["rbac"]["rules"]["policies"]["audience"]["principals"][0];
         assert!(principal.get("or_ids").is_some(), "only the audience check without a deny list");
 
-        let deny = credentials::Denied { clients: vec!["cred-x".into()], tokens: vec!["t-1".into()] };
+        let deny = credentials::Denied { clients: vec!["cred-x".into(), "cred-y".into()] };
         let rule = audience_rule("svc-a", &deny);
         let ids = &rule["rbac"]["rules"]["policies"]["audience"]["principals"][0]["and_ids"]["ids"];
         let denied = &ids[1]["not_id"]["or_ids"]["ids"];
         assert_eq!(denied[0]["metadata"]["path"][1]["key"], "azp");
         assert_eq!(denied[0]["metadata"]["value"]["string_match"]["exact"], "cred-x");
-        assert_eq!(denied[1]["metadata"]["path"][1]["key"], "jti");
-        assert_eq!(denied[1]["metadata"]["value"]["string_match"]["exact"], "t-1");
+        assert_eq!(denied[1]["metadata"]["value"]["string_match"]["exact"], "cred-y");
     }
 }

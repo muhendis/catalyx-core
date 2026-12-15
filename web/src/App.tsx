@@ -15,8 +15,9 @@ import {
 import { callApi, type AdminStatus, type ApiResult } from "./api";
 import { useTheme } from "./theme";
 import { ConnectedSystems, UserMenu } from "./account";
-import { Apis, GatewayAdmin } from "./gateway";
-import { Credentials } from "./credentials";
+import { GatewayAdmin } from "./gateway";
+import { AccessTokens } from "./credentials";
+import { Playground } from "./playground";
 import {
   ActivityIcon,
   ArrowRightIcon,
@@ -38,6 +39,7 @@ import {
   MergeIcon,
   MoonIcon,
   NotebookIcon,
+  PlayIcon,
   PlugIcon,
   PlusIcon,
   RefreshIcon,
@@ -372,15 +374,15 @@ function greeting(): string {
   return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** The screens of the signed-in app. APIs, Credentials, Admin overview, API gateway and Connected systems are live; the rest are previews (D38). */
+/** The screens of the signed-in app. Access tokens, Playground, Admin overview, API gateway and Connected systems are live; the rest are previews (D38). */
 type View =
   | "home"
   | "chats"
   | "approvals"
   | "workspaces"
   | "deploys"
-  | "apis"
-  | "credentials"
+  | "tokens"
+  | "playground"
   | "admin"
   | "agents"
   | "software"
@@ -394,8 +396,8 @@ const TITLES: Record<View, string> = {
   approvals: "Approvals",
   workspaces: "Workspaces",
   deploys: "Deploys",
-  apis: "APIs",
-  credentials: "Credentials",
+  tokens: "Access tokens",
+  playground: "Playground",
   admin: "Platform overview",
   agents: "Platform agents",
   software: "Software layer",
@@ -408,7 +410,7 @@ const TITLES: Record<View, string> = {
 const CONSOLE: View[] = ["admin", "agents", "software", "hardware", "gateway", "systems"];
 
 /** Views wired to the API today; every other view shows sample data. */
-const LIVE: View[] = ["apis", "credentials", "admin", "gateway", "systems"];
+const LIVE: View[] = ["tokens", "playground", "admin", "gateway", "systems"];
 
 function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user: User }) {
   const roles = useMemo(() => rolesFromToken(user.access_token, cfg.roleClient), [user, cfg]);
@@ -447,6 +449,14 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
     go("chats");
   };
   const toggleConsole = () => go(inConsole ? lastApp : lastConsole);
+  // A token just made in Access tokens, handed to the Playground (kept in memory only).
+  const [tryWith, setTryWith] = useState<{ token: string; service: string } | null>(null);
+  const [tryKey, setTryKey] = useState(0);
+  const tryToken = (token: string, service: string) => {
+    setTryWith({ token, service });
+    setTryKey((k) => k + 1);
+    go("playground");
+  };
   const nav = (v: View, testId: string, icon: ReactNode) => (
     <NavItem testId={testId} icon={icon} active={view === v} onClick={() => go(v)}>
       {TITLES[v]}
@@ -506,8 +516,9 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
                   <div className="nav-label">My work</div>
                   {nav("workspaces", "nav-workspace", <NotebookIcon />)}
                   {nav("deploys", "nav-deploys", <BoxIcon />)}
-                  {nav("apis", "nav-apis", <PlugIcon />)}
-                  {nav("credentials", "nav-credentials", <KeyIcon />)}
+                  <div className="nav-label">APIs</div>
+                  {nav("tokens", "nav-tokens", <KeyIcon />)}
+                  {nav("playground", "nav-playground", <PlayIcon />)}
                 </>
               )}
             </nav>
@@ -592,8 +603,10 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           {hasAccess && view === "approvals" && <Approvals canApprove={isAdmin} onChat={() => openChat("churn")} />}
           {hasAccess && view === "workspaces" && <Workspaces />}
           {hasAccess && view === "deploys" && <Deploys onApprovals={() => go("approvals")} />}
-          {hasAccess && view === "apis" && <Apis user={user} username={username} isAdmin={isAdmin} />}
-          {hasAccess && view === "credentials" && <Credentials user={user} isAdmin={isAdmin} />}
+          {hasAccess && view === "tokens" && <AccessTokens user={user} isAdmin={isAdmin} onTry={tryToken} />}
+          {hasAccess && view === "playground" && (
+            <Playground key={tryKey} user={user} initialToken={tryWith?.token} initialService={tryWith?.service} />
+          )}
           {isAdmin && view === "admin" && <AdminPanel user={user} cfg={cfg} />}
           {isAdmin && view === "agents" && <PlatformAgents />}
           {isAdmin && view === "software" && <SoftwareLayer />}

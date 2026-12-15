@@ -4,7 +4,8 @@
 # (tests/lib.sh). Needs testUsers=true: the chart then publishes two test services that
 # forward to catalyx-api and need the role invoke of Keycloak client catalyx-acceptance-service
 # (both1 has it, dev1 does not). It also publishes a service the way the app does (D42) and removes it,
-# and makes, uses and revokes a credential (D43; a revoked one is deleted by the next run).
+# and calls the sample app hello and makes, uses and revokes access tokens (D44; a revoked one is
+# deleted by the next run).
 #   NAMESPACE=ai-platfom-poc tests/acceptance/gateway.sh [--skip-expiry]
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -50,7 +51,7 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 echo "Catalyx gateway — $ENVIRONMENT ($GW)"
 [ "$(info testUsers)" = true ] || { echo "needs testUsers=true (the test services and users)" >&2; exit 2; }
 
-DEV="$(token dev1)"; BOTH="$(token both1)"
+DEV="$(token dev1)"; BOTH="$(token both1)"; NOROLE="$(token norole1)"
 for u in DEV BOTH; do
   [ -n "${!u}" ] || { echo "could not get a token for $u — is Keycloak up and the password right?" >&2; exit 1; }
 done
@@ -86,7 +87,7 @@ echo "Published from the app (D42): a developer asks, an admin approves, the gat
 API="$APP_URL/api/gateway/services"
 SVC="acc-$(date +%s)"
 TARGET="http://catalyx-api.$NAMESPACE.svc.cluster.local:8080/api/"
-ADMIN="$(token admin1)"; NOROLE="$(token norole1)"
+ADMIN="$(token admin1)"
 # api <method> <path under /api/gateway/services> <token> [json] -> STATUS, BODY
 api() {
   local args=("${CURL[@]}" -o "$TMP/body" -w '%{http_code}' -X "$1" -H "Authorization: Bearer $3" "$API$2")
@@ -132,7 +133,18 @@ result "removed service is gone from the gateway -> 404" "$ok" "HTTP $STATUS fro
 api DELETE "/catalyx-test" "$BOTH"
 ok=0; [ "$STATUS" = 409 ] && ok=1; result "a service from values.yaml cannot be removed in the app -> 409" "$ok" "HTTP $STATUS"
 
-echo "Credentials (D43): made in the app, tokens from Keycloak, revoked at the gateway"
+echo "Sample app hello (D44): installed with Catalyx, every developer may call it"
+expect "no token -> 401 from the gateway"                       /hello/                   ""        401 catalyx-gateway
+expect "user without a Catalyx role -> 403 from the gateway"    /hello/                   "$NOROLE" 403 catalyx-gateway
+call /hello/ "$DEV"
+ok=0; [ "$STATUS" = 200 ] && [ "$(jq -r .message <<<"$BODY")" = "hello world" ] && [ "$(jq -r .caller.user <<<"$BODY")" = dev1 ] && ok=1
+result "developer -> 200 hello world, and hello saw who called" "$ok" "HTTP $STATUS $(jq -c '{message,caller}' <<<"$BODY" 2>/dev/null)"
+call /hello/hello/catalyx "$DEV"
+ok=0; [ "$(jq -r .message <<<"$BODY")" = "hello, catalyx" ] && ok=1; result "GET /hello/{name}" "$ok" "$(jq -r .message <<<"$BODY" 2>/dev/null)"
+call /hello/echo "$DEV" -X POST -H 'Content-Type: application/json' --data '{"a":1}'
+ok=0; [ "$(jq -c .youSent <<<"$BODY")" = '{"a":1}' ] && ok=1; result "POST /echo answers what it got" "$ok" "HTTP $STATUS"
+
+echo "Access tokens (D44): made in the app, shown once, swapped for a Keycloak JWT at the gateway"
 CAPI="$APP_URL/api/credentials"
 # capi <method> <path under /api/credentials> <token> [json] -> STATUS, BODY
 capi() {
@@ -140,78 +152,61 @@ capi() {
   [ -n "${4:-}" ] && args+=(-H 'Content-Type: application/json' --data "$4")
   STATUS="$("${args[@]}")"; BODY="$(cat "$TMP/body")"
 }
-# A revoked credential stays until its last token expired; earlier runs' leftovers (these tests
-# and the e2e tests) go now.
-capi GET "" "$BOTH"
-for old in $(jq -r '.credentials[]? | select(.name | startswith("acc-") or startswith("e2e-")) | "\(.name):\(.status)"' <<<"$BODY"); do
-  [ "${old#*:}" = active ] && capi POST "/${old%%:*}/revoke" "$BOTH"
-  capi DELETE "/${old%%:*}" "$BOTH"
+# A revoked token stays listed until the last JWT made for it expired; earlier runs' leftovers
+# (these tests and the e2e tests) go now.
+for who in "$DEV" "$BOTH"; do
+  capi GET "" "$who"
+  for old in $(jq -r '.credentials[]? | select(.name | startswith("acc-") or startswith("e2e-")) | "\(.name):\(.status)"' <<<"$BODY"); do
+    [ "${old#*:}" = active ] && capi POST "/${old%%:*}/revoke" "$who"
+    capi DELETE "/${old%%:*}" "$who"
+  done
 done
-CRED="acc-$(date +%s)"
-client_token() { # client_id secret -> token (empty if refused)
-  "${CURL[@]}" -X POST "$TOKEN_URL" --data-urlencode grant_type=client_credentials \
-    --data-urlencode "client_id=$1" --data-urlencode "client_secret=$2" | jq -r '.access_token // empty'
-}
-# until_gw <path> <token> <status> <source>: the gateway gets its rules from the API every 3 s
-until_gw() {
-  local i; for i in $(seq 1 15); do call "$1" "$2"; [ "$STATUS" = "$3" ] && [ "$SOURCE" = "$4" ] && return 0; sleep 1; done; return 1
-}
-CREQ="{\"name\":\"$CRED\",\"services\":[\"catalyx-test\"],\"tokenMinutes\":2,\"validDays\":1,\"description\":\"acceptance test\"}"
+TOK="acc-$(date +%s)"
+req() { echo "{\"name\":\"$1\",\"services\":[$2],\"validDays\":$3,\"description\":\"acceptance test\"}"; }
 
-capi POST "" "$NOROLE" "$CREQ"
+capi POST "" "$NOROLE" "$(req "$TOK" '"hello"' 1)"
 ok=0; [ "$STATUS" = 403 ] && ok=1; result "user without a Catalyx role cannot make one" "$ok" "HTTP $STATUS"
-capi POST "" "$DEV" "$CREQ"
-ok=0; [ "$STATUS" = 403 ] && ok=1; result "nor for a service they may not call (dev1, catalyx-test)" "$ok" "HTTP $STATUS $(jq -r '.message // empty' <<<"$BODY")"
-capi POST "" "$BOTH" "$CREQ"
-CID="$(jq -r '.credential.clientId // empty' <<<"$BODY")"; SECRET="$(jq -r '.clientSecret // empty' <<<"$BODY")"
-ok=0; [ "$STATUS" = 201 ] && [ "$CID" = "cred-$CRED" ] && [ -n "$SECRET" ] && ok=1
-result "both1 makes $CRED for catalyx-test -> 201, secret shown once" "$ok" "HTTP $STATUS client=$CID"
-capi GET "" "$BOTH"
-ok=0; [ "$(jq -r --arg n "$CRED" '.credentials[] | select(.name==$n) | has("clientSecret")' <<<"$BODY")" = false ] && ok=1
-result "the list never shows the secret" "$ok" ""
+capi POST "" "$DEV" "$(req "$TOK" '"catalyx-test"' 1)"
+ok=0; [ "$STATUS" = 403 ] && ok=1; result "nor for an app they may not call (dev1, catalyx-test)" "$ok" "HTTP $STATUS $(jq -r '.message // empty' <<<"$BODY")"
+capi POST "" "$DEV" "$(req "$TOK" '"hello"' 1)"
+CXT="$(jq -r '.accessToken // empty' <<<"$BODY")"
+ok=0; [ "$STATUS" = 201 ] && [[ "$CXT" == cxt_* ]] && [ ${#CXT} = 47 ] && [ "$(jq -r .credential.tokenStart <<<"$BODY")" = "${CXT:0:10}" ] && ok=1
+result "dev1 makes $TOK for hello -> 201, the token shown once" "$ok" "HTTP $STATUS ${CXT:0:10}…"
+capi GET "" "$DEV"
+ok=0; ! grep -q "$CXT" <<<"$BODY" && [ "$(jq -r --arg n "$TOK" '.credentials[] | select(.name==$n) | .status' <<<"$BODY")" = active ] && ok=1
+result "the list shows it, never the token" "$ok" ""
 
-DIRECT="$(client_token "$CID" "$SECRET")"
-ok=0; [ -n "$DIRECT" ] && [ "$(claims "$DIRECT" | jq -r '.azp')" = "$CID" ] && ok=1
-result "the program gets a token from Keycloak with its secret" "$ok" "aud=$(claims "$DIRECT" | jq -c .aud 2>/dev/null) exp-iat=$(claims "$DIRECT" | jq '.exp-.iat' 2>/dev/null)s"
-expect "its token passes the gateway (the service answers)"     /catalyx-test/core/status "$DIRECT" 401 catalyx-api
-capi POST "/$CRED/token" "$BOTH"
-APPTOK="$(jq -r '.accessToken // empty' <<<"$BODY")"; APPJTI="$(jq -r '.tokenId // empty' <<<"$BODY")"
-ok=0; [ "$STATUS" = 200 ] && [ -n "$APPTOK" ] && [ "$(claims "$APPTOK" | jq -r .jti)" = "$APPJTI" ] && ok=1
-result "a token through the app -> 200 with its token id" "$ok" "HTTP $STATUS jti=${APPJTI:0:20}"
-expect "that token passes the gateway too"                       /catalyx-test/core/status "$APPTOK" 401 catalyx-api
-capi POST "/$CRED/token" "$DEV"
-ok=0; [ "$STATUS" = 404 ] && ok=1; result "another developer cannot see or use it -> 404" "$ok" "HTTP $STATUS"
-sleep 1
-capi GET "/$CRED/tokens" "$BOTH"
-n="$(jq -r '[.tokens[] | select(.status=="valid")] | length' <<<"$BODY")"
-ok=0; [ "${n:-0}" -ge 2 ] && [ "$(jq -r --arg j "$APPJTI" '.tokens[] | select(.tokenId==$j) | .status' <<<"$BODY")" = valid ] && ok=1
-result "the token list shows both tokens as valid" "$ok" "valid=$n"
+call /hello/ "$CXT"
+ok=0; [ "$STATUS" = 200 ] && [ "$(jq -r .caller.client <<<"$BODY")" = "cred-$TOK" ] && ok=1
+result "the token calls hello -> 200; hello got a Keycloak JWT" "$ok" "HTTP $STATUS client=$(jq -r '.caller.client // "?"' <<<"$BODY" 2>/dev/null)"
+expect "an app it was not made for -> 403"                      /catalyx-test/core/status "$CXT" 403 catalyx-gateway
+expect "an unknown cxt_ token -> 401"                           /hello/ "cxt_${CXT:4:20}nope" 401 catalyx-gateway
+ok=0; [ "$(jq -r .error <<<"$BODY")" = "unknown access token" ] && ok=1; result "  ...saying why" "$ok" "$(jq -r .error <<<"$BODY" 2>/dev/null)"
+t0=$(date +%s%N); for _ in 1 2 3 4 5 6 7 8 9 10; do call /hello/ "$CXT"; done; t1=$(date +%s%N)
+t2=$(date +%s%N); for _ in 1 2 3 4 5 6 7 8 9 10; do call /hello/ "$DEV"; done; t3=$(date +%s%N)
+result "time per call through the ingress: access token vs JWT" 1 "$(( (t1 - t0) / 10000000 )) ms vs $(( (t3 - t2) / 10000000 )) ms"
+capi GET "" "$DEV"
+ok=0; [ "$(jq -r --arg n "$TOK" '.credentials[] | select(.name==$n) | .lastUsedAt' <<<"$BODY")" != null ] && ok=1
+result "the list shows when it was last used" "$ok" ""
 
-capi POST "/$CRED/tokens/$APPJTI/revoke" "$BOTH"
-ok=0; [ "$STATUS" = 204 ] && ok=1; result "revoke one token -> 204" "$ok" "HTTP $STATUS"
-until_gw /catalyx-test/core/status "$APPTOK" 403 catalyx-gateway; ok=$(( $? == 0 ))
-result "the gateway refuses that token within seconds -> 403" "$ok" "HTTP $STATUS from $SOURCE"
-expect "the credential's other token still passes"              /catalyx-test/core/status "$DIRECT" 401 catalyx-api
-capi GET "/$CRED/tokens" "$BOTH"
-ok=0; [ "$(jq -r --arg j "$APPJTI" '.tokens[] | select(.tokenId==$j) | .status' <<<"$BODY")" = revoked ] && ok=1
-result "the token list marks it revoked" "$ok" ""
-
-capi POST "/$CRED/secret" "$BOTH"
-NEWSECRET="$(jq -r '.clientSecret // empty' <<<"$BODY")"
-ok=0; [ "$STATUS" = 200 ] && [ -z "$(client_token "$CID" "$SECRET")" ] && [ -n "$(client_token "$CID" "$NEWSECRET")" ] && ok=1
-result "new secret: the old one is refused, the new one works" "$ok" "HTTP $STATUS"
-
-capi POST "/$CRED/revoke" "$BOTH"
+capi POST "/$TOK/revoke" "$DEV"
 ok=0; [ "$STATUS" = 200 ] && [ "$(jq -r .status <<<"$BODY")" = revoked ] && ok=1
-result "revoke the credential -> revoked" "$ok" "HTTP $STATUS"
-until_gw /catalyx-test/core/status "$DIRECT" 403 catalyx-gateway; ok=$(( $? == 0 ))
-result "the gateway refuses all its tokens within seconds -> 403" "$ok" "HTTP $STATUS from $SOURCE"
-ok=0; [ -z "$(client_token "$CID" "$NEWSECRET")" ] && ok=1
-result "Keycloak gives it no new token" "$ok" ""
-capi POST "/$CRED/token" "$BOTH"
-ok=0; [ "$STATUS" = 409 ] && ok=1; result "nor does the app -> 409" "$ok" "HTTP $STATUS"
-capi DELETE "/$CRED" "$BOTH"
-ok=0; [ "$STATUS" = 409 ] && ok=1; result "delete waits until its last token expired -> 409" "$ok" "$(jq -r '.message // empty' <<<"$BODY")"
+result "the owner revokes it -> revoked" "$ok" "HTTP $STATUS"
+expect "the next call with it -> 401 at once"                   /hello/ "$CXT" 401 catalyx-gateway
+ok=0; [ "$(jq -r .error <<<"$BODY")" = "access token revoked" ] && ok=1; result "  ...saying why" "$ok" "$(jq -r .error <<<"$BODY" 2>/dev/null)"
+capi DELETE "/$TOK" "$DEV"
+ok=0; [ "$STATUS" = 409 ] && ok=1; result "delete waits until its last JWT expired -> 409" "$ok" "$(jq -r '.message // empty' <<<"$BODY")"
+
+capi POST "" "$BOTH" "$(req "$TOK-n" '"hello","catalyx-test"' 0)"
+NOEXP="$(jq -r '.accessToken // empty' <<<"$BODY")"
+ok=0; [ "$STATUS" = 201 ] && [ "$(jq -r .credential.expiresAt <<<"$BODY")" = null ] && ok=1
+result "a token with no end date (both1, two apps)" "$ok" "HTTP $STATUS"
+call /catalyx-test/core/status "$NOEXP"; a=$STATUS; call /hello/ "$NOEXP"
+ok=0; [ "$a" = 401 ] && [ "$STATUS" = 200 ] && ok=1
+result "  ...passes the gateway to both apps" "$ok" "catalyx-test $a (the API's own check), hello $STATUS"
+capi POST "/$TOK-n/revoke" "$BOTH"; capi GET "" "$DEV"
+ok=0; ! jq -e --arg n "$TOK-n" '.credentials[] | select(.name==$n)' <<<"$BODY" >/dev/null && ok=1
+result "another developer does not see it" "$ok" ""
 
 if [ -z "${SKIP_EXPIRY:-}" ]; then
   SHORT="$(token both1 catalyx-acceptance-expiry)"

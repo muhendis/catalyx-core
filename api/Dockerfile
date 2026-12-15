@@ -21,6 +21,8 @@ LABEL org.opencontainers.image.title="catalyx-api" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.revision="${GIT_COMMIT}"
 COPY --from=build /src/target/release/catalyx-api /usr/local/bin/catalyx-api
+# The sample service behind the gateway (D44), run from the same image as catalyx-hello.
+COPY --from=build /src/target/release/catalyx-hello /usr/local/bin/catalyx-hello
 USER 65532:0
 EXPOSE 8080 8081
 ENTRYPOINT ["/usr/local/bin/catalyx-api"]

@@ -41,3 +41,25 @@ spec:
       ports:
         - { protocol: TCP, port: 8082 }
 {{- end }}
+{{- if and .Values.networkPolicy.enabled .Values.gateway.enabled .Values.gateway.hello.enabled }}
+---
+# hello is published through the gateway: only gateway pods reach its port; health (8081) stays open
+# for the kubelet's probes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalyx-hello
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "catalyx.select" "hello" | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "catalyx.select" "gateway" | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 8080 }
+    - ports:
+        - { protocol: TCP, port: 8081 }
+{{- end }}

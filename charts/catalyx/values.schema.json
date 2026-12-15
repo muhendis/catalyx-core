@@ -479,7 +479,8 @@
         "image",
         "replicas",
         "resources",
-        "services"
+        "services",
+        "hello"
       ],
       "properties": {
         "enabled": {
@@ -493,6 +494,27 @@
         },
         "resources": {
           "$ref": "#/definitions/resources"
+        },
+        "hello": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "replicas",
+            "resources"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "replicas": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "resources": {
+              "$ref": "#/definitions/resources"
+            }
+          }
         },
         "services": {
           "type": "array",

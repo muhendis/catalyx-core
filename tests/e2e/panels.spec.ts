@@ -153,69 +153,68 @@ test("admin console shows live status of the connected systems", async ({ page }
   }
 });
 
-test("developer asks to publish a service in APIs, admin approves it in the console and removes it", async ({ browser }) => {
-  const name = `e2e-${Date.now().toString(36)}`;
-  const ns = process.env.NAMESPACE ?? "ai-platfom-poc";
+test("Playground calls the sample app hello with the developer's own token", async ({ page }) => {
+  await signIn(page, "dev1");
+  await page.getByTestId("nav-playground").click();
+  await expect(page.getByTestId("playground")).toBeVisible();
+  await expect(page.getByTestId("pg-service")).toHaveValue("hello");
+  await page.getByTestId("pg-send").click();
+  await expect(page.getByTestId("pg-status")).toHaveText("HTTP 200");
+  await expect(page.getByTestId("pg-out")).toContainText('"message": "hello world"');
+  await expect(page.getByTestId("pg-out")).toContainText('"user": "dev1"');
 
-  const dev = await (await browser.newContext({ baseURL: process.env.APP_URL, ignoreHTTPSErrors: true })).newPage();
-  await signIn(dev, "dev1");
-  await dev.getByTestId("nav-apis").click();
-  await expect(dev.getByTestId("apis")).toBeVisible();
-  await expect(dev.getByTestId("apis").getByTestId("preview-note")).toHaveCount(0); // live, not a preview
-  await dev.getByTestId("publish-name").fill(name);
-  await dev.getByTestId("publish-url").fill("http://example.com/");
-  await dev.getByTestId("publish-submit").click();
-  await expect(dev.getByTestId("publish-error")).toContainText("cluster"); // the API refuses addresses outside the cluster
-  await dev.getByTestId("publish-url").fill(`http://catalyx-api.${ns}.svc.cluster.local:8080/api/`);
-  await dev.getByTestId("publish-submit").click();
-  await expect(dev.getByTestId("publish-done")).toContainText(name);
-  await expect(dev.getByTestId(`service-status-${name}`)).toHaveText("Waiting for approval");
-  await expect(dev.getByTestId(`service-approve-${name}`)).toHaveCount(0); // developers cannot approve
-
-  const admin = await (await browser.newContext({ baseURL: process.env.APP_URL, ignoreHTTPSErrors: true })).newPage();
-  admin.on("dialog", (d) => d.accept());
-  await signIn(admin, "admin1");
-  await admin.getByTestId("console-toggle").click();
-  await admin.getByTestId("nav-gateway").click();
-  await expect(admin.getByTestId("gateway-admin")).toBeVisible();
-  await admin.getByTestId(`service-approve-${name}`).click();
-  await expect(admin.getByTestId(`service-status-${name}`)).toHaveText("Published");
-  await admin.getByTestId(`service-remove-${name}`).click();
-  await expect(admin.getByTestId(`service-row-${name}`)).toHaveCount(0);
-  // Services from values.yaml are listed but cannot be removed in the app.
-  await expect(admin.getByTestId("service-row-catalyx-test")).toBeVisible();
-  await expect(admin.getByTestId("service-remove-catalyx-test")).toHaveCount(0);
+  await page.getByTestId("pg-method").selectOption("POST");
+  await page.getByTestId("pg-path").fill("echo");
+  await page.getByTestId("pg-send").click();
+  await expect(page.getByTestId("pg-out")).toContainText('"youSent"');
 });
 
-test("a credential is made in Credentials, gives a token, lists its tokens and is revoked", async ({ page }) => {
+test("developer makes an access token, tries it in the Playground and revokes it", async ({ page }) => {
   page.on("dialog", (d) => d.accept());
   const name = `e2e-${Date.now().toString(36)}`;
-  await signIn(page, "both1"); // holds the role of the test service catalyx-test
-  await page.getByTestId("nav-credentials").click();
-  await expect(page.getByTestId("credentials")).toBeVisible();
-  await page.getByTestId("credential-name").fill(name);
-  await page.getByTestId("credential-service-catalyx-test").check();
-  await page.getByTestId("credential-submit").click();
+  await signIn(page, "dev1");
+  await page.getByTestId("nav-tokens").click();
+  await expect(page.getByTestId("access-tokens")).toBeVisible();
+  await expect(page.getByTestId("token-service-catalyx-test")).toBeVisible(); // listed; the API decides who may use it
+  await page.getByTestId("token-name").fill(name);
+  await page.getByTestId("token-service-hello").check();
+  await page.getByTestId("token-submit").click();
 
-  // The secret is shown once.
-  await expect(page.getByTestId("credential-client-id")).toHaveText(`cred-${name}`);
-  await expect(page.getByTestId("credential-secret")).toHaveText(/\S{16,}/);
-  await page.getByTestId("credential-created-done").click();
-  await expect(page.getByTestId("credential-secret")).toHaveCount(0);
-  await expect(page.getByTestId(`credential-status-${name}`)).toHaveText("Active");
+  // Shown once.
+  const value = page.getByTestId("access-token-value");
+  await expect(value).toHaveText(/^cxt_[A-Za-z0-9_-]{43}$/);
+  const token = (await value.textContent()) ?? "";
+  await expect(page.getByTestId(`token-status-${name}`)).toHaveText("Active");
+  await expect(page.getByTestId(`token-row-${name}`)).toContainText(token.slice(0, 10));
+  await expect(page.getByTestId(`token-row-${name}`)).not.toContainText(token);
 
-  // A token from Keycloak through the app, then in the token list.
-  await page.getByTestId(`credential-get-token-${name}`).click();
-  await expect(page.getByTestId("issued-token")).toHaveText(/^eyJ/);
-  await page.getByTestId(`credential-tokens-${name}`).click();
-  const list = page.getByTestId(`token-list-${name}`);
-  await expect(list.getByText("Valid", { exact: true })).toHaveCount(1);
+  // Tried in the Playground: hello sees the token's own Keycloak client, not dev1.
+  await page.getByTestId("access-token-try").click();
+  await expect(page.getByTestId("pg-access-token")).toHaveValue(token);
+  await page.getByTestId("pg-send").click();
+  await expect(page.getByTestId("pg-status")).toHaveText("HTTP 200");
+  await expect(page.getByTestId("pg-out")).toContainText(`"client": "cred-${name}"`);
 
-  // Revoked: the credential and its token.
-  await page.getByTestId(`credential-revoke-${name}`).click();
-  await expect(page.getByTestId(`credential-status-${name}`)).toHaveText("Revoked");
-  await expect(list.getByText("Revoked", { exact: true })).toHaveCount(1);
-  await expect(page.getByTestId(`credential-get-token-${name}`)).toHaveCount(0);
+  // Revoked: refused at once.
+  await page.getByTestId("nav-tokens").click();
+  await page.getByTestId(`token-revoke-${name}`).click();
+  await expect(page.getByTestId(`token-status-${name}`)).toHaveText("Revoked");
+  await page.getByTestId("nav-playground").click();
+  await page.getByTestId("pg-token-access").check();
+  await page.getByTestId("pg-access-token").fill(token);
+  await page.getByTestId("pg-send").click();
+  await expect(page.getByTestId("pg-status")).toHaveText("HTTP 401");
+  await expect(page.getByTestId("pg-by")).toHaveText("from the gateway");
+  await expect(page.getByTestId("pg-out")).toContainText("access token revoked");
+});
+
+test("admin console lists the services behind the gateway", async ({ page }) => {
+  await signIn(page, "admin1");
+  await page.getByTestId("console-toggle").click();
+  await page.getByTestId("nav-gateway").click();
+  await expect(page.getByTestId("gateway-admin")).toBeVisible();
+  await expect(page.getByTestId("service-status-hello")).toHaveText("Published");
+  await expect(page.getByTestId("service-remove-hello")).toHaveCount(0); // from values.yaml
 });
 
 test("day/night toggle switches the theme and remembers it", async ({ page }) => {

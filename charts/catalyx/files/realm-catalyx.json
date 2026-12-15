@@ -23,7 +23,7 @@
     {
       "clientId": "catalyx-api",
       "name": "Catalyx API",
-      "description": "Holds the Catalyx roles; signs nobody in. Its service account (client credentials, secret api-client-secret) lets the API keep the gateway's services and credentials: clients svc-* and cred-*, their roles, secrets and token events",
+      "description": "Holds the Catalyx roles; signs nobody in. Its service account (client credentials, secret api-client-secret) lets the API keep the gateway's services and access tokens: clients svc-* and cred-*, their roles, and the JWTs it gets for access tokens",
       "enabled": true,
       "publicClient": false,
       "standardFlowEnabled": false,
@@ -42,6 +42,17 @@
         "service_account",
         "kc-admin-api"
       ]
+    },
+    {
+      "clientId": "svc-hello",
+      "name": "hello (sample service)",
+      "description": "The sample service behind the gateway (/gateway/hello/). Its role invoke lets a caller call it; every catalyx-developer has it",
+      "enabled": true,
+      "bearerOnly": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
     },
     {
       "clientId": "catalyx-web",
@@ -142,7 +153,15 @@
       "catalyx-api": [
         {
           "name": "catalyx-developer",
-          "description": "Developer Panel and GET /api/core/status"
+          "description": "Developer Panel and GET /api/core/status. Includes svc-hello invoke: every developer may call the sample service",
+          "composite": true,
+          "composites": {
+            "client": {
+              "svc-hello": [
+                "invoke"
+              ]
+            }
+          }
         },
         {
           "name": "catalyx-admin",
@@ -165,6 +184,12 @@
         {
           "name": "invoke",
           "description": "May call the test service through the gateway"
+        }
+      ],
+      "svc-hello": [
+        {
+          "name": "invoke",
+          "description": "May call hello through the gateway"
         }
       ]
     }
@@ -204,8 +229,7 @@
           "query-clients",
           "manage-users",
           "view-users",
-          "query-users",
-          "view-events"
+          "query-users"
         ]
       }
     },

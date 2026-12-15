@@ -10,8 +10,8 @@ const APP: [string, string][] = [
   ["nav-approvals", "approvals"],
   ["nav-workspace", "workspaces"],
   ["nav-deploys", "deploys"],
-  ["nav-apis", "apis"],
-  ["nav-credentials", "credentials"],
+  ["nav-tokens", "access-tokens"],
+  ["nav-playground", "playground"],
 ];
 const CONSOLE: [string, string][] = [
   ["nav-admin", "admin-panel"],

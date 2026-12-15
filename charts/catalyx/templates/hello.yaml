@@ -1,0 +1,46 @@
+{{- /* hello: the sample service behind the gateway (D44). Same image as the API, binary catalyx-hello. */ -}}
+{{- if and .Values.gateway.enabled .Values.gateway.hello.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalyx-hello
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "catalyx.select" "hello" | nindent 4 }}
+  ports:
+    - { name: http, port: 8080, targetPort: 8080 }   # reached through the gateway only; health 8081 not exposed
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalyx-hello
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.gateway.hello.replicas }}
+  selector:
+    matchLabels: {{- include "catalyx.select" "hello" | nindent 6 }}
+  template:
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "hello" "annotations" dict) | nindent 6 }}
+    spec:
+      {{- include "catalyx.podSecurity" . | nindent 6 }}
+      {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}
+      containers:
+        - name: hello
+          image: {{ include "catalyx.appImage" (dict "root" $ "image" .Values.api.image) }}
+          command: ["/usr/local/bin/catalyx-hello"]
+          {{- include "catalyx.containerSecurity" . | nindent 10 }}
+            readOnlyRootFilesystem: true
+          ports:
+            - containerPort: 8080
+            - containerPort: 8081
+          env:
+            - { name: OIDC_ISSUER, value: {{ include "catalyx.issuer" . | quote }} }
+            - { name: OIDC_JWKS_URL, value: {{ include "catalyx.jwksUrl" . | quote }} }
+            - { name: HELLO_AUDIENCE, value: svc-hello }
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8081 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8081 }   # ready once Keycloak keys are loaded
+            periodSeconds: 5
+          resources: {{- toYaml .Values.gateway.hello.resources | nindent 12 }}
+{{- end }}

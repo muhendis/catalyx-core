@@ -1,9 +1,10 @@
-// Services behind the API gateway (D42): developers publish them, admins approve them.
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+// Services behind the API gateway (D42): the admin console lists them and approves those published
+// through the API. Publishing from the app comes with app deployment (D44).
+import { useCallback, useEffect, useState } from "react";
 import type { User } from "oidc-client-ts";
 import { callApi, errorText, sendApi, type GatewayService } from "./api";
-import { CheckIcon, PlusIcon, RefreshIcon, ShieldIcon } from "./icons";
-import { Card, PageHead, StatePill } from "./ui";
+import { CheckIcon, RefreshIcon } from "./icons";
+import { PageHead, StatePill } from "./ui";
 
 /** Loads GET /api/gateway/services; reload() after every change. */
 function useServices(user: User) {
@@ -130,131 +131,6 @@ function ServiceTable(props: {
         </tbody>
       </table>
     </div>
-  );
-}
-
-const EMPTY = { name: "", url: "", description: "", limit: "600", timeout: "30" };
-
-/** My work → APIs: publish a service and see every service behind the gateway. */
-export function Apis({ user, username, isAdmin }: { user: User; username: string; isAdmin: boolean }) {
-  const { services, error, busy, reload } = useServices(user);
-  const [form, setForm] = useState(EMPTY);
-  const [sending, setSending] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  const set = (k: keyof typeof EMPTY) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setSending(true);
-    setFormError(null);
-    setDone(null);
-    try {
-      const r = await sendApi("POST", "/api/gateway/services", user.access_token, {
-        name: form.name.trim(),
-        url: form.url.trim(),
-        description: form.description.trim() || undefined,
-        requestsPerMinute: Number(form.limit) || 0,
-        timeoutSeconds: Number(form.timeout) || 30,
-      });
-      if (r.status === 201) {
-        setDone(form.name.trim());
-        setForm(EMPTY);
-        await reload();
-      } else {
-        setFormError(errorText(r));
-      }
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const remove = async (name: string) => {
-    const r = await sendApi("DELETE", `/api/gateway/services/${encodeURIComponent(name)}`, user.access_token);
-    if (r.status !== 204) setFormError(errorText(r));
-    await reload();
-  };
-
-  const origin = window.location.origin;
-  return (
-    <section className="stack" data-testid="apis">
-      <PageHead
-        title="APIs"
-        text="Publish a service from the cluster behind the API gateway. An admin approves it; then anyone holding its role can call it with a Keycloak token, within its rate limit."
-        actions={<RefreshButton busy={busy} onClick={reload} />}
-      />
-
-      <Card title="Publish a service" icon={<PlusIcon />}>
-        <form className="form-grid" onSubmit={submit} data-testid="publish-form">
-          <label className="field">
-            Name
-            <input data-testid="publish-name" value={form.name} onChange={set("name")} placeholder="billing" required autoComplete="off" />
-            <small>Its address: {origin}/gateway/{form.name.trim() || "<name>"}/</small>
-          </label>
-          <label className="field span-2">
-            Service URL inside the cluster
-            <input
-              data-testid="publish-url"
-              value={form.url}
-              onChange={set("url")}
-              placeholder="http://billing.team-a.svc.cluster.local:8080/"
-              required
-              autoComplete="off"
-            />
-            <small>Plain http to a Kubernetes Service; its path is the base path.</small>
-          </label>
-          <label className="field span-2">
-            Description
-            <input data-testid="publish-description" value={form.description} onChange={set("description")} placeholder="Invoices of team A" />
-          </label>
-          <label className="field">
-            Requests per minute
-            <input data-testid="publish-limit" type="number" min={0} max={100000} value={form.limit} onChange={set("limit")} />
-            <small>0 = no limit</small>
-          </label>
-          <label className="field">
-            Timeout (seconds)
-            <input data-testid="publish-timeout" type="number" min={1} max={300} value={form.timeout} onChange={set("timeout")} />
-          </label>
-          <div className="form-actions span-all">
-            <button className="btn btn-primary" type="submit" disabled={sending} data-testid="publish-submit">
-              Ask to publish
-            </button>
-            {formError && (
-              <span className="error" role="alert" data-testid="publish-error">
-                {formError}
-              </span>
-            )}
-            {done && (
-              <span className="muted" role="status" data-testid="publish-done">
-                {done} waits for an admin's approval. You hold its role; your next token carries it.
-              </span>
-            )}
-          </div>
-        </form>
-      </Card>
-
-      <h2 className="section-title">Services</h2>
-      {error && <p className="error">{error}</p>}
-      {services && <ServiceTable services={services} username={username} isAdmin={isAdmin} approving={false} onRemove={remove} />}
-
-      <Card title="Calling a service" icon={<ShieldIcon />}>
-        <ol className="steps">
-          <li>
-            The caller needs the service's role: <code>invoke</code> of the Keycloak client <code>svc-&lt;name&gt;</code>. Whoever asked to
-            publish a service has it; a Catalyx admin grants it to others in <i>Users and roles</i>.
-          </li>
-          <li>
-            A person signs in. A program uses a credential: make one in <i>My work → Credentials</i>, which also gives tokens and
-            revokes them.
-          </li>
-          <li>
-            Call the address with the token:
-            <pre className="snippet">{`curl -H "Authorization: Bearer $TOKEN" ${origin}/gateway/<name>/`}</pre>
-          </li>
-        </ol>
-      </Card>
-    </section>
   );
 }
 
