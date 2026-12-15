@@ -27,13 +27,13 @@ changes that wait for approval. The sidebar is the same for every user: **New ta
 
 Admins also get a **Console** button at the top right. It switches to the **admin console**, a separate area
 with its own sidebar (a red *Admin console* badge marks it): **Platform overview**, **Platform agents**,
-**Software layer**, **Hardware layer**, **API gateway**, **Connected systems** and *Users and roles* (Keycloak's admin
+**Software layer**, **Hardware layer**, **Connected systems** and *Users and roles* (Keycloak's admin
 console). *Exit console* returns to the screen the admin left.
 
 | Who | Live screens (wired to the API) | Preview screens (sample data) |
 | --- | --- | --- |
 | Developer (`catalyx-developer`) | Their roles in the user menu (the API checks them on every call); **Access tokens**: make a token for a program to call chosen apps through the gateway, shown once, see when each was last used, revoke it; **Playground**: call an app through the gateway (the sample app hello at first) with their own token or an access token, see the answer and copy the same call as curl | Home, **Chats**, **Approvals** (their prod changes waiting), **Workspaces**, **Deploys** (models, apps, agents, MCP servers; filters; endpoints and MCP tools per deploy) |
-| Catalyx admin (group `catalyx-admins`) | Everything a developer has, and every access token with its owner; in the admin console **Platform overview** (environment, the API's version and commit, API and Keycloak health, an *Access management* card for Keycloak's console), **API gateway** (approve or remove published services) and **Connected systems** | Everything a developer has, approving prod changes in **Approvals**; in the admin console **Platform agents**, **Software layer**, **Hardware layer** |
+| Catalyx admin (group `catalyx-admins`) | Everything a developer has, and every access token with its owner; in the admin console **Platform overview** (environment, the API's version and commit, API and Keycloak health, an *Access management* card for Keycloak's console) and **Connected systems** | Everything a developer has, approving prod changes in **Approvals**; in the admin console **Platform agents**, **Software layer**, **Hardware layer** |
 | Someone without a role | A "No access" page that says which role to ask for, and no menu | — |
 
 The **user card** at the bottom of the sidebar opens the user menu: name, email and roles,
@@ -59,7 +59,7 @@ stone and charcoal tones. It works on small screens.
 | Roles | `catalyx-developer`, `catalyx-admin`, `catalyx-model-host` ([access.md](access.md)) |
 | Granting permissions | Catalyx admins grant and revoke roles in Keycloak's console; every change is recorded for 90 days |
 | API | Checks every token and role itself; status endpoints per role, published services and access tokens ([architecture.md](architecture.md#api-catalyx-api)) |
-| API gateway | Publishes services at `/gateway/<service>/`; checks the token, the service's Keycloak role and a rate limit per service. Developers ask to publish a service through the API, a Catalyx admin approves it in the console's *API gateway*; platform services are listed in `values.yaml`, among them the sample app **hello**. Programs call with **access tokens** made in the app, revoked at once when needed ([gateway.md](gateway.md)) |
+| API gateway | Publishes services at `/gateway/<service>/`; checks the token, the service's Keycloak role and a rate limit per service. Developers ask to publish a service through the API and a Catalyx admin approves it there (screens for this come with app deployment, under *Deploys*); platform services are listed in `values.yaml`, among them the sample app **hello**. Programs call with **access tokens** made in the app, revoked at once when needed ([gateway.md](gateway.md)) |
 | Install | One Helm chart and one settings file for K3s, Kubernetes and OpenShift; namespace rights are enough ([install.md](install.md)) |
 | Data | PostgreSQL on a persistent disk, nightly backup; a company PostgreSQL can replace it |
 | Production basics | Passwords from your own Secret, settings checked before install, network policy on the database, more replicas with disruption budgets, Keycloak metrics |

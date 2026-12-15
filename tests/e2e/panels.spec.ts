@@ -234,15 +234,6 @@ test("developer makes an access token, tries it in the Playground and revokes it
   await expect(page.getByTestId("pg-out")).toContainText("access token revoked");
 });
 
-test("admin console lists the services behind the gateway", async ({ page }) => {
-  await signIn(page, "admin1");
-  await page.getByTestId("console-toggle").click();
-  await page.getByTestId("nav-gateway").click();
-  await expect(page.getByTestId("gateway-admin")).toBeVisible();
-  await expect(page.getByTestId("service-status-hello")).toHaveText("Published");
-  await expect(page.getByTestId("service-remove-hello")).toHaveCount(0); // from values.yaml
-});
-
 test("day/night toggle switches the theme and remembers it", async ({ page }) => {
   // The toggle is in the signed-in app; the landing page always uses its own dark look.
   await signIn(page, "dev1");

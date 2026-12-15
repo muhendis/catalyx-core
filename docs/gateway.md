@@ -8,7 +8,7 @@ https://<app address>/gateway/<service>/...
 ```
 
 and every request is checked there before it reaches the service. Developers ask to publish a service through
-the Catalyx API and a Catalyx admin approves it in the admin console (*API gateway*); a few always-on
+the Catalyx API and a Catalyx admin approves it there (screens come with app deployment, under *Deploys*); a few always-on
 services are listed in `values.yaml`, among them the sample app **hello** that comes with every install.
 People call services with their sign-in token; programs use an **access token** made in the app
 (*My work* → *APIs* → *Access tokens*) and can try every call first in the *Playground*. The gateway is only namespaced objects
@@ -59,18 +59,18 @@ cluster, for example `billing` in namespace `team-a` on port 8080. Then publish 
 
 ### Through the Catalyx API (the usual way)
 
-The app has no screen for asking yet (it comes with app deployment; D44 removed the first one); the
-request goes to the API, as in the table below.
+The app has no screens for this yet: they come with app deployment, where a deployed app shows under
+*Deploys* (D44 and D46 removed the first ones). The requests go to the API, as in the table below.
 
 1. A developer asks to publish: a name (`billing`), the URL inside the cluster
    (`http://billing.team-a.svc.cluster.local:8080/`), a description, requests per minute and a timeout. The
    request waits for approval and the gateway does not route it yet (`404`).
-2. A Catalyx admin opens the admin console → *API gateway*, checks the URL and presses *Approve*. Within
-   a few seconds the service answers at `https://<app address>/gateway/billing/`.
+2. A Catalyx admin checks the URL and approves it (`POST .../approve`). Within a few seconds the service
+   answers at `https://<app address>/gateway/billing/`.
 3. The developer who asked holds the service's role and can call it at once (with a new token). Others get
    access as described below.
 
-The owner or an admin removes the service with *Remove*: its address answers `404` within seconds and its
+The owner or an admin removes the service (`DELETE`): its address answers `404` within seconds and its
 Keycloak client and role are deleted, so no new token carries its audience.
 
 Where it is kept: each service is a Keycloak client `svc-<name>` in realm `catalyx`, with the role

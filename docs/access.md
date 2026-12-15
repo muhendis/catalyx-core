@@ -18,7 +18,7 @@ A user can have any combination. A user with none sees "No access" after signing
 
 Services published behind the API gateway have a role each: `invoke` of the Keycloak client `svc-<name>`
 (published from the app; whoever asked to publish it gets it) or of the client named in `values.yaml`.
-Approving a service published from the app is a Catalyx admin's job, in the admin console's *API gateway* screen. Granting and revoking it works the same way as below; [gateway.md](gateway.md) has the details.
+Approving a service published through the API is a Catalyx admin's job (`POST /api/gateway/services/<name>/approve`). Granting and revoking it works the same way as below; [gateway.md](gateway.md) has the details.
 
 Programs get access with an **access token** that a developer makes in the app for apps they may call
 themselves (a Catalyx admin: any app). It stops working on its own within 5 minutes when its owner is
