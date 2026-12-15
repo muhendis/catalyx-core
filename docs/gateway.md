@@ -39,6 +39,7 @@ sequenceDiagram
 | `200` | `GET /gateway/`: an up check for browsers and monitors, no token needed | `{"status":"ok","source":"catalyx-gateway"}` |
 | `404` | No service of that name, or one still waiting for approval | `{"error":"no such service","source":"catalyx-gateway",...}` |
 | `401` | No token, a malformed or forged token, a wrong issuer, or an expired token | `{"error":"Jwt is missing",...,"source":"catalyx-gateway"}` and similar |
+| `429` | An access token over its own requests a minute | `{"error":"access token rate limit exceeded",...,"source":"catalyx-gateway"}`, header `Retry-After` |
 | `401` | An access token that is unknown, revoked or past its end date | `{"error":"access token revoked",...,"source":"catalyx-gateway"}` (or `unknown access token`, `access token expired`) |
 | `403` | A valid token without the service's audience: the caller lacks the service's role | `{"error":"RBAC: access denied",...,"source":"catalyx-gateway"}` |
 | `429` | The service's rate limit is used up | `{"error":"local_rate_limited",...,"source":"catalyx-gateway"}` |
@@ -139,8 +140,9 @@ line with the caller's client (`azp`) and subject (`sub`), the service, the stat
 A program (a script, a job, another team's service) calls published apps with an **access token** that a
 developer makes in the app, *My work* → *APIs* → *Access tokens*:
 
-1. Name it, pick the apps it may call and when it ends: in 7 to 365 days (90 by default) or never (until
-   revoked). A developer may pick only apps they may call themselves; a Catalyx admin may pick any.
+1. Name it, pick the apps it may call, when it ends (in 7 to 365 days, 90 by default, or never: until
+   revoked) and how many requests a minute it may make (typed, 600 by default, up to 100000; 0 = no limit of
+   its own; 60, 300, 1200 and 6000 are suggested). A developer may pick only apps they may call themselves; a Catalyx admin may pick any.
 2. The token is shown **once** (`cxt_` and 43 more characters, 256 random bits). Copy it into the
    program's secret store; *Try it in the Playground* checks it straight away.
 3. The program sends it like any token: `Authorization: Bearer cxt_…`.
@@ -153,6 +155,7 @@ developer makes in the app, *My work* → *APIs* → *Access tokens*:
 | Revoke | *Revoke* in the list: the next call with it gets `401 access token revoked`. Its client is disabled and the gateway also refuses the client's JWTs that are still valid |
 | Revoked by itself | Past its end date (`401 access token expired`). Within 5 minutes when its owner is disabled or deleted in Keycloak, loses `invoke` of one of its apps, or, for a token an admin made, loses `catalyx-admin`; the list shows the reason |
 | Delete | Only revoked or expired tokens, 5 minutes after the last JWT made for them expired (`409` before that), so the gateway refuses that JWT until it is gone |
+| Requests a minute | Each token's own limit, on top of each app's: over it the gateway answers `429` `access token rate limit exceeded` with `Retry-After` (seconds). A token bucket holding a minute's requests, refilled evenly, kept by the API **per API pod** (with `api.replicas: 2`, up to twice the number). Tokens made before the limit existed have none of their own |
 | Last used | Shown in the list; the API notes each use and writes it to Keycloak at most every 10 minutes |
 | Cost | One call inside the cluster per request (the JWT is reused): through the ingress on the laptop, 18 ms with an access token and 18 ms with a JWT |
 
@@ -161,7 +164,7 @@ The same in the API (a token with `catalyx-developer`):
 | Request | Does |
 | --- | --- |
 | `GET /api/credentials` | The caller's access tokens (an admin: all), never the token itself |
-| `POST /api/credentials` `{"name","description","services":[...],"validDays"}` | Makes one (`201`, `{"credential", "accessToken"}`). `validDays` 1 to 365, 0 = no end date, default 90. `403` for an app the caller may not call, `409` if the name is taken |
+| `POST /api/credentials` `{"name","description","services":[...],"validDays","requestsPerMinute"}` | Makes one (`201`, `{"credential", "accessToken"}`). `validDays` 1 to 365, 0 = no end date, default 90. `requestsPerMinute` 1 to 100000, 0 = no limit of its own, default 600. `403` for an app the caller may not call, `409` if the name is taken |
 | `POST /api/credentials/<name>/revoke` | Revokes it |
 | `DELETE /api/credentials/<name>` | Deletes a revoked or expired one (`409` while it is active or too recent) |
 
@@ -193,7 +196,8 @@ nothing: no button, no `--cacert`.
 ## Rate limits
 
 `requestsPerMinute` is a token bucket for the whole service, refilled every minute, **per gateway pod**: with
-`gateway.replicas: 2` a service gets up to twice the number. Limits per caller come later (see Next).
+`gateway.replicas: 2` a service gets up to twice the number. An access token also has a limit of its own
+(see Access tokens); people's sign-in tokens share the service's.
 
 ## Keep the gateway in front
 
@@ -229,11 +233,12 @@ A service that is published should not also be reachable around the gateway:
 | Image | `docker.io/envoyproxy/envoy:distroless-v1.40.2` (`gateway.image`): no shell, runs as any non-root user ID, read-only root filesystem |
 | Turn it off | `gateway.enabled: false`. The gateway needs `api.enabled` (the install refuses it otherwise) |
 | Access tokens | Envoy's ext_authz filter runs before the JWT check and asks `catalyx-api:8082/v3/authz` (2 s timeout); if the API cannot answer, the request goes on unchanged, so only access tokens fail (`401`) |
-| Tests | `tests/acceptance/gateway.sh` (needs `testUsers=true`, which publishes two test services in front of the API; it also publishes, approves, calls and removes one the way the app does, calls hello, and makes, uses, revokes and times an access token), part of `make test`; the e2e tests use the Playground and access tokens in the browser |
+| Tests | `tests/acceptance/gateway.sh` (needs `testUsers=true`, which publishes two test services in front of the API; it also publishes, approves, calls and removes one the way the app does, calls hello, makes, uses, limits, revokes and times an access token, and waits for the owner check to revoke tokens whose owner lost access), part of `make test` (`make test-quick` skips the waits); the e2e tests use the Playground and access tokens in the browser |
 
 ## Next
 
-- **Limits per caller**, and a shared limit across gateway pods (Envoy's rate limit service).
+- **Limits per person**, and limits shared across gateway and API pods (Envoy's rate limit service). Access
+  tokens have their own limit already (D47).
 - **Instant revocation for sign-in tokens too.** Access tokens are refused at once (D44); a person's JWT still
   works until it expires (5 minutes) after their role is taken away.
 - **Access requests in the app.** Today a Catalyx admin grants a service's role in Keycloak; asking for it

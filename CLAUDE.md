@@ -96,7 +96,8 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
   (service account with `invoke` of the chosen apps, attributes `catalyx.credential.*`). Envoy's ext_authz (before
   jwt_authn, `failure_mode_allow`) asks `catalyx-api:8082/v3/authz`: cxt token → the client's Keycloak JWT; unknown,
   revoked or expired → 401 with the reason; anything else passes. Revoke = disable the client + RBAC denies its `azp`.
-  The API revokes tokens whose owner lost access (every 5 min). No JWT can be long-lived: Keycloak caps it at 10 h.
+  The API revokes tokens whose owner lost access (every 5 min) and enforces each token's requests a minute
+  (429 + Retry-After, per API pod, D47). No JWT can be long-lived: Keycloak caps it at 10 h.
 - **Sample app hello** (`gateway.hello`, D44): binary `catalyx-hello` in the API image, Deployment/Service
   `catalyx-hello`, published as `hello`; `catalyx-developer` is a composite that includes `svc-hello` `invoke`.
 - **The app offers its private CA** (D45): `ingress.caSecret` key `ca.crt` (only that key, optional) → `/ca.crt`.
