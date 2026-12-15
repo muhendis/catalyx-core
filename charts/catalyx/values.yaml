@@ -22,6 +22,12 @@ hosts:
 ingress:
   className: ""              # "" = the cluster's default IngressClass
   tlsSecret: ""              # "" = the controller's default certificate (wildcard, router cert)
+  # Secret in this namespace whose key ca.crt is the private CA that signed the app's certificate
+  # (the cert-manager convention; K3s: scripts/infra-k3s.sh). The app offers that one key for
+  # download at /ca.crt, next to the Playground's curl, so programs can trust the address. Nothing
+  # else of the Secret is mounted. A Secret or key that does not exist offers nothing (a public
+  # certificate needs no CA file); "" never offers one.
+  caSecret: catalyx-ingress-tls
   annotations:
     route.openshift.io/termination: edge   # OpenShift; other controllers ignore it
 

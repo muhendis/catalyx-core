@@ -137,7 +137,8 @@
       "required": [
         "className",
         "tlsSecret",
-        "annotations"
+        "annotations",
+        "caSecret"
       ],
       "properties": {
         "className": {
@@ -148,6 +149,9 @@
         },
         "annotations": {
           "$ref": "#/definitions/stringMap"
+        },
+        "caSecret": {
+          "$ref": "#/definitions/name"
         }
       }
     },

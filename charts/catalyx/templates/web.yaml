@@ -47,7 +47,19 @@ spec:
           resources: {{- toYaml .Values.web.resources | nindent 12 }}
           volumeMounts:
             - { name: config, mountPath: /usr/share/nginx/html/config.json, subPath: config.json, readOnly: true }
+            {{- if .Values.ingress.caSecret }}
+            # Only the key ca.crt (the public CA certificate), served at /ca.crt; no subPath, so a
+            # renewed CA shows up without a restart.
+            - { name: ingress-ca, mountPath: /usr/share/nginx/html/ingress-ca, readOnly: true }
+            {{- end }}
       volumes:
         - name: config
           configMap: { name: catalyx-web-config }
+        {{- if .Values.ingress.caSecret }}
+        - name: ingress-ca
+          secret:
+            secretName: {{ .Values.ingress.caSecret }}
+            optional: true
+            items: [{ key: ca.crt, path: ca.crt }]
+        {{- end }}
 {{- end }}

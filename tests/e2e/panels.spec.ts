@@ -163,6 +163,19 @@ test("Playground calls the sample app hello with the developer's own token", asy
   await expect(page.getByTestId("pg-out")).toContainText('"message": "hello world"');
   await expect(page.getByTestId("pg-out")).toContainText('"user": "dev1"');
 
+  // The CA download sits by the curl when the cluster serves a private CA (ingress.caSecret), not otherwise.
+  const ca = await page.evaluate(async () => {
+    const r = await fetch("/ca.crt", { cache: "no-store" });
+    return { ok: r.ok, text: r.ok ? await r.text() : "" };
+  });
+  if (ca.ok) {
+    expect(ca.text).toContain("-----BEGIN CERTIFICATE-----");
+    expect(ca.text).not.toContain("PRIVATE KEY");
+    await expect(page.getByTestId("pg-ca-download")).toBeVisible();
+  } else {
+    await expect(page.getByTestId("pg-ca-download")).toHaveCount(0);
+  }
+
   await page.getByTestId("pg-method").selectOption("POST");
   await page.getByTestId("pg-path").fill("echo");
   await page.getByTestId("pg-send").click();

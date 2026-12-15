@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import { callApi, type GatewayService } from "./api";
 import { CopyButton } from "./credentials";
-import { PlayIcon } from "./icons";
+import { DownloadIcon, PlayIcon } from "./icons";
 import { Card, PageHead, StatePill, type Tone } from "./ui";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
@@ -54,6 +54,14 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
   const [accessToken, setAccessToken] = useState(props.initialToken ?? "");
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [sending, setSending] = useState(false);
+  // The private CA of this address, when the cluster serves one at /ca.crt (ingress.caSecret).
+  const [hasCa, setHasCa] = useState(false);
+
+  useEffect(() => {
+    fetch("/ca.crt", { method: "HEAD", cache: "no-store" })
+      .then((r) => setHasCa(r.ok))
+      .catch(() => setHasCa(false));
+  }, []);
 
   useEffect(() => {
     callApi("/api/gateway/services", user.access_token).then((r) => {
@@ -220,13 +228,30 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
                 ? "Uses your sign-in token, which lasts 5 minutes. A program should use an access token."
                 : "Copy gives the whole command, the token included. Keep it as secret as the token."}
             </small>
-            <CopyButton text={command(fullToken)} testId="pg-curl-copy" />
+            <div className="row-actions">
+              {hasCa && (
+                <a className="btn btn-ghost btn-sm" href="/ca.crt" download="catalyx-ca.crt" data-testid="pg-ca-download">
+                  <DownloadIcon width={14} height={14} />
+                  CA certificate
+                </a>
+              )}
+              <CopyButton text={command(fullToken)} testId="pg-curl-copy" />
+            </div>
           </div>
           <pre className="snippet pg-curl" data-testid="pg-curl">
             {command(shownToken)}
           </pre>
           <small className="muted">
-            If the machine does not trust this address's certificate yet, add <code>--cacert &lt;CA file&gt;</code>.
+            {hasCa ? (
+              <>
+                This address uses a private certificate authority. If curl cannot verify its certificate, download the
+                CA certificate and add <code>--cacert catalyx-ca.crt</code>.
+              </>
+            ) : (
+              <>
+                If the machine does not trust this address's certificate, add <code>--cacert &lt;CA file&gt;</code>.
+              </>
+            )}
           </small>
         </div>
       </Card>
