@@ -12,8 +12,8 @@ agreed with the owner, including the ones that look odd.
 
 | Path | What |
 |---|---|
-| `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes |
-| `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` landing page + app shell + panels, `src/ui.tsx` shared UI parts, `src/account.tsx` user menu + Connected systems (D39, D40), `src/preview/` preview screens with sample data (D38), `src/theme.ts` day/night, `src/icons.tsx` SVG icons, `src/styles.css` Vodafone palette |
+| `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes, `src/gateway.rs` published services + Envoy xDS, `src/keycloak.rs` admin API client (D42) |
+| `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` landing page + app shell + panels, `src/ui.tsx` shared UI parts, `src/account.tsx` user menu + Connected systems (D39, D40), `src/gateway.tsx` APIs + console API gateway (D42), `src/preview/` preview screens with sample data (D38), `src/theme.ts` day/night, `src/icons.tsx` SVG icons, `src/styles.css` Vodafone palette |
 | `charts/catalyx/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm), `templates/_gateway.tpl` (Envoy config from `gateway.services`, D41) |
 | `scripts/infra-k3s.sh` | K3s platform only: Traefik (default IngressClass, HTTP→HTTPS) + wildcard TLS as its default certificate |
 | `scripts/build.sh` | Build + push api/web as `<REGISTRY>/catalyx-<app>:<commit>`, write `catalyx-<app>:<commit>` into `values.yaml` |
@@ -81,12 +81,17 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
   = a new client role in the realm (Git and the live realm) + `user.require(ROLE_…)` in Rust.
 - **Access management is Keycloak (MVP, D34).** Group `catalyx-admins` = `catalyx-admin` + user management in the
   `catalyx` realm; Catalyx admins grant permissions in the realm's own admin console. Admin events are on (90 days).
-  Keycloak's admin API accepts tokens from its own clients (`admin-cli`, the console), not `catalyx-acceptance`.
+  Keycloak 26.8's admin API accepts only tokens with the audience of client scope `kc-admin-api` (`admin-cli`, the
+  console, and `catalyx-api`, which has that scope), not `catalyx-acceptance`.
 - **Issuer = public identity URL; JWKS from the in-cluster Service** `catalyx-keycloak:8080`.
 - **API health on port 8081**, not in the Service, never routed. The gateway does the same (`/ready`, metrics on 8081; Envoy admin on 127.0.0.1 only).
 - **API gateway = Envoy in our namespace (D41)**, no Istio/kgateway/CRDs. Services at `/gateway/<name>/`; Envoy checks
   token + the service's audience (Keycloak client `<name>` with role `invoke`) + rate limit, forwards the token. Its
   own answers carry `"source":"catalyx-gateway"`. `testUsers` adds test services `catalyx-test*` → catalyx-api.
+- **Services published from the app live in Keycloak (D42)**: client `svc-<name>`, role `invoke`, attributes
+  `catalyx.gateway.*`; the API changes them as its service account (`catalyx-api`, confidential, Secret key
+  `api-client-secret`). Envoy polls routes/clusters from the API over REST xDS on port 8082 (gateway pods only);
+  a pending service has no route. The gateway needs `api.enabled`.
 - **Rust error bodies carry `"source":"catalyx-api"`**; tests use it to tell a Rust 401/403 from the ingress controller's.
 
 ## Environment facts (dev laptop)

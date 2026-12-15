@@ -87,11 +87,14 @@ through `scripts/static-checks.sh --api` or the container command in `CLAUDE.md`
 
 ### A service behind the API gateway
 
-A published service is an entry in `gateway.services` (name, in-cluster `http://` URL, audience, limit) plus a
-Keycloak client named after the audience with the role `invoke`, in Git and in the live realm.
-`templates/_gateway.tpl` renders Envoy's configuration; `scripts/static-checks.sh` has Envoy validate it as an
-arbitrary UID. The gateway's own answers carry `"source":"catalyx-gateway"`; `tests/acceptance/gateway.sh`
-proves 404/401/403/200/429 through the ingress. How-to for others: `docs/gateway.md`.
+Developers publish services from the app (D42): the API keeps each one as Keycloak client `svc-<name>` (role
+`invoke`, attributes `catalyx.gateway.*`) and serves Envoy its routes over REST xDS (`api/src/gateway.rs`, port
+8082). Platform services can instead be an entry in `gateway.services` plus a Keycloak client named after the
+audience with the role `invoke`, in Git and in the live realm. `templates/_gateway.tpl` renders Envoy's fixed
+part; `scripts/static-checks.sh` has Envoy validate it as an arbitrary UID. The gateway's own answers carry
+`"source":"catalyx-gateway"`; `tests/acceptance/gateway.sh` proves 404/401/403/200/429 through the ingress and the
+publish → approve → call → remove flow. Keycloak changes the API needs (scopes, realm-management roles) go into
+the realm JSON and the live realm; test a fresh import in a throwaway local Keycloak container. How-to for others: `docs/gateway.md`.
 
 ### The web UI
 

@@ -125,8 +125,8 @@ and what is different on OpenShift.
 | | |
 | --- | --- |
 | Solves | Decides who may call what: the only place that enforces roles |
-| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-api-config`; image `<imageRegistry>/catalyx-api:<commit>`. Health checks on port 8081, which is not in the Service and never exposed |
-| Why this way | Every request is checked here: signature, issuer, audience, expiry, then the role from `resource_access.catalyx-api.roles`. It trusts nothing in front of it, so security is the same whatever ingress a cluster has. Keycloak's keys come from the in-cluster Service, not the public address (no hairpin traffic, no certificate trust needed inside the cluster). The pod reports ready only once it has the keys. Error responses carry `"source":"catalyx-api"`, so a test can tell an API refusal from a proxy's. Small distroless image, read-only root filesystem |
+| Runs as | Deployment + Service (port 8080, and 8082 for the gateway's routes); ConfigMap `catalyx-api-config`; Secret key `api-client-secret`; image `<imageRegistry>/catalyx-api:<commit>`. Health checks on port 8081, which is not in the Service and never exposed. With `networkPolicy.enabled`, NetworkPolicy `catalyx-api` lets only gateway pods reach 8082 |
+| Why this way | Every request is checked here: signature, issuer, audience, expiry, then the role from `resource_access.catalyx-api.roles`. It trusts nothing in front of it, so security is the same whatever ingress a cluster has. Keycloak's keys come from the in-cluster Service, not the public address (no hairpin traffic, no certificate trust needed inside the cluster). The pod reports ready only once it has the keys. Error responses carry `"source":"catalyx-api"`, so a test can tell an API refusal from a proxy's. Small distroless image, read-only root filesystem The API also keeps the services published from the app, in Keycloak, through its own service account (client `catalyx-api`, client credentials, the realm-management roles to manage clients and users): Keycloak stays the one store for who may call what (D42) |
 | On OpenShift | Nothing different |
 
 Endpoints today:
@@ -136,6 +136,11 @@ Endpoints today:
 | `GET /api/core/status` | `catalyx-developer` | The caller's identity and roles: proves the token works end to end |
 | `GET /api/admin/status` | `catalyx-admin` | Environment name, version, commit, and whether the API has Keycloak's keys |
 | `GET /api/models/status` | `catalyx-model-host` | Confirms the caller may host models; the model endpoints will need the same role |
+| `GET /api/gateway/services` | `catalyx-developer` | Every service behind the gateway, with status and owner ([gateway.md](gateway.md)) |
+| `POST /api/gateway/services` | `catalyx-developer` | Asks to publish a service: Keycloak client `svc-<name>` with role `invoke`, granted to the caller; status `pending` |
+| `POST /api/gateway/services/<name>/approve` | `catalyx-admin` | Approves it; the gateway routes it within seconds |
+| `DELETE /api/gateway/services/<name>` | `catalyx-developer` (its owner) or `catalyx-admin` | Removes it and its Keycloak client |
+| `POST /v3/discovery:routes`, `/v3/discovery:clusters` (port 8082) | none, gateway pods only | Envoy's routes and service clusters (REST xDS): `gateway.services` plus the approved app services |
 | `GET /healthz`, `GET /readyz` (port 8081) | none | Liveness; readiness (ready once the keys are loaded) |
 
 ### API gateway: `catalyx-gateway`
@@ -143,7 +148,7 @@ Endpoints today:
 | | |
 | --- | --- |
 | Solves | One checked way in for the services Catalyx publishes: who may call which service, and how often |
-| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-gateway-config` (Envoy's configuration, rendered from `gateway.services`); image `docker.io/envoyproxy/envoy:distroless-v1.40.2`. Health (`/ready`) and metrics (`/stats/prometheus`) on port 8081, which is not in the Service; Envoy's admin interface listens on 127.0.0.1 only |
+| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-gateway-config` (Envoy's fixed part: listener, token check, error bodies; routes and service clusters come from the API every 3 s over REST xDS, D42); image `docker.io/envoyproxy/envoy:distroless-v1.40.2`. Health (`/ready`) and metrics (`/stats/prometheus`) on port 8081, which is not in the Service; Envoy's admin interface listens on 127.0.0.1 only |
 | Why this way | Envoy checks the token (signature with Keycloak's keys from the in-cluster Service, issuer, expiry), the service's audience and the service's rate limit, then forwards the request with the token. It is a plain Deployment, so it needs no CRDs, cluster roles or node agents, unlike Istio or kgateway (D41). Its own answers are JSON with `"source":"catalyx-gateway"`; the services' answers pass unchanged. One JSON log line per request names the calling client and user |
 | On OpenShift | Nothing different: runs as the assigned user ID, read-only root filesystem |
 

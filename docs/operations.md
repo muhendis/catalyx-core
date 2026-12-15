@@ -12,6 +12,7 @@ Production: create the Secret yourself (Vault, External Secrets, Sealed Secrets,
 | `database-password` | Database user (`keycloak`, or `externalDatabase.user`) |
 | `keycloak-admin-password` | Keycloak admin console, user `catalyx-kc-admin` (master realm) |
 | `keycloak-bootstrap-password` | Temporary admin `bootstrap-admin`; the admin Job deletes it after install |
+| `api-client-secret` | Secret of Keycloak client `catalyx-api`: the API's service account, which keeps the services published from the app ([gateway.md](gateway.md)) |
 | `test-password` | Test users, only with `testUsers: true` |
 
 The install fails early if that Secret exists but lacks a key. Without `existingSecret`

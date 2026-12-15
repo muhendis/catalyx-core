@@ -16,8 +16,9 @@ Keycloak puts the user's roles into their token, and the API checks them on ever
 
 A user can have any combination. A user with none sees "No access" after signing in.
 
-Services published behind the API gateway have a role each: `invoke` of the Keycloak client named after the
-service. Granting and revoking it works the same way as below; [gateway.md](gateway.md) has the details.
+Services published behind the API gateway have a role each: `invoke` of the Keycloak client `svc-<name>`
+(published from the app; whoever asked to publish it gets it) or of the client named in `values.yaml`.
+Approving a service published from the app is a Catalyx admin's job, in the admin console's *API gateway* screen. Granting and revoking it works the same way as below; [gateway.md](gateway.md) has the details.
 
 ## Who is who
 
