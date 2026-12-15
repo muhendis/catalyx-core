@@ -30,7 +30,7 @@ flowchart LR
   ing -- "app address /api" --> api
   ing -- "app address /gateway" --> gw
   ing -- "identity address" --> kc
-  gw -- "routes every 3 s (xDS)<br/>token check per request" --> api
+  gw -- "routes, limits and revoked tokens<br/>every 3 s (xDS)" --> api
   gw --> hello
   gw --> svc
   api -- "admin API as its service account<br/>reads svc-* and cred-* every 10 s" --> kc
@@ -73,12 +73,9 @@ sequenceDiagram
   autonumber
   participant C as Caller (Playground or curl, own sign-in token)
   participant G as API gateway (Envoy)
-  participant A as API :8082
   participant S as App (hello)
 
   C->>G: GET /gateway/hello/ with a JWT
-  G->>A: May this pass? (ext_authz)
-  A-->>G: Pass: it is not an access token
   Note over G: Signature and issuer, expiry,<br/>audience svc-hello in the token,<br/>the app's requests a minute
   G->>S: GET / with the same token
   Note over S: hello checks the token itself:<br/>issuer, audience svc-hello, expiry
@@ -87,58 +84,51 @@ sequenceDiagram
 
 ## 4. A program calls an app with an access token
 
+Standard OAuth2 client credentials (D48): the access token is a Keycloak client; the program holds its client
+ID and secret and gets short JWTs itself.
+
 ```mermaid
 sequenceDiagram
   autonumber
-  participant P as Program (access token cxt_…)
+  participant P as Program (client ID cred-reports + secret)
+  participant K as Keycloak token URL
   participant G as API gateway (Envoy)
-  participant A as API :8082
-  participant K as Keycloak
   participant S as App (hello)
 
-  P->>G: GET /gateway/hello/ with Bearer cxt_…
-  G->>A: May this pass? (ext_authz)
-  Note over A: Find the token by its SHA-256 hash
-  alt unknown, revoked or past its end date
-    A-->>G: 401 with the reason
-    G-->>P: 401 "access token revoked" (or unknown, expired)
-  else over the token's own requests a minute
-    A-->>G: 429 with Retry-After
-    G-->>P: 429 "access token rate limit exceeded"
+  P->>K: grant_type=client_credentials, client ID, secret
+  alt wrong secret, revoked or ended (client disabled)
+    K-->>P: 401, no JWT
   else valid
-    opt its cached JWT is missing or about to expire
-      A->>K: Client credentials of the token's client cred-reports
-      K-->>A: JWT, 5 minutes
-    end
-    A-->>G: 200 with Authorization = that JWT
-    Note over G: The same checks as for a person:<br/>signature, expiry, audience, the app's limit
-    G->>S: GET / with the JWT (never the cxt_ token)
+    K-->>P: JWT of cred-reports, 5 minutes
+  end
+  P->>G: GET /gateway/hello/ with Bearer JWT
+  Note over G: Signature, issuer, expiry,<br/>audience svc-hello, azp not revoked
+  alt over the token's own requests a minute
+    G-->>P: 429, x-catalyx-limit: access-token
+  else within it
+    G->>S: GET / with the JWT
     S-->>P: The app's answer
   end
+  Note over P: Before the JWT expires, the program gets a new one (step 1)
 ```
 
-If the API cannot answer, Envoy lets the request go on unchanged (`failure_mode_allow`): sign-in tokens keep
-working, access tokens are refused at the JWT check.
+The API is not on this path: the gateway gets the tokens' limits and the revoked ones with its routes, and a
+call works while the API is down.
 
 ## 5. Where the gateway refuses a request
 
 ```mermaid
 flowchart TD
-  r["Request to /gateway/app/..."] --> cxt{"An access token?"}
-  cxt -- "yes" --> known{"Known, not revoked,<br/>not expired?"}
-  known -- "no" --> e401a["401 + reason"]
-  known -- "yes" --> lim{"Within the token's<br/>requests a minute?"}
-  lim -- "no" --> e429a["429 + Retry-After"]
-  lim -- "yes" --> swap["Swapped for the token's JWT"]
-  swap --> route
-  cxt -- "no" --> route{"A published, approved app?"}
+  r["Request to /gateway/app/..."] --> route{"A published, approved app?"}
   route -- "no" --> e404["404 no such service"]
   route -- "yes" --> jwt{"Valid JWT: signature,<br/>issuer, not expired?"}
   jwt -- "no" --> e401b["401"]
   jwt -- "yes" --> aud{"The app's audience in it,<br/>not a revoked token's client?"}
   aud -- "no" --> e403["403 RBAC: access denied"]
-  aud -- "yes" --> rpm{"Within the app's<br/>requests a minute?"}
-  rpm -- "no" --> e429b["429"]
+  aud -- "yes" --> lim{"An access token's JWT:<br/>within its own requests a minute?"}
+  lim -- "no" --> e429a["429 access-token"]
+  lim -- "yes, or not one" --> rpm{"Within the app's<br/>requests a minute?"}
+  rpm -- "no" --> e429b["429 app"]
   rpm -- "yes" --> app["The app, with the JWT"]
   app --> up{"The app answers in time?"}
   up -- "no" --> e503["503 / 504"]
@@ -176,7 +166,8 @@ with app deployment, under *Deploys*.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Active: made in the app, shown once
+  [*] --> Active: made in the app, secret shown once
+  Active --> Active: new secret, the old one stops
   Active --> Revoked: its owner or an admin revokes it
   Active --> Revoked: owner check every 5 minutes
   Active --> Expired: its end date passed
@@ -186,9 +177,10 @@ stateDiagram-v2
 
 | Step | What happens |
 | --- | --- |
-| Made | The API makes Keycloak client `cred-<name>` whose service account holds `invoke` of the chosen apps, and keeps only the token's SHA-256 hash, its first characters, owner, end date and requests a minute |
-| Used | Swapped for a 5-minute JWT at the gateway (picture 4); last use noted |
-| Revoked | The client is disabled; the next call gets `401` at once, and the gateway also refuses the client's JWTs still in flight |
+| Made | The API makes Keycloak client `cred-<name>` whose service account holds `invoke` of the chosen apps, with owner, end date and requests a minute; the app shows its client ID, secret (once) and token URL |
+| Used | The program gets 5-minute JWTs from Keycloak and calls the gateway with them (picture 4); the last JWT fetch is shown, from Keycloak's events |
+| New secret | Keycloak makes another, shown once; the old one stops at once, JWTs already made live out their minutes |
+| Revoked | The client is disabled: Keycloak gives it no new JWT, and the gateway refuses its JWTs still in flight within seconds (`403`) |
 | Owner check | Every 5 minutes the API revokes, with the reason, tokens whose owner was disabled or deleted, lost `invoke` of an app or `catalyx-admin`, or whose app was removed |
 | Deleted | Only revoked or expired tokens, once the last JWT made for them has expired |
 

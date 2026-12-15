@@ -27,7 +27,7 @@ flowchart LR
     ing -- "app address /gateway" --> gw
     gw --> svc
     gw --> hello
-    gw -. "routes, access tokens" .-> api
+    gw -. "routes, limits" .-> api
     api -. "services, access tokens" .-> kc
     gw -. "signing keys" .-> kc
     ing -- "identity address" --> kc
@@ -93,27 +93,24 @@ every role again on every request; hiding a button is never the security.
 ```mermaid
 sequenceDiagram
   autonumber
-  participant P as Program reports (access token cxt_…)
+  participant P as Program reports (access token: client ID + secret)
+  participant K as Keycloak (identity address)
   participant G as API gateway (app address /gateway)
-  participant A as API (port 8082, gateway pods only)
-  participant K as Keycloak
   participant S as Service (for example hello)
 
-  P->>G: GET /gateway/hello/ with Authorization: Bearer cxt_…
-  G->>A: ext_authz: may this request pass?
-  Note over A: Find the token by its SHA-256 hash: known, not revoked,<br/>not expired, within its requests a minute
-  A->>K: Client credentials of cred-reports (only when its cached JWT is old)
-  A-->>G: 200 with the JWT of cred-reports, or 401 / 429 with the reason
-  Note over G: JWT signature and issuer, expiry,<br/>the service's audience, the service's rate limit
+  P->>K: POST token URL, grant_type=client_credentials, cred-reports + secret
+  K-->>P: JWT of cred-reports: audiences of its apps, 5 minutes
+  P->>G: GET /gateway/hello/ with Authorization: Bearer JWT
+  Note over G: JWT signature and issuer, expiry,<br/>the service's audience, not a revoked or ended token (azp),<br/>the token's own rate limit, the service's rate limit
   G->>S: GET / with the JWT
   S-->>P: The service's answer
 ```
 
-A person's sign-in token takes the same path without the swap: the API answers "pass" for anything that is
-not an access token, and while the API is unreachable Envoy lets such requests through to the JWT check
-(`failure_mode_allow`), so only access tokens depend on the API. Envoy gets its routes from the API too
-(REST xDS every 3 s), built from `values.yaml` and the services approved in Keycloak. Details:
-[gateway.md](gateway.md).
+This is the standard OAuth2 client credentials grant (D48): the program renews its JWT every few minutes,
+as OAuth2 libraries do. A person's sign-in token takes the same path from step 3. The API is not on the
+request path: Envoy gets its routes, the access tokens' limits and the list of revoked ones from the API
+(REST xDS every 3 s, on port 8082 that only gateway pods may reach), built from `values.yaml` and what is in
+Keycloak, and keeps the last ones while the API is unreachable. Details: [gateway.md](gateway.md).
 
 ## Security model
 
@@ -129,8 +126,8 @@ not an access token, and while the API is unreachable Envoy lets such requests t
 | Where are passwords? | Only in a Secret: `catalyx-secrets`, or your own Secret named in `passwords.existingSecret` |
 | Who can reach the database? | Only Keycloak and the backup job (NetworkPolicy) |
 | Who may call a published service? | Whoever holds the service's Keycloak role `invoke`; the gateway checks the token for the service's audience ([gateway.md](gateway.md)) |
-| How do programs call one? | With an access token made in the app: 256 random bits, shown once, only its SHA-256 hash kept (in Keycloak). The gateway swaps it for a 5-minute JWT of the token's own client, whose service account holds `invoke` of the chosen apps. Revoked at once by its owner or an admin, and by the API within 5 minutes when the owner loses access |
-| What may the API change in Keycloak? | Through its service account (client `catalyx-api`, secret `api-client-secret`): clients and users of realm `catalyx` (realm-management `manage-clients`, `manage-users` and their view/query rights), for published services (`svc-*`) and access tokens (`cred-*`). Every change is an admin event |
+| How do programs call one? | With an access token made in the app: a Keycloak client `cred-<name>` whose service account holds `invoke` of the chosen apps. The program gets 5-minute JWTs with its client ID and secret (OAuth2 client credentials; the secret is shown once and kept by Keycloak) and calls the gateway with them. Revoked by its owner or an admin (no new JWT, and the gateway refuses the ones it has within seconds), and by the API within 5 minutes when the owner loses access |
+| What may the API change in Keycloak? | Through its service account (client `catalyx-api`, secret `api-client-secret`): clients and users of realm `catalyx` (realm-management `manage-clients`, `manage-users` and their view/query rights), for published services (`svc-*`) and access tokens (`cred-*`); it reads the login events (`view-events`) for when each access token was last used. Every change is an admin event |
 | Who can reach the API's gateway port and hello? | Only gateway pods (NetworkPolicies `catalyx-api` and `catalyx-hello`, with `networkPolicy.enabled`) |
 
 ## The components
@@ -161,7 +158,7 @@ and what is different on OpenShift.
 | | |
 | --- | --- |
 | Solves | Decides who may call what: the only place that enforces roles |
-| Runs as | Deployment + Service (port 8080, and 8082 for the gateway's routes and access-token checks); ConfigMap `catalyx-api-config`; Secret key `api-client-secret`; image `<imageRegistry>/catalyx-api:<commit>`. Health checks on port 8081, which is not in the Service and never exposed. With `networkPolicy.enabled`, NetworkPolicy `catalyx-api` lets only gateway pods reach 8082 |
+| Runs as | Deployment + Service (port 8080, and 8082 for the gateway's routes and limits); ConfigMap `catalyx-api-config`; Secret key `api-client-secret`; image `<imageRegistry>/catalyx-api:<commit>`. Health checks on port 8081, which is not in the Service and never exposed. With `networkPolicy.enabled`, NetworkPolicy `catalyx-api` lets only gateway pods reach 8082 |
 | Why this way | Every request is checked here: signature, issuer, audience, expiry, then the role from `resource_access.catalyx-api.roles`. It trusts nothing in front of it, so security is the same whatever ingress a cluster has. Keycloak's keys come from the in-cluster Service, not the public address (no hairpin traffic, no certificate trust needed inside the cluster). The pod reports ready only once it has the keys. Error responses carry `"source":"catalyx-api"`, so a test can tell an API refusal from a proxy's. Small distroless image, read-only root filesystem. The API also keeps the services published from the app, in Keycloak, through its own service account (client `catalyx-api`, client credentials, the realm-management roles to manage clients and users): Keycloak stays the one store for who may call what (D42). The same way it keeps access tokens, as hashes on clients `cred-<name>`, and swaps them for Keycloak JWTs when the gateway asks (D44) |
 | On OpenShift | Nothing different |
 
@@ -176,12 +173,12 @@ Endpoints today:
 | `POST /api/gateway/services` | `catalyx-developer` | Asks to publish a service: Keycloak client `svc-<name>` with role `invoke`, granted to the caller; status `pending` |
 | `POST /api/gateway/services/<name>/approve` | `catalyx-admin` | Approves it; the gateway routes it within seconds |
 | `DELETE /api/gateway/services/<name>` | `catalyx-developer` (its owner) or `catalyx-admin` | Removes it and its Keycloak client |
-| `GET /api/credentials` | `catalyx-developer` | The caller's access tokens (an admin: all), never the token itself |
-| `POST /api/credentials` | `catalyx-developer` | Makes an access token for apps the caller may call (an admin: any); the token is in this answer only |
-| `POST /api/credentials/<name>/revoke` | `catalyx-developer` (its owner) or `catalyx-admin` | Revokes it; refused by the gateway at once |
+| `GET /api/credentials` | `catalyx-developer` | The caller's access tokens (an admin: all), never a secret |
+| `POST /api/credentials` | `catalyx-developer` | Makes an access token for apps the caller may call (an admin: any): client ID, token URL and the client secret, which is in this answer only |
+| `POST /api/credentials/<name>/secret` | `catalyx-developer` (its owner) or `catalyx-admin` | A new client secret, in this answer only; the old one stops at once |
+| `POST /api/credentials/<name>/revoke` | `catalyx-developer` (its owner) or `catalyx-admin` | Revokes it: no new JWT, and the gateway refuses the ones it has within seconds |
 | `DELETE /api/credentials/<name>` | `catalyx-developer` (its owner) or `catalyx-admin` | Deletes a revoked or expired one, 5 minutes after its last JWT expired |
-| `POST /v3/discovery:routes`, `/v3/discovery:clusters` (port 8082) | none, gateway pods only | Envoy's routes and service clusters (REST xDS): `gateway.services` plus the approved app services |
-| `/v3/authz/...` (port 8082, any method) | none, gateway pods only | Envoy's ext_authz check: swaps an access token for its Keycloak JWT, refuses an unknown, revoked or expired one, passes anything else |
+| `POST /v3/discovery:routes`, `/v3/discovery:clusters` (port 8082) | none, gateway pods only | Envoy's routes and service clusters (REST xDS): `gateway.services` plus the approved app services, the access tokens' limits and the revoked or ended ones |
 | `GET /healthz`, `GET /readyz` (port 8081) | none | Liveness; readiness (ready once the keys are loaded) |
 
 ### API gateway: `catalyx-gateway`
@@ -190,7 +187,7 @@ Endpoints today:
 | --- | --- |
 | Solves | One checked way in for the services Catalyx publishes: who may call which service, and how often |
 | Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-gateway-config` (Envoy's fixed part: listener, token check, error bodies; routes and service clusters come from the API every 3 s over REST xDS, D42); image `docker.io/envoyproxy/envoy:distroless-v1.40.2`. Health (`/ready`) and metrics (`/stats/prometheus`) on port 8081, which is not in the Service; Envoy's admin interface listens on 127.0.0.1 only |
-| Why this way | Envoy swaps an access token for its JWT (ext_authz to the API, D44), checks the token (signature with Keycloak's keys from the in-cluster Service, issuer, expiry), the service's audience and the service's rate limit, then forwards the request with the token. It is a plain Deployment, so it needs no CRDs, cluster roles or node agents, unlike Istio or kgateway (D41). Its own answers are JSON with `"source":"catalyx-gateway"`; the services' answers pass unchanged. One JSON log line per request names the calling client and user |
+| Why this way | Envoy checks the token (signature with Keycloak's keys from the in-cluster Service, issuer, expiry), the service's audience, that it is not a revoked access token's, the access token's own rate limit and the service's, then forwards the request with the token. It asks nothing on the request path (D48). It is a plain Deployment, so it needs no CRDs, cluster roles or node agents, unlike Istio or kgateway (D41). Its own answers are JSON with `"source":"catalyx-gateway"`; the services' answers pass unchanged. One JSON log line per request names the calling client and user |
 | On OpenShift | Nothing different: runs as the assigned user ID, read-only root filesystem |
 
 ### Sample app: `catalyx-hello`
@@ -216,13 +213,13 @@ What the realm `catalyx` contains:
 | Item | What it is |
 | --- | --- |
 | Client `catalyx-web` | Public client of the web UI: Authorization Code + PKCE, redirects only to the app address |
-| Client `catalyx-api` | Holds the roles. An audience mapper on `catalyx-web` puts `catalyx-api` into every token. Confidential, with a service account the API uses to keep published services and access tokens (D42, D44) |
+| Client `catalyx-api` | Holds the roles. An audience mapper on `catalyx-web` puts `catalyx-api` into every token. Confidential, with a service account the API uses to keep published services and access tokens (D42, D48) |
 | Client `svc-hello` | The sample app's permission: role `invoke` |
-| Clients `svc-<name>`, `cred-<name>` | Made by the API: a service published from the app (role `invoke`, attributes `catalyx.gateway.*`); an access token (service account, attributes `catalyx.credential.*`, only the token's hash) |
+| Clients `svc-<name>`, `cred-<name>` | Made by the API: a service published from the app (role `invoke`, attributes `catalyx.gateway.*`); an access token (confidential, service account, JWTs of 5 minutes, the app's address as web origin, attributes `catalyx.credential.*`) |
 | Roles | `catalyx-developer` (includes `svc-hello` `invoke`), `catalyx-admin` (includes `catalyx-developer`), `catalyx-model-host` ([access.md](access.md)) |
 | Group `catalyx-admins` | Catalyx admins: the `catalyx-admin` role plus user management in this realm |
 | Admin events | On, with details, kept 90 days: every permission change is recorded |
-| Login events | `CLIENT_LOGIN` and `CLIENT_LOGIN_ERROR`, kept 90 days: every JWT issued to a client, an access token's included |
+| Login events | `CLIENT_LOGIN` and `CLIENT_LOGIN_ERROR`, kept 90 days: every JWT issued to a client. The API reads them to show when each access token was last used |
 | Test users and clients | `dev1`, `admin1`, `both1`, `norole1` and the `catalyx-acceptance*` clients, only with `testUsers=true`. The tests publish the services they need through the API and remove them |
 
 ### PostgreSQL: `catalyx-postgres`

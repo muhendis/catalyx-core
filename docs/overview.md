@@ -1,6 +1,6 @@
 # Overview
 
-What Catalyx Core is, what it does today, and what comes next. Status as of 2026-12-15.
+What Catalyx Core is, what it does today, and what comes next. Status as of 2026-12-16.
 
 ## What it is
 
@@ -12,8 +12,9 @@ console** for Catalyx admins, behind a company sign-in. It provides the parts ev
 - **An API that enforces them** (Rust).
 - **An API gateway** (Envoy) that publishes services and checks every call to them: token, permission, rate limit.
   A sample app, **hello**, comes with every install so the whole path can be tried at once.
-- **Access tokens** for programs: made in the app, shown once, limited in time and requests a minute,
-  revoked at once, and revoked by themselves when their owner loses access.
+- **Access tokens** for programs: standard OAuth2 client credentials (a client ID and a secret shown once)
+  made in the app, limited in time and requests a minute, revoked within seconds, and revoked by themselves
+  when their owner loses access.
 - **One way to install it** on any cluster (a Helm chart).
 
 Its motto is **AI for AI**. The goal built on top of it: developers **deploy by chat**. They ask Catalyx for a model, an agent, an MCP
@@ -35,7 +36,7 @@ console). *Exit console* returns to the screen the admin left.
 
 | Who | Live screens (wired to the API) | Preview screens (sample data) |
 | --- | --- | --- |
-| Developer (`catalyx-developer`) | Their roles in the user menu (the API checks them on every call); **Access tokens**: make a token for a program to call chosen apps through the gateway, with an end date and a limit of requests a minute, shown once, see when each was last used, revoke it; **Playground**: call an app through the gateway (the sample app hello at first) with their own token or an access token, see the answer and copy the same call as curl | Home, **Chats**, **Approvals** (their prod changes waiting), **Workspaces**, **Deploys** (models, apps, agents, MCP servers; filters; endpoints and MCP tools per deploy) |
+| Developer (`catalyx-developer`) | Their roles in the user menu (the API checks them on every call); **Access tokens**: make one for a program to call chosen apps through the gateway, with an end date and a limit of requests a minute (client ID, secret shown once, token URL), see when each last got a token, give it a new secret, revoke it; **Playground**: call an app through the gateway (the sample app hello at first) with their own token or an access token's client ID and secret, see the answer and copy the same call as curl | Home, **Chats**, **Approvals** (their prod changes waiting), **Workspaces**, **Deploys** (models, apps, agents, MCP servers; filters; endpoints and MCP tools per deploy) |
 | Catalyx admin (group `catalyx-admins`) | Everything a developer has, and every access token with its owner; in the admin console **Platform overview** (environment, the API's version and commit, API and Keycloak health, an *Access management* card for Keycloak's console) and **Connected systems** | Everything a developer has, approving prod changes in **Approvals**; in the admin console **Platform agents**, **Software layer**, **Hardware layer** |
 | Someone without a role | A "No access" page that says which role to ask for, and no menu | — |
 
@@ -81,8 +82,8 @@ stone and charcoal tones. It works on small screens.
   `catalyx-admins` small and watch the admin events ([access.md](access.md#mvp-limit)).
 - **Realm changes are applied by hand.** The realm file in Git is imported only into a new Keycloak. Running
   ones are changed by the super admin ([access.md](access.md#changing-the-realm-on-a-live-install)).
-- **Rate limits are counted per pod.** A service's limit per gateway pod, an access token's per API pod: with
-  two replicas each allows up to twice the number. A shared limit service comes when it is needed.
+- **Rate limits are counted per gateway pod.** A service's limit and an access token's: with two gateway
+  replicas each allows up to twice the number. A shared limit service comes when it is needed.
 - **No screens for publishing yet.** Services are published and approved through the API until app
   deployment brings its screens (under *Deploys*).
 - **Backups stay on the cluster.** Copying them elsewhere is the platform's backup tool's job.

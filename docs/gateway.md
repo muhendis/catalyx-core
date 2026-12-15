@@ -11,7 +11,8 @@ and every request is checked there before it reaches the service. Developers ask
 the Catalyx API and a Catalyx admin approves it there (screens come with app deployment, under *Deploys*); a few always-on
 services are listed in `values.yaml`, among them the sample app **hello** that comes with every install.
 People call services with their sign-in token; programs use an **access token** made in the app
-(*My work* → *APIs* → *Access tokens*) and can try every call first in the *Playground*. The gateway is only namespaced objects
+(*APIs* → *Access tokens*): a client ID and secret for the standard OAuth2 client credentials grant. Every call
+can be tried first in the *Playground*. The gateway is only namespaced objects
 (a Deployment, a Service and a ConfigMap), so it installs with the same namespace rights as the rest of
 Catalyx and works the same on K3s, Kubernetes and OpenShift. Why Envoy and not Istio or kgateway:
 [decisions.md](decisions.md) (D41).
@@ -26,10 +27,10 @@ sequenceDiagram
   participant G as Gateway (Envoy)
   participant S as Service
 
-  C->>K: Get a token (sign-in), or use an access token cxt_… made in the app
+  C->>K: Get a token: sign-in (a person), or client ID + secret (a program's access token)
   K-->>C: JWT: issuer, audiences, 5 min lifetime
   C->>G: GET /gateway/billing/invoices with Authorization: Bearer token
-  Note over G: 0. an access token is swapped for its Keycloak JWT (see Access tokens)<br/>1. signature (Keycloak's keys) and issuer<br/>2. expiry (5 s tolerance)<br/>3. the service's audience (svc-billing) in the token<br/>4. the service's rate limit
+  Note over G: 1. signature (Keycloak's keys) and issuer<br/>2. expiry (5 s tolerance)<br/>3. the service's audience (svc-billing) in the token, and not a revoked access token<br/>4. the access token's own rate limit<br/>5. the service's rate limit
   G->>S: GET /invoices, same Authorization header
   S-->>C: The service's answer, unchanged
 ```
@@ -39,11 +40,9 @@ sequenceDiagram
 | `200` | `GET /gateway/`: an up check for browsers and monitors, no token needed | `{"status":"ok","source":"catalyx-gateway"}` |
 | `404` | No service of that name, or one still waiting for approval | `{"error":"no such service","source":"catalyx-gateway",...}` |
 | `401` | No token, a malformed or forged token, a wrong issuer, or an expired token | `{"error":"Jwt is missing",...,"source":"catalyx-gateway"}` and similar |
-| `429` | An access token over its own requests a minute | `{"error":"access token rate limit exceeded",...,"source":"catalyx-gateway"}`, header `Retry-After` |
-| `401` | An access token that is unknown, revoked or past its end date | `{"error":"access token revoked",...,"source":"catalyx-gateway"}` (or `unknown access token`, `access token expired`) |
-| `403` | A valid token without the service's audience: the caller lacks the service's role | `{"error":"RBAC: access denied",...,"source":"catalyx-gateway"}` |
-| `429` | The service's rate limit is used up | `{"error":"local_rate_limited",...,"source":"catalyx-gateway"}` |
-| `503`, `504` | The service is down or too slow (`timeoutSeconds`); `503` also when an access token cannot be swapped because Keycloak is unreachable | `{"error":"...","source":"catalyx-gateway"}` |
+| `403` | A valid token without the service's audience (the caller lacks the service's role), or a JWT of an access token that was revoked or ended | `{"error":"RBAC: access denied",...,"source":"catalyx-gateway"}` |
+| `429` | An access token over its own requests a minute, or the service's rate limit used up | `{"error":"local_rate_limited",...,"source":"catalyx-gateway"}`, header `x-catalyx-limit: access-token` or `app`, and `x-ratelimit-limit`, `-remaining`, `-reset` (seconds until it refills) |
+| `503`, `504` | The service is down or too slow (`timeoutSeconds`) | `{"error":"...","source":"catalyx-gateway"}` |
 
 Everything else comes from the service itself and passes through unchanged. `"source":"catalyx-gateway"`
 tells the gateway's own answers apart from the service's (the Catalyx API marks its own with
@@ -138,33 +137,47 @@ line with the caller's client (`azp`) and subject (`sub`), the service, the stat
 ## Access tokens
 
 A program (a script, a job, another team's service) calls published apps with an **access token** that a
-developer makes in the app, *My work* → *APIs* → *Access tokens*:
+developer makes in the app, *APIs* → *Access tokens*. It uses the standard OAuth2 **client credentials**
+grant (D48), so any OAuth2 library, Postman or curl can use it:
 
 1. Name it, pick the apps it may call, when it ends (in 7 to 365 days, 90 by default, or never: until
    revoked) and how many requests a minute it may make (typed, 600 by default, up to 100000; 0 = no limit of
-   its own; 60, 300, 1200 and 6000 are suggested). A developer may pick only apps they may call themselves; a Catalyx admin may pick any.
-2. The token is shown **once** (`cxt_` and 43 more characters, 256 random bits). Copy it into the
-   program's secret store; *Try it in the Playground* checks it straight away.
-3. The program sends it like any token: `Authorization: Bearer cxt_…`.
+   its own; 60, 300, 1200 and 6000 are suggested). A developer may pick only apps they may call themselves; a
+   Catalyx admin may pick any.
+2. The app shows three values: the **client ID** (`cred-<name>`), the **client secret** (shown **once**) and the
+   **token URL** (`https://<identity address>/realms/catalyx/protocol/openid-connect/token`). Put the secret
+   in the program's secret store; *Try it in Playground* checks it straight away.
+3. The program gets a JWT at the token URL and calls the gateway with it; when the JWT is about to expire (5
+   minutes) it gets a new one. OAuth2 libraries do both:
+
+   ```bash
+   TOKEN=$(curl -sS https://id.example.com/realms/catalyx/protocol/openid-connect/token \
+     -d grant_type=client_credentials \
+     --data-urlencode client_id=cred-reports \
+     --data-urlencode client_secret="$CLIENT_SECRET" | jq -r .access_token)
+   curl -H "Authorization: Bearer $TOKEN" https://catalyx.example.com/gateway/hello/
+   ```
 
 | | |
 | --- | --- |
-| How the gateway checks it | Envoy asks the API for every request (ext_authz, `catalyx-api:8082/v3/authz`). The API finds the token by its SHA-256 hash and swaps it for a Keycloak JWT of the token's own client `cred-<name>` (5 minutes, kept by the API and renewed a minute early); the usual checks then run on that JWT and the app receives it. A header that is not an access token passes unchanged, also while the API is down, so sign-in tokens never depend on it |
-| What is stored | Only the hash and the first characters (`cxt_s7rit3…`, to recognise it in the list), as attributes `catalyx.credential.*` of the Keycloak client `cred-<name>`, with owner, apps, dates, last use and who revoked it and why. Nobody can show the token again; a lost token is revoked and replaced |
+| What it is | A Keycloak client `cred-<name>`: confidential, with a service account that holds the role `invoke` of each chosen app, JWTs of 5 minutes (`access.token.lifespan`) and the app's address as allowed web origin (for the Playground). Attributes `catalyx.credential.*` hold owner, apps, dates, limit, last use and who revoked it and why |
+| How the gateway checks it | Like any token: signature, issuer, expiry, the app's audience. The API is not asked; calls work while it is down |
+| The secret | Kept by Keycloak. The API reads it only to show it when the token is made. *New secret* in the list makes another, shown once: the old one stops at once, JWTs already made with it live out their minutes |
 | Who sees it | Its owner; Catalyx admins see every token with its owner |
-| Revoke | *Revoke* in the list: the next call with it gets `401 access token revoked`. Its client is disabled and the gateway also refuses the client's JWTs that are still valid |
-| Revoked by itself | Past its end date (`401 access token expired`). Within 5 minutes when its owner is disabled or deleted in Keycloak, loses `invoke` of one of its apps, or, for a token an admin made, loses `catalyx-admin`; the list shows the reason |
+| Revoke | *Revoke* in the list: Keycloak gives it no new JWT, and the gateway refuses the JWTs it already has within seconds (`403`; it refuses their `azp`) |
+| Revoked by itself | Past its end date (its client is disabled, the gateway refuses its JWTs). Within 5 minutes when its owner is disabled or deleted in Keycloak, loses `invoke` of one of its apps, or, for a token an admin made, loses `catalyx-admin`; the list shows the reason |
 | Delete | Only revoked or expired tokens, 5 minutes after the last JWT made for them expired (`409` before that), so the gateway refuses that JWT until it is gone |
-| Requests a minute | Each token's own limit, on top of each app's: over it the gateway answers `429` `access token rate limit exceeded` with `Retry-After` (seconds). A token bucket holding a minute's requests, refilled evenly, kept by the API **per API pod** (with `api.replicas: 2`, up to twice the number). Tokens made before the limit existed have none of their own |
-| Last used | Shown in the list; the API notes each use and writes it to Keycloak at most every 10 minutes |
-| Cost | One call inside the cluster per request (the JWT is reused): through the ingress on the laptop, 18 ms with an access token and 18 ms with a JWT |
+| Requests a minute | Each token's own limit, over all its apps, on top of each app's: over it the gateway answers `429` with `x-catalyx-limit: access-token`. Counted by the gateway per client ID (the verified JWT's `azp`), **per gateway pod** (with `gateway.replicas: 2`, up to twice the number): a token bucket holding a minute's requests, refilled evenly over the minute. Tokens made before the limit existed have none of their own |
+| Last used | The last time the program got a JWT, from Keycloak's `CLIENT_LOGIN` events (read every 30 s, written to the client at most every 10 minutes) |
+| Made before D48 | Tokens that were `cxt_…` no longer work as such; *New secret* gives them a client secret and the D48 settings |
 
 The same in the API (a token with `catalyx-developer`):
 
 | Request | Does |
 | --- | --- |
-| `GET /api/credentials` | The caller's access tokens (an admin: all), never the token itself |
-| `POST /api/credentials` `{"name","description","services":[...],"validDays","requestsPerMinute"}` | Makes one (`201`, `{"credential", "accessToken"}`). `validDays` 1 to 365, 0 = no end date, default 90. `requestsPerMinute` 1 to 100000, 0 = no limit of its own, default 600. `403` for an app the caller may not call, `409` if the name is taken |
+| `GET /api/credentials` | The caller's access tokens (an admin: all), never a secret |
+| `POST /api/credentials` `{"name","description","services":[...],"validDays","requestsPerMinute"}` | Makes one (`201`, `{"credential","clientId","clientSecret","tokenUrl"}`). `validDays` 1 to 365, 0 = no end date, default 90. `requestsPerMinute` 1 to 100000, 0 = no limit of its own, default 600. `403` for an app the caller may not call, `409` if the name is taken |
+| `POST /api/credentials/<name>/secret` | A new secret for an active token (`200`, same body as above; `409` when revoked or expired) |
 | `POST /api/credentials/<name>/revoke` | Revokes it |
 | `DELETE /api/credentials/<name>` | Deletes a revoked or expired one (`409` while it is active or too recent) |
 
@@ -185,19 +198,23 @@ Its errors carry `"source":"catalyx-hello"`. With `networkPolicy.enabled` only g
 
 ## Playground
 
-*My work* → *APIs* → *Playground* calls an app through the gateway from the browser, the way a program
-would: pick the app, method, path and body, and your own sign-in token or an access token. It shows the
-status, the time, who answered (the gateway or the app) and the body, and the same call as a curl command
-(*Copy* gives it with the whole token). When the address's certificate comes from a private CA (the K3s laptop,
+*APIs* → *Playground* calls an app through the gateway from the browser, the way a program
+would: pick the app, method, path and body, and your own sign-in token or an access token's client ID and
+secret (the page first gets the JWT from Keycloak's token URL, as a program does; a refusal there is shown as
+Keycloak's answer). It shows the status, the time, who answered (Keycloak, the gateway or the app) and the
+body, and the same call as curl: for an access token, first the JWT (needs `jq`), then the call (*Copy* gives
+it with the whole secret or token). When the address's certificate comes from a private CA (the K3s laptop,
 or a company CA), a *CA certificate* button beside *Copy* downloads it (`https://<app address>/ca.crt`,
 `ingress.caSecret`) and the command ends with `--cacert catalyx-ca.crt`. A public certificate needs
 nothing: no button, no `--cacert`.
 
 ## Rate limits
 
-`requestsPerMinute` is a token bucket for the whole service, refilled every minute, **per gateway pod**: with
-`gateway.replicas: 2` a service gets up to twice the number. An access token also has a limit of its own
-(see Access tokens); people's sign-in tokens share the service's.
+`requestsPerMinute` is a token bucket for the whole service, holding a minute's requests and refilled evenly over the minute (at 3 a minute, one every 20 s), **per gateway pod**: with
+`gateway.replicas: 2` a service gets up to twice the number. An access token also has a limit of its own,
+over all its apps (see Access tokens); people's sign-in tokens share the service's. A 429 says which limit it
+was (`x-catalyx-limit`). The buckets start full again when the gateway's routes change (a service or token
+is added, changed or removed).
 
 ## Keep the gateway in front
 
@@ -232,14 +249,16 @@ A service that is published should not also be reachable around the gateway:
 | Keycloak's keys | From the in-cluster Service `catalyx-keycloak:8080`, cached 5 minutes. While Keycloak is unreachable (for example while it restarts) the gateway answers `401` and tries again 5 s after each failed fetch |
 | Image | `docker.io/envoyproxy/envoy:distroless-v1.40.2` (`gateway.image`): no shell, runs as any non-root user ID, read-only root filesystem |
 | Turn it off | `gateway.enabled: false`. The gateway needs `api.enabled` (the install refuses it otherwise) |
-| Access tokens | Envoy's ext_authz filter runs before the JWT check and asks `catalyx-api:8082/v3/authz` (2 s timeout); if the API cannot answer, the request goes on unchanged, so only access tokens fail (`401`) |
-| Tests | `tests/acceptance/gateway.sh` (needs `testUsers=true` for its users; it publishes the services it needs through the API and removes them at the end, checks publishing step by step, calls hello, makes, uses, limits, revokes and times an access token, and waits for the owner check to revoke tokens whose owner lost access), part of `make test` (`make test-quick` skips the waits); the e2e tests use the Playground and access tokens in the browser |
+| Access tokens | Checked like any JWT; the API is not on the request path. Their limits and the list of revoked ones come with the routes |
+| Tests | `tests/acceptance/gateway.sh` (needs `testUsers=true` for its users; it publishes the services it needs through the API and removes them at the end, checks publishing step by step, calls hello, makes an access token, gets its JWT, uses, limits, renews and revokes it, and waits for the owner check to revoke tokens whose owner lost access), part of `make test` (`make test-quick` skips the waits); the e2e tests use the Playground and access tokens in the browser |
 
 ## Next
 
-- **Limits per person**, and limits shared across gateway and API pods (Envoy's rate limit service). Access
-  tokens have their own limit already (D47).
-- **Instant revocation for sign-in tokens too.** Access tokens are refused at once (D44); a person's JWT still
+- **Limits per person**, and limits shared across gateway pods (Envoy's rate limit service). Access
+  tokens have their own limit already (D47, D48).
+- **Access tokens without a shared secret**: a signed client assertion (`private_key_jwt`) for programs that
+  should hold only a private key. Keycloak supports it; the app would take the program's public key.
+- **Instant revocation for sign-in tokens too.** Access tokens are refused within seconds (D48); a person's JWT still
   works until it expires (5 minutes) after their role is taken away.
 - **Access requests in the app.** Today a Catalyx admin grants a service's role in Keycloak; asking for it
   and approving it could move into the app the way publishing did.

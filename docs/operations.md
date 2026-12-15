@@ -49,8 +49,8 @@ kubectl -n $NS exec catalyx-postgres-0 -- psql -U keycloak -d keycloak -c "ALTER
 
 `passwords.keycloakBootstrap` needs no migration: it is only used on a fresh database. To change
 `api-client-secret`, regenerate or set the secret of client `catalyx-api` in realm `catalyx` (*Credentials*),
-then put the same value in the Secret and upgrade; until both match, publishing and access tokens fail
-(`503`) and people's own sign-in tokens keep working.
+then put the same value in the Secret and upgrade; until both match, publishing and managing access tokens
+fail (`503`); calls through the gateway, with sign-in tokens or access tokens, keep working.
 
 ## API gateway and access tokens
 
@@ -58,10 +58,12 @@ Publishing services, access tokens, limits and the Playground: [gateway.md](gate
 
 | Task | How |
 | --- | --- |
-| Stop a program at once | Revoke its access token in the app (*Access tokens*; a Catalyx admin sees every token) |
+| Stop a program at once | Revoke its access token in the app (*Access tokens*; a Catalyx admin sees every token): no new JWT, and the gateway refuses its current ones within seconds |
+| A program's secret leaked | *New secret* on its access token: the old secret stops at once; give the program the new one |
 | Stop everything a person made | Disable the person in Keycloak: within 5 minutes the API revokes their access tokens, with the reason |
 | See who called what | `kubectl -n ai-platfom-poc logs deploy/catalyx-gateway`: one JSON line per request with the calling client (`azp`, `cred-<name>` for an access token), the user's ID (`sub`), service, status and time |
-| See what the API did | `kubectl -n ai-platfom-poc logs deploy/catalyx-api`: tokens made, revoked (and why), services published |
+| See what the API did | `kubectl -n ai-platfom-poc logs deploy/catalyx-api`: tokens made, given a new secret, revoked (and why), services published |
+| See failed token requests | Realm `catalyx` → Events → User events, type `CLIENT_LOGIN_ERROR` (a wrong secret, a revoked token) |
 | Gateway health | Connected systems in the admin console; `GET /ready` on port 8081 of each gateway pod |
 
 ## Permissions

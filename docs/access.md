@@ -24,6 +24,8 @@ Programs get access with an **access token** that a developer makes in the app f
 themselves (a Catalyx admin: any app). It stops working on its own within 5 minutes when its owner is
 disabled or deleted, loses `invoke` of one of its apps, or (for a token an admin made) loses `catalyx-admin`;
 so taking a role from a person also takes it from their programs ([gateway.md](gateway.md#access-tokens)).
+An access token is a Keycloak client `cred-<name>` whose program gets its JWTs with the OAuth2 client
+credentials grant (D48).
 
 ## Who is who
 
@@ -32,7 +34,7 @@ so taking a role from a person also takes it from their programs ([gateway.md](g
 | User | An account in realm `catalyx` | Sign in; use what their roles allow |
 | Catalyx admin | A member of group `catalyx-admins` | Everything a developer can; the admin console; grant and revoke roles of users in realm `catalyx` |
 | Super admin | `catalyx-kc-admin` in realm `master` (password in the passwords Secret) | Everything in Keycloak: make Catalyx admins, create roles, change the realm |
-| The Catalyx API | The service account of client `catalyx-api` (secret `api-client-secret`) | Manage clients and users of realm `catalyx` (`manage-clients`, `view-clients`, `query-clients`, `manage-users`, `view-users`, `query-users`): it keeps published services (`svc-*`) and access tokens (`cred-*`) and checks their owners. It acts only on requests the API has allowed |
+| The Catalyx API | The service account of client `catalyx-api` (secret `api-client-secret`) | Manage clients and users of realm `catalyx` (`manage-clients`, `view-clients`, `query-clients`, `manage-users`, `view-users`, `query-users`) and read the login events (`view-events`): it keeps published services (`svc-*`) and access tokens (`cred-*`), checks their owners and shows when each token last got a JWT. It acts only on requests the API has allowed |
 
 The group `catalyx-admins` gives its members the `catalyx-admin` role and these Keycloak rights, in realm
 `catalyx` only: `view-users`, `query-users`, `query-groups`, `manage-users`, `view-clients`, `query-clients`.
@@ -67,8 +69,8 @@ See them in realm `catalyx` → Events → Admin events. A role grant shows as `
 a revoke as `DELETE`. Changes the API makes (a published service, an access token made or revoked) show with
 the API's service account as the actor; who asked is in the client's attributes (`owner`, `revokedBy`).
 
-Login events (`CLIENT_LOGIN`, `CLIENT_LOGIN_ERROR`, also 90 days) record every JWT issued to a client, those
-swapped for access tokens included. The gateway logs every call with the caller's client and user ID
+Login events (`CLIENT_LOGIN`, `CLIENT_LOGIN_ERROR`, also 90 days) record every JWT issued to a client, each
+access token's included (that is its *last used*), and every refused attempt, such as a wrong secret. The gateway logs every call with the caller's client and user ID
 (`kubectl logs deploy/catalyx-gateway`).
 
 ## MVP limit
@@ -210,6 +212,7 @@ this way):
 | Client `svc-hello` with role `invoke`; `catalyx-developer` includes it (composite) | D44 |
 | Events: save events on, types `CLIENT_LOGIN` and `CLIENT_LOGIN_ERROR`, expiry 90 days | D43 |
 | Client `catalyx-acceptance-service` removed (test clusters) | 2026-12-15 |
+| The service account of `catalyx-api` gets realm-management `view-events` | D48 |
 
 On a test cluster there is a shortcut: uninstall, delete the PostgreSQL PVC, and install again; the realm is
 then imported fresh. This deletes all users and data.
