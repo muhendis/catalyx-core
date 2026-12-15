@@ -8,6 +8,9 @@ spec:
   selector: {{- include "catalyx.select" "api" | nindent 4 }}
   ports:
     - { name: http, port: 8080, targetPort: 8080 }   # health port 8081 is not exposed
+    {{- if .Values.gateway.enabled }}
+    - { name: xds, port: 8082, targetPort: 8082 }    # gateway configuration for Envoy; never routed
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -19,7 +22,8 @@ spec:
   selector:
     matchLabels: {{- include "catalyx.select" "api" | nindent 6 }}
   template:
-    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "api" "annotations" (dict "checksum/config" (include (print $.Template.BasePath "/config.yaml") . | sha256sum))) | nindent 6 }}
+    {{- $secret := ternary (.Values.passwords | toJson) (lookup "v1" "Secret" .Release.Namespace (include "catalyx.secretName" .) | toJson) (not .Values.passwords.existingSecret) | sha256sum }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "api" "annotations" (dict "checksum/config" (include (print $.Template.BasePath "/config.yaml") . | sha256sum) "checksum/secret" $secret)) | nindent 6 }}
     spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
       {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}
@@ -32,8 +36,12 @@ spec:
           ports:
             - containerPort: 8080
             - containerPort: 8081
+            - containerPort: 8082
           envFrom:
             - configMapRef: { name: catalyx-api-config }
+          env:
+            - name: CATALYX_API_CLIENT_SECRET   # client credentials of the API's service account
+              valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: api-client-secret } }
           livenessProbe:
             httpGet: { path: /healthz, port: 8081 }
           readinessProbe:

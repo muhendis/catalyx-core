@@ -57,7 +57,8 @@ web:
 # It checks the caller's Keycloak token (signature, issuer, expiry and the service's audience)
 # and the service's rate limit, then forwards the request with the token, so the service can
 # check it as well. Only namespaced objects (Deployment, Service, ConfigMap): nothing cluster-wide.
-# Publishing a service: docs/gateway.md.
+# Developers publish services from the app (an admin approves); Envoy gets its routes from the
+# API every few seconds. Needs api.enabled. docs/gateway.md.
 gateway:
   enabled: true
   image: docker.io/envoyproxy/envoy:distroless-v1.40.2
@@ -65,7 +66,7 @@ gateway:
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
-  services: []
+  services: []               # published from Git: always on, no approval in the app
   # - name: billing                # https://<hosts.app>/gateway/billing/... ; a-z, 0-9, -
   #   url: http://billing.team-a.svc.cluster.local:8080/   # in-cluster; /gateway/billing/x -> /x
   #   audience: billing            # the token's aud must hold it; "" = the name. A Keycloak client
@@ -120,7 +121,7 @@ metrics:
 
 # Passwords. Production: create a Secret yourself (Vault, External Secrets, ...) and name it in
 # existingSecret; it must hold database-password, keycloak-admin-password,
-# keycloak-bootstrap-password and, with testUsers, test-password. Without existingSecret the
+# keycloak-bootstrap-password, api-client-secret and, with testUsers, test-password. Without existingSecret the
 # chart writes the static defaults below to Secret catalyx-secrets (laptop, POC).
 # Postgres and Keycloak take a password at first install; to change one later: docs/operations.md.
 passwords:
@@ -128,6 +129,8 @@ passwords:
   database: Catalyx-Postgres-2026          # database user keycloak
   keycloakAdmin: Catalyx-Admin-2026        # Keycloak admin console, user catalyx-kc-admin
   keycloakBootstrap: Catalyx-Bootstrap-2026  # temporary admin, deleted by the admin job
+  apiClient: Catalyx-ApiClient-2026        # secret of Keycloak client catalyx-api: the API's service
+                                           # account, which keeps the services published from the panel
   testUsers: Catalyx-Test-2026             # dev1, admin1, both1, norole1 (with testUsers: true)
 
 # Test users dev1/admin1/both1/norole1 and the acceptance clients in the realm.

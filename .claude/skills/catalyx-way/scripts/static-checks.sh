@@ -34,6 +34,7 @@ expect_fail "a gateway service named catalyx-*" "${SET[@]}" --set 'gateway.servi
 expect_fail "a gateway service with an https URL" "${SET[@]}" --set 'gateway.services[0].name=x' --set 'gateway.services[0].url=https://x:8080/'
 expect_fail "a gateway service listed twice" "${SET[@]}" --set 'gateway.services[0].name=x' --set 'gateway.services[0].url=http://x/' \
   --set 'gateway.services[1].name=x' --set 'gateway.services[1].url=http://y/'
+expect_fail "the gateway without the API (it serves the gateway its routes)" "${SET[@]}" --set api.enabled=false
 # The chart must stay free of vendor CRDs and fixed UIDs (D30, D32, D15).
 rendered="$(helm template catalyx "$CHART" -n ai-platfom-poc "${SET[@]}" --set testUsers=true 2>/dev/null)"
 kinds="$(printf '%s\n' "$rendered" | awk '/^kind:/{print $2}' | sort -u | tr '\n' ' ')"

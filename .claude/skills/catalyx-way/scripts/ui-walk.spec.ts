@@ -10,12 +10,14 @@ const APP: [string, string][] = [
   ["nav-approvals", "approvals"],
   ["nav-workspace", "workspaces"],
   ["nav-deploys", "deploys"],
+  ["nav-apis", "apis"],
 ];
 const CONSOLE: [string, string][] = [
   ["nav-admin", "admin-panel"],
   ["nav-platform-agents", "platform-agents"],
   ["nav-software", "software-layer"],
   ["nav-hardware", "hardware-layer"],
+  ["nav-gateway", "gateway-admin"],
   ["nav-systems", "connected-systems"],
 ];
 const OUT = process.env.OUT ?? "out";

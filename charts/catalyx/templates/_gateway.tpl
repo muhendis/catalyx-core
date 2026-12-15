@@ -1,10 +1,14 @@
 {{/*
-API gateway (Envoy): the published services and Envoy's configuration.
-With testUsers, two services for the acceptance tests are added; they forward to catalyx-api
-and need the role of the test-only Keycloak client catalyx-acceptance-service.
+API gateway (Envoy). Envoy's listener, token check and filters are static (below); its routes and
+service clusters come from the API (REST xDS on catalyx-api:8082), which merges the services from
+values with those published in the app (D42).
 */}}
 
-{{/* {"services": [...]}: values gateway.services with defaults, plus the test services. */}}
+{{/*
+{"services": [...]}: values gateway.services with defaults, plus, with testUsers, two services for
+the acceptance tests that forward to catalyx-api and need the role of the test-only Keycloak client
+catalyx-acceptance-service. The API reads them as CATALYX_GATEWAY_STATIC.
+*/}}
 {{- define "catalyx.gatewayServices" -}}
 {{- $out := list -}}
 {{- $all := .Values.gateway.services -}}
@@ -18,15 +22,9 @@ and need the role of the test-only Keycloak client catalyx-acceptance-service.
 {{- range $all -}}
 {{- if hasKey $seen .name }}{{ fail (printf "gateway.services: %s is listed twice" .name) }}{{ end -}}
 {{- $_ := set $seen .name true -}}
-{{- $u := urlParse .url -}}
-{{- $hostPort := splitList ":" $u.host -}}
-{{- $base := $u.path | default "/" -}}
-{{- if not (hasSuffix "/" $base) }}{{ $base = printf "%s/" $base }}{{ end -}}
 {{- $out = append $out (dict
   "name" .name
-  "host" (first $hostPort)
-  "port" (ternary (last $hostPort) "80" (eq (len $hostPort) 2) | int)
-  "base" $base
+  "url" .url
   "audience" (.audience | default .name)
   "requestsPerMinute" (.requestsPerMinute | default 0 | int)
   "timeoutSeconds" (.timeoutSeconds | default 30 | int)) -}}
@@ -36,8 +34,10 @@ and need the role of the test-only Keycloak client catalyx-acceptance-service.
 
 {{/* Envoy bootstrap (v3 API). Admin only on 127.0.0.1; health and metrics on 8081. */}}
 {{- define "catalyx.gatewayConfig" -}}
-{{- $services := (include "catalyx.gatewayServices" . | fromJson).services -}}
+{{- $_ := include "catalyx.gatewayServices" . -}}{{/* fails early on a duplicate name */}}
 {{- $keycloak := printf "catalyx-keycloak.%s.svc.cluster.local" .Release.Namespace -}}
+{{- $xds := "{ api_type: REST, transport_api_version: V3, cluster_names: [catalyx-api-xds], refresh_delay: 3s, request_timeout: 2s }" -}}
+node: { id: catalyx-gateway, cluster: catalyx-gateway }
 admin:
   address: { socket_address: { address: 127.0.0.1, port_value: 9901 } }
 overload_manager:
@@ -46,6 +46,13 @@ overload_manager:
       typed_config:
         "@type": type.googleapis.com/envoy.extensions.resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig
         max_active_downstream_connections: 10000
+# Service clusters and routes: polled from the API every 3 s. Envoy keeps the last good
+# configuration while the API is unreachable.
+dynamic_resources:
+  cds_config:
+    resource_api_version: V3
+    initial_fetch_timeout: 10s
+    api_config_source: {{ $xds }}
 static_resources:
   listeners:
     - name: gateway
@@ -89,41 +96,15 @@ static_resources:
                           error: "%LOCAL_REPLY_BODY%"
                           status: "%RESPONSE_CODE%"
                           source: catalyx-gateway
-                route_config:
-                  name: gateway
-                  virtual_hosts:
-                    - name: gateway
-                      domains: ["*"]
-                      routes:
-                        {{- range $services }}
-                        - match: { path_separated_prefix: /gateway/{{ .name }} }
-                          route:
-                            cluster: service-{{ .name }}
-                            timeout: {{ int .timeoutSeconds }}s
-                            regex_rewrite:
-                              pattern: { regex: "^/gateway/{{ .name }}/?" }
-                              substitution: {{ .base | quote }}
-                          typed_per_filter_config:
-                            envoy.filters.http.jwt_authn:
-                              "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.PerRouteConfig
-                              requirement_name: {{ .name }}
-                            {{- if gt (int .requestsPerMinute) 0 }}
-                            envoy.filters.http.local_ratelimit:
-                              "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
-                              stat_prefix: {{ .name }}
-                              token_bucket: { max_tokens: {{ int .requestsPerMinute }}, tokens_per_fill: {{ int .requestsPerMinute }}, fill_interval: 60s }
-                              filter_enabled: { runtime_key: ratelimit_enabled, default_value: { numerator: 100, denominator: HUNDRED } }
-                              filter_enforced: { runtime_key: ratelimit_enforced, default_value: { numerator: 100, denominator: HUNDRED } }
-                            {{- end }}
-                        {{- end }}
-                        # Up check for browsers and monitors: no token, no service behind it.
-                        - match: { path: /gateway/ }
-                          direct_response: { status: 200, body: { inline_string: '{"status":"ok","source":"catalyx-gateway"}' } }
-                          response_headers_to_add:
-                            - { header: { key: content-type, value: application/json }, append_action: OVERWRITE_IF_EXISTS_OR_ADD }
-                        - match: { prefix: / }
-                          direct_response: { status: 404, body: { inline_string: "no such service" } }
+                rds:
+                  route_config_name: gateway
+                  config_source:
+                    resource_api_version: V3
+                    initial_fetch_timeout: 10s
+                    api_config_source: {{ $xds }}
                 http_filters:
+                  # Each service's route asks for requirement "token" and an RBAC rule on the
+                  # token's audience; routes without them (up check, 404) need no token.
                   - name: envoy.filters.http.jwt_authn
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.JwtAuthentication
@@ -138,11 +119,10 @@ static_resources:
                           clock_skew_seconds: 5     # the API allows the same
                           payload_in_metadata: payload
                       requirement_map:
-                        {{- range $services }}
-                        {{ .name }}:
-                          provider_and_audiences: { provider_name: keycloak, audiences: [{{ .audience | quote }}] }
-                        {{- else }} {}
-                        {{- end }}
+                        token: { provider_name: keycloak }
+                  - name: envoy.filters.http.rbac
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC
                   - name: envoy.filters.http.local_ratelimit
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
@@ -181,12 +161,10 @@ static_resources:
       load_assignment:
         cluster_name: keycloak
         endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: {{ $keycloak }}, port_value: 8080 } } } }] }]
-    {{- range $services }}
-    - name: service-{{ .name }}
+    - name: catalyx-api-xds
       type: STRICT_DNS
-      connect_timeout: 5s
+      connect_timeout: 2s
       load_assignment:
-        cluster_name: service-{{ .name }}
-        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: {{ .host }}, port_value: {{ int .port }} } } } }] }]
-    {{- end }}
+        cluster_name: catalyx-api-xds
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: catalyx-api.{{ .Release.Namespace }}.svc.cluster.local, port_value: 8082 } } } }] }]
 {{- end -}}

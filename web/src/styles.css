@@ -1115,6 +1115,19 @@ button.banner:hover { border-color: var(--busy-dot); }
 .decide { display: flex; flex-direction: column; gap: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--border); }
 .field { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.86rem; font-weight: 600; color: var(--muted); }
 .field textarea { font: inherit; font-size: 0.92rem; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.6rem 0.75rem; resize: vertical; }
+.field input { font: inherit; font-size: 0.92rem; font-weight: 400; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.55rem 0.75rem; min-width: 0; }
+.field input:focus, .field textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.field small { font-size: 0.78rem; font-weight: 400; color: var(--subtle); overflow-wrap: anywhere; }
+
+/* forms in a card: three columns, collapsing to one on phones */
+.form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.form-grid .span-2 { grid-column: span 2; }
+.form-grid .span-all { grid-column: 1 / -1; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.row-actions { display: flex; justify-content: flex-end; gap: 0.4rem; }
+.nowrap { white-space: nowrap; }
+.snippet { margin: 0.4rem 0 0; padding: 0.6rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-x: auto; white-space: pre; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .decide-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .approval-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--border); }
 .approval-links .muted { display: inline-flex; align-items: center; gap: 0.35rem; }
@@ -1251,6 +1264,8 @@ button.banner:hover { border-color: var(--busy-dot); }
   .mf-theses { grid-template-columns: minmax(0, 1fr); }
   .stats { grid-template-columns: minmax(0, 1fr); }
   .tiles, .tiles-4 { grid-template-columns: minmax(0, 1fr); }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .form-grid .span-2 { grid-column: auto; }
   .composer-bar .muted { display: none; }
   .composer-bar { justify-content: flex-end; }
   .approval-props { grid-template-columns: minmax(0, 1fr); gap: 0.15rem; }

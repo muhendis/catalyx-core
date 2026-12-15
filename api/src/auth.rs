@@ -109,6 +109,11 @@ impl FromRequestParts<AppState> for AuthUser {
 pub enum ApiError {
     Unauthorized(&'static str),
     Forbidden(&'static str),
+    BadRequest(String),
+    NotFound(String),
+    Conflict(String),
+    /// A dependency (Keycloak's admin API) failed or is not configured.
+    Unavailable(String),
 }
 
 impl IntoResponse for ApiError {
@@ -126,6 +131,17 @@ impl IntoResponse for ApiError {
                 Json(json!({ "error": "forbidden", "required_role": role, "source": "catalyx-api" })),
             )
                 .into_response(),
+            ApiError::BadRequest(m) => message(StatusCode::BAD_REQUEST, "bad_request", m),
+            ApiError::NotFound(m) => message(StatusCode::NOT_FOUND, "not_found", m),
+            ApiError::Conflict(m) => message(StatusCode::CONFLICT, "conflict", m),
+            ApiError::Unavailable(m) => {
+                tracing::warn!(reason = %m, "dependency unavailable");
+                message(StatusCode::SERVICE_UNAVAILABLE, "unavailable", m)
+            }
         }
     }
+}
+
+fn message(status: StatusCode, error: &str, message: String) -> Response {
+    (status, Json(json!({ "error": error, "message": message, "source": "catalyx-api" }))).into_response()
 }

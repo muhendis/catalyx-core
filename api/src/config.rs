@@ -19,6 +19,15 @@ pub struct Config {
     pub leeway: Duration,
     pub listen: SocketAddr,
     pub health_listen: SocketAddr,
+    /// Internal port where the gateway (Envoy) polls its routes and clusters; not routed.
+    pub xds_listen: SocketAddr,
+    /// In-cluster Keycloak base URL, e.g. `http://catalyx-keycloak.<ns>.svc.cluster.local:8080`.
+    pub keycloak_url: String,
+    pub realm: String,
+    /// Secret of the API's Keycloak client (its service account); None disables publishing.
+    pub client_secret: Option<String>,
+    /// Services from values `gateway.services`, as a JSON list.
+    pub gateway_static: String,
 }
 
 impl Config {
@@ -40,6 +49,13 @@ impl Config {
             health_listen: optional("HEALTH_LISTEN_ADDR", "0.0.0.0:8081")
                 .parse()
                 .context("HEALTH_LISTEN_ADDR")?,
+            xds_listen: optional("XDS_LISTEN_ADDR", "0.0.0.0:8082")
+                .parse()
+                .context("XDS_LISTEN_ADDR")?,
+            keycloak_url: optional("KEYCLOAK_URL", "http://catalyx-keycloak:8080"),
+            realm: optional("KEYCLOAK_REALM", "catalyx"),
+            client_secret: env::var("CATALYX_API_CLIENT_SECRET").ok().filter(|s| !s.is_empty()),
+            gateway_static: optional("CATALYX_GATEWAY_STATIC", "[]"),
         })
     }
 }

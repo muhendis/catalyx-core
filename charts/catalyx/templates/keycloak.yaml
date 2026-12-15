@@ -1,7 +1,9 @@
-{{- /* Realm from Git; without testUsers, the test users and acceptance clients are left out. */ -}}
+{{- /* Realm from Git; without testUsers, the test users and acceptance clients are left out (service accounts stay). */ -}}
 {{- $realm := .Files.Get "files/realm-catalyx.json" | fromJson -}}
 {{- if not .Values.testUsers -}}
-{{- $_ := unset $realm "users" -}}
+{{- $users := list -}}
+{{- range $realm.users }}{{ if .serviceAccountClientId }}{{ $users = append $users . }}{{ end }}{{ end -}}
+{{- $_ := set $realm "users" $users -}}
 {{- $clients := list -}}
 {{- range $realm.clients }}{{ if not (hasPrefix "catalyx-acceptance" .clientId) }}{{ $clients = append $clients . }}{{ end }}{{ end -}}
 {{- $_ := set $realm "clients" $clients -}}
@@ -65,6 +67,8 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: database-password } }
             - name: KC_BOOTSTRAP_ADMIN_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: keycloak-bootstrap-password } }
+            - name: CATALYX_API_CLIENT_SECRET   # used by the realm import (client catalyx-api)
+              valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: api-client-secret } }
             {{- if .Values.testUsers }}
             - name: CATALYX_TEST_PASSWORD   # used by the realm import
               valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: test-password } }

@@ -3,7 +3,7 @@
 # published service. Same suite on every cluster; settings come from the installed release
 # (tests/lib.sh). Needs testUsers=true: the chart then publishes two test services that
 # forward to catalyx-api and need the role invoke of Keycloak client catalyx-acceptance-service
-# (both1 has it, dev1 does not).
+# (both1 has it, dev1 does not). It also publishes a service the way the app does (D42) and removes it.
 #   NAMESPACE=ai-platfom-poc tests/acceptance/gateway.sh [--skip-expiry]
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -80,6 +80,56 @@ codes=""; for _ in 1 2 3 4 5 6 7 8; do call /catalyx-test-limit/core/status "$BO
 ok=0; [[ "$codes" == *429* ]] && [ "${LIMITED:-}" = catalyx-gateway ] && ok=1
 result "over the limit -> 429 from the gateway" "$ok" "codes:$codes"
 expect "other services keep their own limit"                    /catalyx-test/core/status "$BOTH" 200 other
+
+echo "Published from the app (D42): a developer asks, an admin approves, the gateway serves it"
+API="$APP_URL/api/gateway/services"
+SVC="acc-$(date +%s)"
+TARGET="http://catalyx-api.$NAMESPACE.svc.cluster.local:8080/api/"
+ADMIN="$(token admin1)"; NOROLE="$(token norole1)"
+# api <method> <path under /api/gateway/services> <token> [json] -> STATUS, BODY
+api() {
+  local args=("${CURL[@]}" -o "$TMP/body" -w '%{http_code}' -X "$1" -H "Authorization: Bearer $3" "$API$2")
+  [ -n "${4:-}" ] && args+=(-H 'Content-Type: application/json' --data "$4")
+  STATUS="$("${args[@]}")"; BODY="$(cat "$TMP/body")"
+}
+cleanup() { [ -n "${ADMIN:-}" ] && api DELETE "/$SVC" "$ADMIN" >/dev/null 2>&1; rm -rf "$TMP"; }
+trap cleanup EXIT
+# wait_for <path> <token-fn> <status>: the gateway polls the API every 3 s
+wait_for() {
+  local i; for i in $(seq 1 15); do call "$1" "$($2)"; [ "$STATUS" = "$3" ] && return 0; sleep 2; done; return 1
+}
+dev_token() { token dev1; }
+both_token() { token both1; }
+REQ="{\"name\":\"$SVC\",\"url\":\"$TARGET\",\"description\":\"acceptance test\",\"requestsPerMinute\":600}"
+
+api POST "" "$NOROLE" "$REQ"
+ok=0; [ "$STATUS" = 403 ] && ok=1; result "user without a Catalyx role cannot publish" "$ok" "HTTP $STATUS"
+api POST "" "$DEV" '{"name":"x","url":"http://example.com/"}'
+ok=0; [ "$STATUS" = 400 ] && ok=1; result "bad name or a URL outside the cluster -> 400" "$ok" "HTTP $STATUS $(jq -r '.message // empty' <<<"$BODY")"
+api POST "" "$DEV" "$REQ"
+ok=0; [ "$STATUS" = 201 ] && [ "$(jq -r .status <<<"$BODY")" = pending ] && ok=1
+result "developer asks to publish $SVC -> 201 pending" "$ok" "HTTP $STATUS status=$(jq -r '.status // "?"' <<<"$BODY")"
+api POST "" "$DEV" "$REQ"
+ok=0; [ "$STATUS" = 409 ] && ok=1; result "the same name again -> 409" "$ok" "HTTP $STATUS"
+api GET "" "$DEV"
+ok=0; [ "$(jq -r --arg n "$SVC" '.services[] | select(.name==$n) | .owner' <<<"$BODY")" = dev1 ] && ok=1
+result "the list shows it with its owner" "$ok" "HTTP $STATUS"
+sleep 4
+expect "pending service has no route -> 404"                     "/$SVC/core/status" "$(dev_token)" 404 catalyx-gateway
+api POST "/$SVC/approve" "$DEV"
+ok=0; [ "$STATUS" = 403 ] && ok=1; result "developer cannot approve" "$ok" "HTTP $STATUS"
+api POST "/$SVC/approve" "$ADMIN"
+ok=0; [ "$STATUS" = 200 ] && [ "$(jq -r .status <<<"$BODY")" = approved ] && ok=1
+result "admin approves -> 200 approved" "$ok" "HTTP $STATUS approvedBy=$(jq -r '.approvedBy // "?"' <<<"$BODY")"
+wait_for "/$SVC/core/status" dev_token 200; ok=0; [ "$STATUS" = 200 ] && [ "$SOURCE" = other ] && ok=1
+result "owner (new token) calls it through the gateway -> 200" "$ok" "HTTP $STATUS from $SOURCE"
+expect "user without its role -> 403"                            "/$SVC/core/status" "$(both_token)" 403 catalyx-gateway
+api DELETE "/$SVC" "$BOTH"
+ok=0; [ "$STATUS" = 204 ] && ok=1; result "an admin may remove it -> 204" "$ok" "HTTP $STATUS"
+wait_for "/$SVC/core/status" dev_token 404; ok=0; [ "$STATUS" = 404 ] && [ "$SOURCE" = catalyx-gateway ] && ok=1
+result "removed service is gone from the gateway -> 404" "$ok" "HTTP $STATUS from $SOURCE"
+api DELETE "/catalyx-test" "$BOTH"
+ok=0; [ "$STATUS" = 409 ] && ok=1; result "a service from values.yaml cannot be removed in the app -> 409" "$ok" "HTTP $STATUS"
 
 if [ -z "${SKIP_EXPIRY:-}" ]; then
   SHORT="$(token both1 catalyx-acceptance-expiry)"

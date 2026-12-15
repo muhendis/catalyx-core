@@ -153,6 +153,40 @@ test("admin console shows live status of the connected systems", async ({ page }
   }
 });
 
+test("developer asks to publish a service in APIs, admin approves it in the console and removes it", async ({ browser }) => {
+  const name = `e2e-${Date.now().toString(36)}`;
+  const ns = process.env.NAMESPACE ?? "ai-platfom-poc";
+
+  const dev = await (await browser.newContext({ baseURL: process.env.APP_URL, ignoreHTTPSErrors: true })).newPage();
+  await signIn(dev, "dev1");
+  await dev.getByTestId("nav-apis").click();
+  await expect(dev.getByTestId("apis")).toBeVisible();
+  await expect(dev.getByTestId("apis").getByTestId("preview-note")).toHaveCount(0); // live, not a preview
+  await dev.getByTestId("publish-name").fill(name);
+  await dev.getByTestId("publish-url").fill("http://example.com/");
+  await dev.getByTestId("publish-submit").click();
+  await expect(dev.getByTestId("publish-error")).toContainText("cluster"); // the API refuses addresses outside the cluster
+  await dev.getByTestId("publish-url").fill(`http://catalyx-api.${ns}.svc.cluster.local:8080/api/`);
+  await dev.getByTestId("publish-submit").click();
+  await expect(dev.getByTestId("publish-done")).toContainText(name);
+  await expect(dev.getByTestId(`service-status-${name}`)).toHaveText("Waiting for approval");
+  await expect(dev.getByTestId(`service-approve-${name}`)).toHaveCount(0); // developers cannot approve
+
+  const admin = await (await browser.newContext({ baseURL: process.env.APP_URL, ignoreHTTPSErrors: true })).newPage();
+  admin.on("dialog", (d) => d.accept());
+  await signIn(admin, "admin1");
+  await admin.getByTestId("console-toggle").click();
+  await admin.getByTestId("nav-gateway").click();
+  await expect(admin.getByTestId("gateway-admin")).toBeVisible();
+  await admin.getByTestId(`service-approve-${name}`).click();
+  await expect(admin.getByTestId(`service-status-${name}`)).toHaveText("Published");
+  await admin.getByTestId(`service-remove-${name}`).click();
+  await expect(admin.getByTestId(`service-row-${name}`)).toHaveCount(0);
+  // Services from values.yaml are listed but cannot be removed in the app.
+  await expect(admin.getByTestId("service-row-catalyx-test")).toBeVisible();
+  await expect(admin.getByTestId("service-remove-catalyx-test")).toHaveCount(0);
+});
+
 test("day/night toggle switches the theme and remembers it", async ({ page }) => {
   // The toggle is in the signed-in app; the landing page always uses its own dark look.
   await signIn(page, "dev1");

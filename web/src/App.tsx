@@ -15,6 +15,7 @@ import {
 import { callApi, type AdminStatus, type ApiResult } from "./api";
 import { useTheme } from "./theme";
 import { ConnectedSystems, UserMenu } from "./account";
+import { Apis, GatewayAdmin } from "./gateway";
 import {
   ActivityIcon,
   ArrowRightIcon,
@@ -36,6 +37,7 @@ import {
   MergeIcon,
   MoonIcon,
   NotebookIcon,
+  PlugIcon,
   PlusIcon,
   RefreshIcon,
   SendIcon,
@@ -369,17 +371,19 @@ function greeting(): string {
   return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** The screens of the signed-in app. Developer and Admin overview are live; the rest are previews (D38). */
+/** The screens of the signed-in app. APIs, Admin overview, API gateway and Connected systems are live; the rest are previews (D38). */
 type View =
   | "home"
   | "chats"
   | "approvals"
   | "workspaces"
   | "deploys"
+  | "apis"
   | "admin"
   | "agents"
   | "software"
   | "hardware"
+  | "gateway"
   | "systems";
 
 const TITLES: Record<View, string> = {
@@ -388,18 +392,20 @@ const TITLES: Record<View, string> = {
   approvals: "Approvals",
   workspaces: "Workspaces",
   deploys: "Deploys",
+  apis: "APIs",
   admin: "Platform overview",
   agents: "Platform agents",
   software: "Software layer",
   hardware: "Hardware layer",
+  gateway: "API gateway",
   systems: "Connected systems",
 };
 
 /** The admin console's screens: reached with the Console button, admins only (D40). */
-const CONSOLE: View[] = ["admin", "agents", "software", "hardware", "systems"];
+const CONSOLE: View[] = ["admin", "agents", "software", "hardware", "gateway", "systems"];
 
 /** Views wired to the API today; every other view shows sample data. */
-const LIVE: View[] = ["admin", "systems"];
+const LIVE: View[] = ["apis", "admin", "gateway", "systems"];
 
 function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user: User }) {
   const roles = useMemo(() => rolesFromToken(user.access_token, cfg.roleClient), [user, cfg]);
@@ -468,6 +474,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
               {nav("software", "nav-software", <LayersIcon />)}
               {nav("hardware", "nav-hardware", <ServerIcon />)}
               <div className="nav-label">Settings</div>
+              {nav("gateway", "nav-gateway", <PlugIcon />)}
               {nav("systems", "nav-systems", <LinkIcon />)}
               <a className="nav-item" href={keycloakAdminUrl(cfg)} target="_blank" rel="noreferrer" data-testid="nav-users">
                 <span className="nav-icon">
@@ -496,6 +503,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
                   <div className="nav-label">My work</div>
                   {nav("workspaces", "nav-workspace", <NotebookIcon />)}
                   {nav("deploys", "nav-deploys", <BoxIcon />)}
+                  {nav("apis", "nav-apis", <PlugIcon />)}
                 </>
               )}
             </nav>
@@ -580,10 +588,12 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           {hasAccess && view === "approvals" && <Approvals canApprove={isAdmin} onChat={() => openChat("churn")} />}
           {hasAccess && view === "workspaces" && <Workspaces />}
           {hasAccess && view === "deploys" && <Deploys onApprovals={() => go("approvals")} />}
+          {hasAccess && view === "apis" && <Apis user={user} username={username} isAdmin={isAdmin} />}
           {isAdmin && view === "admin" && <AdminPanel user={user} cfg={cfg} />}
           {isAdmin && view === "agents" && <PlatformAgents />}
           {isAdmin && view === "software" && <SoftwareLayer />}
           {isAdmin && view === "hardware" && <HardwareLayer />}
+          {isAdmin && view === "gateway" && <GatewayAdmin user={user} username={username} />}
           {isAdmin && view === "systems" && <ConnectedSystems user={user} cfg={cfg} />}
         </div>
         <PreviewToast />

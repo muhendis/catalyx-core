@@ -17,14 +17,15 @@
     {
       "clientId": "catalyx-api",
       "name": "Catalyx API",
-      "description": "Resource server. Owns the Catalyx roles; never signs anyone in.",
+      "description": "Holds the Catalyx roles; signs nobody in. Its service account (client credentials, secret api-client-secret) lets the API keep the services published from the app: clients svc-*, their role invoke, and granting it",
       "enabled": true,
-      "bearerOnly": true,
       "publicClient": false,
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": false
+      "serviceAccountsEnabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CATALYX_API_CLIENT_SECRET}"
     },
     {
       "clientId": "catalyx-web",
@@ -176,6 +177,21 @@
     }
   ],
   "users": [
+    {
+      "username": "service-account-catalyx-api",
+      "enabled": true,
+      "serviceAccountClientId": "catalyx-api",
+      "clientRoles": {
+        "realm-management": [
+          "manage-clients",
+          "view-clients",
+          "query-clients",
+          "manage-users",
+          "view-users",
+          "query-users"
+        ]
+      }
+    },
     {
       "username": "dev1",
       "email": "dev1@catalyx.test",

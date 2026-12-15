@@ -36,6 +36,11 @@ annotations: {{- toYaml . | nindent 2 }}
 https://{{ .Values.hosts.identity }}/realms/catalyx
 {{- end -}}
 
+{{/* In-cluster Keycloak base URL (JWKS, the API's admin calls): never the public hostname. */}}
+{{- define "catalyx.keycloakUrl" -}}
+http://catalyx-keycloak.{{ .Release.Namespace }}.svc.cluster.local:8080
+{{- end -}}
+
 {{/* In-cluster JWKS: never through the public hostname. */}}
 {{- define "catalyx.jwksUrl" -}}
 http://catalyx-keycloak.{{ .Release.Namespace }}.svc.cluster.local:8080/realms/catalyx/protocol/openid-connect/certs
@@ -104,13 +109,16 @@ topologySpreadConstraints:
 {{- if and (or .Values.api.enabled .Values.web.enabled) (not .Values.imageRegistry) -}}
 {{- fail "set the cluster's image registry for api and web: --set imageRegistry=<registry> (docs/install.md)" -}}
 {{- end -}}
+{{- if and .Values.gateway.enabled (not .Values.api.enabled) -}}
+{{- fail "gateway.enabled needs api.enabled: the gateway gets its routes from the API" -}}
+{{- end -}}
 {{- if and (not .Values.postgres.enabled) (not .Values.externalDatabase.host) -}}
 {{- fail "postgres.enabled is false: set externalDatabase.host" -}}
 {{- end -}}
 {{- with .Values.passwords.existingSecret -}}
 {{- $s := lookup "v1" "Secret" $.Release.Namespace . -}}
 {{- if $s -}}
-{{- $keys := list "database-password" "keycloak-admin-password" "keycloak-bootstrap-password" -}}
+{{- $keys := list "database-password" "keycloak-admin-password" "keycloak-bootstrap-password" "api-client-secret" -}}
 {{- if $.Values.testUsers }}{{ $keys = append $keys "test-password" }}{{ end -}}
 {{- range $keys }}{{ if not (hasKey ($s.data | default dict) .) }}{{ fail (printf "Secret %s has no key %s" $s.metadata.name .) }}{{ end }}{{ end -}}
 {{- end -}}

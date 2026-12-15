@@ -364,7 +364,8 @@
         "database",
         "keycloakAdmin",
         "keycloakBootstrap",
-        "testUsers"
+        "testUsers",
+        "apiClient"
       ],
       "properties": {
         "existingSecret": {
@@ -380,6 +381,9 @@
           "$ref": "#/definitions/password"
         },
         "testUsers": {
+          "$ref": "#/definitions/password"
+        },
+        "apiClient": {
           "$ref": "#/definitions/password"
         }
       }

@@ -41,4 +41,9 @@ data:
   OIDC_ISSUER: {{ include "catalyx.issuer" . | quote }}
   OIDC_JWKS_URL: {{ include "catalyx.jwksUrl" . | quote }}
   CATALYX_ENV: {{ include "catalyx.environment" . | quote }}
+  KEYCLOAK_URL: {{ include "catalyx.keycloakUrl" . | quote }}   # admin calls of the API's service account
+  {{- if .Values.gateway.enabled }}
+  # Services from values gateway.services (and the test services): always published.
+  CATALYX_GATEWAY_STATIC: {{ (include "catalyx.gatewayServices" . | fromJson).services | toJson | quote }}
+  {{- end }}
 {{- end }}
