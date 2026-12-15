@@ -247,6 +247,10 @@ pub struct Gateway {
     pub(crate) token_url: String,
     /// Pages that may ask Keycloak for an access token's JWT from a browser: the app (Playground).
     pub(crate) web_origins: Vec<String>,
+    /// One refresh at a time: a refresh that read Keycloak before a change must not overwrite the
+    /// registry after the change's own refresh wrote it (a new token's limit or a revocation would
+    /// otherwise vanish until the next refresh).
+    refreshing: Mutex<()>,
 }
 
 impl Gateway {
@@ -292,6 +296,7 @@ impl Gateway {
             last_used: Mutex::new(HashMap::new()),
             token_url,
             web_origins,
+            refreshing: Mutex::new(()),
         }))
     }
 
@@ -303,6 +308,7 @@ impl Gateway {
 
     /// Reads the services published in the app from Keycloak.
     pub async fn refresh(&self) -> Result<()> {
+        let _one_at_a_time = self.refreshing.lock().await;
         let Some(kc) = &self.keycloak else {
             self.registry.write().await.app = Some(Vec::new());
             return Ok(());
