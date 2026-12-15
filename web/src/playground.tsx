@@ -121,6 +121,7 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
         `  -H "Authorization: Bearer $TOKEN"`,
         `  -H "Accept: application/json"`,
         ...(hasBody ? [`  -H "Content-Type: application/json"`, `  --data-raw ${shellQuote(body)}`] : []),
+        ...(hasCa ? [`  --cacert catalyx-ca.crt`] : []),
       ].join(" \\\n"),
     ].join("\n");
   const shownToken = token ? (token.length > 16 ? `${token.slice(0, 12)}…` : token) : "<your access token>";
@@ -244,8 +245,8 @@ export function Playground(props: { user: User; initialToken?: string; initialSe
           <small className="muted">
             {hasCa ? (
               <>
-                This address uses a private certificate authority. If curl cannot verify its certificate, download the
-                CA certificate and add <code>--cacert catalyx-ca.crt</code>.
+                This address uses a private certificate authority: download the CA certificate into the folder you
+                run curl from, for <code>--cacert catalyx-ca.crt</code>.
               </>
             ) : (
               <>

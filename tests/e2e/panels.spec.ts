@@ -172,8 +172,10 @@ test("Playground calls the sample app hello with the developer's own token", asy
     expect(ca.text).toContain("-----BEGIN CERTIFICATE-----");
     expect(ca.text).not.toContain("PRIVATE KEY");
     await expect(page.getByTestId("pg-ca-download")).toBeVisible();
+    await expect(page.getByTestId("pg-curl")).toContainText("--cacert catalyx-ca.crt");
   } else {
     await expect(page.getByTestId("pg-ca-download")).toHaveCount(0);
+    await expect(page.getByTestId("pg-curl")).not.toContainText("--cacert");
   }
 
   await page.getByTestId("pg-method").selectOption("POST");

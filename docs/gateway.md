@@ -187,8 +187,8 @@ would: pick the app, method, path and body, and your own sign-in token or an acc
 status, the time, who answered (the gateway or the app) and the body, and the same call as a curl command
 (*Copy* gives it with the whole token). When the address's certificate comes from a private CA (the K3s laptop,
 or a company CA), a *CA certificate* button beside *Copy* downloads it (`https://<app address>/ca.crt`,
-`ingress.caSecret`); curl then needs `--cacert catalyx-ca.crt`. A public certificate needs nothing, and the
-button is not shown.
+`ingress.caSecret`) and the command ends with `--cacert catalyx-ca.crt`. A public certificate needs
+nothing: no button, no `--cacert`.
 
 ## Rate limits
 
