@@ -12,8 +12,8 @@ agreed with the owner, including the ones that look odd.
 
 | Path | What |
 |---|---|
-| `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes, `src/gateway.rs` published services + Envoy xDS, `src/keycloak.rs` admin API client (D42) |
-| `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` landing page + app shell + panels, `src/ui.tsx` shared UI parts, `src/account.tsx` user menu + Connected systems (D39, D40), `src/gateway.tsx` APIs + console API gateway (D42), `src/preview/` preview screens with sample data (D38), `src/theme.ts` day/night, `src/icons.tsx` SVG icons, `src/styles.css` Vodafone palette |
+| `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes, `src/gateway.rs` published services + Envoy xDS, `src/keycloak.rs` admin API client (D42), `src/credentials.rs` access tokens + ext_authz swap, `src/bin/catalyx-hello.rs` the sample app hello (D44) |
+| `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` landing page + app shell + panels, `src/ui.tsx` shared UI parts, `src/account.tsx` user menu + Connected systems (D39, D40), `src/gateway.tsx` console API gateway (D42), `src/credentials.tsx` Access tokens, `src/playground.tsx` Playground with curl (D44), `src/preview/` preview screens with sample data (D38), `src/theme.ts` day/night, `src/icons.tsx` SVG icons, `src/styles.css` Vodafone palette |
 | `charts/catalyx/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm), `templates/_gateway.tpl` (Envoy config from `gateway.services`, D41) |
 | `scripts/infra-k3s.sh` | K3s platform only: Traefik (default IngressClass, HTTP→HTTPS) + wildcard TLS as its default certificate |
 | `scripts/build.sh` | Build + push api/web as `<REGISTRY>/catalyx-<app>:<commit>`, write `catalyx-<app>:<commit>` into `values.yaml` |
@@ -92,6 +92,14 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
   `catalyx.gateway.*`; the API changes them as its service account (`catalyx-api`, confidential, Secret key
   `api-client-secret`). Envoy polls routes/clusters from the API over REST xDS on port 8082 (gateway pods only);
   a pending service has no route. The gateway needs `api.enabled`.
+- **Access tokens (D44)**: `cxt_` + 256 bits, shown once, only the SHA-256 hash kept, on Keycloak client `cred-<name>`
+  (service account with `invoke` of the chosen apps, attributes `catalyx.credential.*`). Envoy's ext_authz (before
+  jwt_authn, `failure_mode_allow`) asks `catalyx-api:8082/v3/authz`: cxt token → the client's Keycloak JWT; unknown,
+  revoked or expired → 401 with the reason; anything else passes. Revoke = disable the client + RBAC denies its `azp`.
+  The API revokes tokens whose owner lost access (every 5 min). No JWT can be long-lived: Keycloak caps it at 10 h.
+- **Sample app hello** (`gateway.hello`, D44): binary `catalyx-hello` in the API image, Deployment/Service
+  `catalyx-hello`, published as `hello`; `catalyx-developer` is a composite that includes `svc-hello` `invoke`.
+- **The app offers its private CA** (D45): `ingress.caSecret` key `ca.crt` (only that key, optional) → `/ca.crt`.
 - **Rust error bodies carry `"source":"catalyx-api"`**; tests use it to tell a Rust 401/403 from the ingress controller's.
 
 ## Environment facts (dev laptop)

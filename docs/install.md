@@ -171,8 +171,9 @@ install starts.
 | --- | --- |
 | Addresses | `hosts.app`, `hosts.identity` (given in the install command) |
 | Image registry | `imageRegistry` (given in the install command); `api.image`, `web.image` are `name:commit`, written by the build scripts |
-| Ingress | `ingress.className` (empty: the cluster's default), `ingress.tlsSecret` (empty: the controller's certificate), `ingress.annotations` |
+| Ingress | `ingress.className` (empty: the cluster's default), `ingress.tlsSecret` (empty: the controller's certificate), `ingress.annotations`, `ingress.caSecret` (a Secret whose key `ca.crt` is a private CA the app offers for download at `/ca.crt`; missing = nothing offered) |
 | Each component | `api`, `web`, `keycloak`, `postgres`: `image`, `replicas`, `resources` |
+| API gateway | `gateway.enabled`, `gateway.image`, `gateway.replicas`, `gateway.resources`, `gateway.services` (always-on services), `gateway.hello` (the sample app: `enabled`, `replicas`, `resources`) ([gateway.md](gateway.md)) |
 | Database | `postgres.enabled` (our own PostgreSQL), or `externalDatabase` (a company PostgreSQL) |
 | Disk sizes | `postgres.storage`, `backup.storage` (fixed after the first install) |
 | Passwords | `passwords.existingSecret`, or the defaults under `passwords` |

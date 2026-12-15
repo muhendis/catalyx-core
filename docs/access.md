@@ -10,7 +10,7 @@ Keycloak puts the user's roles into their token, and the API checks them on ever
 
 | Role | Gives | API endpoint that requires it |
 | --- | --- | --- |
-| `catalyx-developer` | The app: chat, approvals, workspaces, deploys | `GET /api/core/status` |
+| `catalyx-developer` | The app: chat, approvals, workspaces, deploys, access tokens and the Playground. **Includes `invoke` of `svc-hello`**, so every developer may call the sample app hello through the gateway | `GET /api/core/status`, `/api/credentials` |
 | `catalyx-admin` | The admin console (platform overview, connected systems, platform screens). **Includes `catalyx-developer`** (a composite role): an admin also works as a developer | `GET /api/admin/status` (and everything `catalyx-developer` allows) |
 | `catalyx-model-host` | Permission to host models (the model features will require it) | `GET /api/models/status` |
 
@@ -19,6 +19,11 @@ A user can have any combination. A user with none sees "No access" after signing
 Services published behind the API gateway have a role each: `invoke` of the Keycloak client `svc-<name>`
 (published from the app; whoever asked to publish it gets it) or of the client named in `values.yaml`.
 Approving a service published from the app is a Catalyx admin's job, in the admin console's *API gateway* screen. Granting and revoking it works the same way as below; [gateway.md](gateway.md) has the details.
+
+Programs get access with an **access token** that a developer makes in the app for apps they may call
+themselves (a Catalyx admin: any app). It stops working on its own within 5 minutes when its owner is
+disabled or deleted, loses `invoke` of one of its apps, or (for a token an admin made) loses `catalyx-admin`;
+so taking a role from a person also takes it from their programs ([gateway.md](gateway.md#access-tokens)).
 
 ## Who is who
 

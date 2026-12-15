@@ -15,6 +15,7 @@ flowchart LR
     api["API<br/>catalyx-api"]
     gw["API gateway<br/>catalyx-gateway"]
     svc["Published services<br/>(any namespace)"]
+    hello["Sample app<br/>catalyx-hello"]
     kc["Keycloak<br/>catalyx-keycloak"]
     pg[("PostgreSQL<br/>catalyx-postgres")]
     bk["Nightly backup<br/>catalyx-postgres-backup"]
@@ -24,6 +25,9 @@ flowchart LR
     ing -- "app address /api" --> api
     ing -- "app address /gateway" --> gw
     gw --> svc
+    gw --> hello
+    gw -. "routes, access tokens" .-> api
+    api -. "services, access tokens" .-> kc
     gw -. "signing keys" .-> kc
     ing -- "identity address" --> kc
     api -. "signing keys" .-> kc
@@ -33,13 +37,14 @@ flowchart LR
   end
 ```
 
-Six parts, each with one job:
+Seven parts, each with one job:
 
 | Part | Job |
 | --- | --- |
 | Web UI (React) | The chat-first app in the browser, the admin console (D40), and preview screens with sample data (D38) |
 | API (Rust) | Decides who may do what in Catalyx itself |
 | API gateway (Envoy) | Checks every call to a published service: token, the service's permission, rate limit ([gateway.md](gateway.md)) |
+| Sample app hello (Rust) | A hello world REST API behind the gateway that every developer may call: the first thing to try ([gateway.md](gateway.md#the-sample-app-hello)) |
 | Keycloak | Sign-in, users, roles and tokens (OpenID Connect) |
 | PostgreSQL | Keycloak's data |
 | Backup job | A nightly copy of the database |
@@ -116,7 +121,7 @@ and what is different on OpenShift.
 | | |
 | --- | --- |
 | Solves | The landing (sign-in) page, the app, the admin console, and the preview screens of deploying by chat |
-| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-web-config` mounted as `/config.json`; image `<imageRegistry>/catalyx-web:<commit>` |
+| Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-web-config` mounted as `/config.json`; image `<imageRegistry>/catalyx-web:<commit>`. With `ingress.caSecret`, only the key `ca.crt` of that Secret (optional: it may not exist) is mounted and served at `/ca.crt` |
 | Why this way | A static React build served by `nginx-unprivileged`: no root, any user ID. nginx serves the files, sends every unknown path to `index.html` (single-page app) and sets the caching and security headers. The page reads its settings from `/config.json` at runtime, so the same image runs on every cluster without a rebuild. Sign-in uses the standard browser flow with PKCE; tokens stay in memory only. The API is on the same address under `/api`, so the browser needs no CORS. The look follows the Vodafone palette with a light and a dark theme (a day/night toggle in the app, while the landing page is always dark; the choice is kept in `localStorage`, tokens never are). Icons are inline SVG and the font (Inter) is bundled into the build, so the page loads nothing from the internet |
 | On OpenShift | Nothing different: the image works with the random user ID OpenShift assigns |
 
@@ -125,8 +130,8 @@ and what is different on OpenShift.
 | | |
 | --- | --- |
 | Solves | Decides who may call what: the only place that enforces roles |
-| Runs as | Deployment + Service (port 8080, and 8082 for the gateway's routes); ConfigMap `catalyx-api-config`; Secret key `api-client-secret`; image `<imageRegistry>/catalyx-api:<commit>`. Health checks on port 8081, which is not in the Service and never exposed. With `networkPolicy.enabled`, NetworkPolicy `catalyx-api` lets only gateway pods reach 8082 |
-| Why this way | Every request is checked here: signature, issuer, audience, expiry, then the role from `resource_access.catalyx-api.roles`. It trusts nothing in front of it, so security is the same whatever ingress a cluster has. Keycloak's keys come from the in-cluster Service, not the public address (no hairpin traffic, no certificate trust needed inside the cluster). The pod reports ready only once it has the keys. Error responses carry `"source":"catalyx-api"`, so a test can tell an API refusal from a proxy's. Small distroless image, read-only root filesystem The API also keeps the services published from the app, in Keycloak, through its own service account (client `catalyx-api`, client credentials, the realm-management roles to manage clients and users): Keycloak stays the one store for who may call what (D42) |
+| Runs as | Deployment + Service (port 8080, and 8082 for the gateway's routes and access-token checks); ConfigMap `catalyx-api-config`; Secret key `api-client-secret`; image `<imageRegistry>/catalyx-api:<commit>`. Health checks on port 8081, which is not in the Service and never exposed. With `networkPolicy.enabled`, NetworkPolicy `catalyx-api` lets only gateway pods reach 8082 |
+| Why this way | Every request is checked here: signature, issuer, audience, expiry, then the role from `resource_access.catalyx-api.roles`. It trusts nothing in front of it, so security is the same whatever ingress a cluster has. Keycloak's keys come from the in-cluster Service, not the public address (no hairpin traffic, no certificate trust needed inside the cluster). The pod reports ready only once it has the keys. Error responses carry `"source":"catalyx-api"`, so a test can tell an API refusal from a proxy's. Small distroless image, read-only root filesystem The API also keeps the services published from the app, in Keycloak, through its own service account (client `catalyx-api`, client credentials, the realm-management roles to manage clients and users): Keycloak stays the one store for who may call what (D42). The same way it keeps access tokens, as hashes on clients `cred-<name>`, and swaps them for Keycloak JWTs when the gateway asks (D44) |
 | On OpenShift | Nothing different |
 
 Endpoints today:
@@ -140,7 +145,12 @@ Endpoints today:
 | `POST /api/gateway/services` | `catalyx-developer` | Asks to publish a service: Keycloak client `svc-<name>` with role `invoke`, granted to the caller; status `pending` |
 | `POST /api/gateway/services/<name>/approve` | `catalyx-admin` | Approves it; the gateway routes it within seconds |
 | `DELETE /api/gateway/services/<name>` | `catalyx-developer` (its owner) or `catalyx-admin` | Removes it and its Keycloak client |
+| `GET /api/credentials` | `catalyx-developer` | The caller's access tokens (an admin: all), never the token itself |
+| `POST /api/credentials` | `catalyx-developer` | Makes an access token for apps the caller may call (an admin: any); the token is in this answer only |
+| `POST /api/credentials/<name>/revoke` | `catalyx-developer` (its owner) or `catalyx-admin` | Revokes it; refused by the gateway at once |
+| `DELETE /api/credentials/<name>` | `catalyx-developer` (its owner) or `catalyx-admin` | Deletes a revoked or expired one, 5 minutes after its last JWT expired |
 | `POST /v3/discovery:routes`, `/v3/discovery:clusters` (port 8082) | none, gateway pods only | Envoy's routes and service clusters (REST xDS): `gateway.services` plus the approved app services |
+| `/v3/authz/...` (port 8082, any method) | none, gateway pods only | Envoy's ext_authz check: swaps an access token for its Keycloak JWT, refuses an unknown, revoked or expired one, passes anything else |
 | `GET /healthz`, `GET /readyz` (port 8081) | none | Liveness; readiness (ready once the keys are loaded) |
 
 ### API gateway: `catalyx-gateway`
@@ -149,8 +159,17 @@ Endpoints today:
 | --- | --- |
 | Solves | One checked way in for the services Catalyx publishes: who may call which service, and how often |
 | Runs as | Deployment + Service (port 8080); ConfigMap `catalyx-gateway-config` (Envoy's fixed part: listener, token check, error bodies; routes and service clusters come from the API every 3 s over REST xDS, D42); image `docker.io/envoyproxy/envoy:distroless-v1.40.2`. Health (`/ready`) and metrics (`/stats/prometheus`) on port 8081, which is not in the Service; Envoy's admin interface listens on 127.0.0.1 only |
-| Why this way | Envoy checks the token (signature with Keycloak's keys from the in-cluster Service, issuer, expiry), the service's audience and the service's rate limit, then forwards the request with the token. It is a plain Deployment, so it needs no CRDs, cluster roles or node agents, unlike Istio or kgateway (D41). Its own answers are JSON with `"source":"catalyx-gateway"`; the services' answers pass unchanged. One JSON log line per request names the calling client and user |
+| Why this way | Envoy swaps an access token for its JWT (ext_authz to the API, D44), checks the token (signature with Keycloak's keys from the in-cluster Service, issuer, expiry), the service's audience and the service's rate limit, then forwards the request with the token. It is a plain Deployment, so it needs no CRDs, cluster roles or node agents, unlike Istio or kgateway (D41). Its own answers are JSON with `"source":"catalyx-gateway"`; the services' answers pass unchanged. One JSON log line per request names the calling client and user |
 | On OpenShift | Nothing different: runs as the assigned user ID, read-only root filesystem |
+
+### Sample app: `catalyx-hello`
+
+| | |
+| --- | --- |
+| Solves | Something real to call through the gateway from the first install: try tokens, access tokens and the Playground |
+| Runs as | Deployment + Service `catalyx-hello` (port 8080), the `catalyx-api` image with command `/usr/local/bin/catalyx-hello`; health on port 8081, not in the Service. Published as `hello` in `gateway.services`; `gateway.hello.enabled: false` removes it. With `networkPolicy.enabled`, NetworkPolicy `catalyx-hello` lets only gateway pods reach 8080 |
+| Why this way | It checks the token itself (issuer, audience `svc-hello`, expiry) as every published service should, with the API's key cache. No image of its own to build, scan and pin |
+| On OpenShift | Nothing different |
 
 ### Keycloak: `catalyx-keycloak`
 
@@ -227,10 +246,11 @@ Everything the chart creates, all named `catalyx-…` (one Catalyx per namespace
 | Deployment, Service | `catalyx-web` | Web UI |
 | Deployment, Service | `catalyx-api` | API |
 | Deployment, Service, ConfigMap | `catalyx-gateway`, `catalyx-gateway-config` | API gateway |
+| Deployment, Service | `catalyx-hello` | Sample app hello (with `gateway.hello.enabled`) |
 | Deployment, Service | `catalyx-keycloak`, `catalyx-keycloak-management` | Keycloak |
 | Job (after install/upgrade) | `catalyx-keycloak-admin` | Keycloak: permanent admin |
 | StatefulSet, Service, PVC | `catalyx-postgres`, `data-catalyx-postgres-0` | PostgreSQL (PVC kept on uninstall) |
-| NetworkPolicy | `catalyx-postgres` | PostgreSQL: only Keycloak and the backup job connect |
+| NetworkPolicy | `catalyx-postgres`, `catalyx-api`, `catalyx-hello` | With `networkPolicy.enabled`: only Keycloak and the backup job reach PostgreSQL; only gateway pods reach the API's port 8082 and hello |
 | CronJob, PVC | `catalyx-postgres-backup` | Backup (PVC kept on uninstall) |
 | Secret | `catalyx-secrets` | Passwords (not with `passwords.existingSecret`) |
 | ConfigMap | `catalyx-database`, `catalyx-keycloak-config`, `catalyx-keycloak-realm`, `catalyx-api-config`, `catalyx-web-config`, `catalyx-info` | Settings |
