@@ -94,5 +94,7 @@ export interface Credential {
   revokedAt: string | null;
   revokedBy: string | null;
   revokedReason: string | null;
+  /** Its own limit; 0 = none (the apps' limits still apply). */
+  requestsPerMinute: number;
   status: "active" | "expired" | "revoked";
 }

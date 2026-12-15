@@ -42,6 +42,11 @@ const ATTR: &str = "catalyx.credential.";
 pub const DEFAULT_VALID_DAYS: u32 = 90;
 pub const MAX_VALID_DAYS: u32 = 365;
 const MAX_SERVICES: usize = 20;
+/// Requests a minute an access token may make when its maker picks none; 0 = no limit of its own.
+pub const DEFAULT_REQUESTS_PER_MINUTE: u32 = 600;
+/// The most a token may be given, the same as a service's.
+pub const MAX_REQUESTS_PER_MINUTE: u32 = 100_000;
+
 /// The realm's access token lifespan: how long a JWT swapped for an access token lives.
 const JWT_MINUTES: u64 = 5;
 /// How often owners' access is checked.
@@ -75,6 +80,8 @@ pub struct Credential {
     pub revoked_at: Option<String>,
     pub revoked_by: Option<String>,
     pub revoked_reason: Option<String>,
+    /// Its own limit, in every gateway call it makes; 0 = none (the apps' limits still apply).
+    pub requests_per_minute: u32,
     pub status: CredStatus,
     #[serde(skip)]
     pub client_id: String,
@@ -105,6 +112,9 @@ pub struct CreateRequest {
     /// Days until the token stops; 0 = no end date. Default 90.
     #[serde(default)]
     pub valid_days: Option<u32>,
+    /// Its own requests a minute; 0 = no limit of its own. Default 600.
+    #[serde(default)]
+    pub requests_per_minute: Option<u32>,
 }
 
 /// What the gateway refuses: the JWTs of revoked or expired access tokens (`azp`).
@@ -122,6 +132,35 @@ pub enum Authz {
     Swap(String),
     /// Refused, with the status and the reason for the caller.
     Deny(u16, &'static str),
+    /// Over the token's own limit: 429, try again in this many seconds.
+    Limited(u64),
+}
+
+/// A token bucket per access token: holds up to a minute's requests, refilled evenly.
+#[derive(Debug, Clone, Copy)]
+pub struct Bucket {
+    tokens: f64,
+    at: Instant,
+}
+
+impl Bucket {
+    pub fn full(rpm: u32) -> Self {
+        Bucket { tokens: f64::from(rpm), at: Instant::now() }
+    }
+
+    /// Takes one request, or says in how many whole seconds the next one is allowed.
+    pub fn take(&mut self, rpm: u32, now: Instant) -> Result<(), u64> {
+        let per_second = f64::from(rpm) / 60.0;
+        let elapsed = now.saturating_duration_since(self.at).as_secs_f64();
+        self.tokens = (self.tokens + elapsed * per_second).min(f64::from(rpm));
+        self.at = now;
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            Ok(())
+        } else {
+            Err(((1.0 - self.tokens) / per_second).ceil().max(1.0) as u64)
+        }
+    }
 }
 
 /// JWTs swapped for access tokens, by client id: (token, when to get a new one).
@@ -203,6 +242,8 @@ pub fn from_client(c: &KcClient) -> Option<Credential> {
         last_used_at,
         revoked_by: attr(c, "revokedBy"),
         revoked_reason: attr(c, "revokedReason"),
+        // Tokens made before limits existed have none.
+        requests_per_minute: attr(c, "requestsPerMinute").and_then(|v| v.parse().ok()).unwrap_or(0),
         revoked_at,
         status,
         expires_epoch,
@@ -265,6 +306,9 @@ pub fn validate(req: &CreateRequest) -> Result<(), String> {
     }
     if req.valid_days.is_some_and(|d| d > MAX_VALID_DAYS) {
         return Err(format!("validDays: 1 to {MAX_VALID_DAYS}, or 0 for no end date"));
+    }
+    if req.requests_per_minute.is_some_and(|r| r > MAX_REQUESTS_PER_MINUTE) {
+        return Err(format!("requestsPerMinute: 1 to {MAX_REQUESTS_PER_MINUTE}, or 0 for no limit of its own"));
     }
     if req.description.as_ref().is_some_and(|d| d.chars().count() > 200) {
         return Err("description: at most 200 characters".into());
@@ -337,6 +381,7 @@ impl Gateway {
         }
         let token = new_token().map_err(unavailable)?;
         let days = req.valid_days.unwrap_or(DEFAULT_VALID_DAYS);
+        let rpm = req.requests_per_minute.unwrap_or(DEFAULT_REQUESTS_PER_MINUTE);
         let mut attributes = attrs([
             ("owner", who(user)),
             ("ownerId", user.subject.clone()),
@@ -345,6 +390,7 @@ impl Gateway {
             ("services", req.services.join(",")),
             ("tokenHash", hash(&token)),
             ("tokenStart", token.chars().take(TOKEN_PREFIX.len() + 6).collect()),
+            ("requestsPerMinute", rpm.to_string()),
         ]);
         if days > 0 {
             attributes.insert(format!("{ATTR}expiresAt"), rfc3339(epoch_now() + u64::from(days) * 86_400));
@@ -371,7 +417,7 @@ impl Gateway {
             let _ = kc.delete_client(&uuid).await;
             return Err(unavailable(e));
         }
-        tracing::info!(token = %req.name, owner = ?user.username, services = ?req.services, days, "access token created");
+        tracing::info!(token = %req.name, owner = ?user.username, services = ?req.services, days, rpm, "access token created");
         Ok((self.credential(&req.name, user).await?, token))
     }
 
@@ -392,6 +438,7 @@ impl Gateway {
         }
         kc.update_client(&c.keycloak_id, Some(false), &set).await?;
         self.minted.lock().await.remove(&c.client_id);
+        self.buckets.lock().await.remove(&c.name);
         tracing::info!(token = %c.name, by, reason, "access token revoked");
         self.refresh().await
     }
@@ -423,12 +470,17 @@ impl Gateway {
             let r = self.registry.read().await;
             match lookup(&r.credentials, authorization, now) {
                 Ok(None) => return Authz::Pass,
-                Ok(Some(c)) => (c.name.clone(), c.client_id.clone(), c.keycloak_id.clone()),
+                Ok(Some(c)) => (c.name.clone(), c.client_id.clone(), c.keycloak_id.clone(), c.requests_per_minute),
                 Err(reason) => return Authz::Deny(401, reason),
             }
         };
-        let (name, client_id, uuid) = found;
+        let (name, client_id, uuid, rpm) = found;
         self.last_used.lock().await.insert(name.clone(), now);
+        if rpm > 0
+            && let Err(wait) = self.buckets.lock().await.entry(name.clone()).or_insert_with(|| Bucket::full(rpm)).take(rpm, Instant::now())
+        {
+            return Authz::Limited(wait);
+        }
         match self.jwt_for(&client_id, &uuid).await {
             Ok(jwt) => Authz::Swap(jwt),
             Err(e) => {
@@ -583,6 +635,7 @@ mod tests {
             description: None,
             services: services.iter().map(|s| s.to_string()).collect(),
             valid_days: days,
+            requests_per_minute: None,
         };
         assert!(validate(&req("reports", &["hello"], Some(30))).is_ok());
         assert!(validate(&req("reports", &["hello"], Some(0))).is_ok(), "0 = no end date");
@@ -590,5 +643,25 @@ mod tests {
         assert!(validate(&req("reports", &["a", "a"], None)).is_err());
         assert!(validate(&req("reports", &["a"], Some(366))).is_err());
         assert!(validate(&req("Reports", &["a"], None)).is_err());
+        let mut fast = req("reports", &["a"], None);
+        fast.requests_per_minute = Some(MAX_REQUESTS_PER_MINUTE + 1);
+        assert!(validate(&fast).is_err());
+        fast.requests_per_minute = Some(0);
+        assert!(validate(&fast).is_ok(), "0 = no limit of its own");
+    }
+
+    #[test]
+    fn limits_each_token_to_its_requests_a_minute() {
+        let start = Instant::now();
+        let mut b = Bucket { tokens: 3.0, at: start };
+        for _ in 0..3 {
+            assert_eq!(b.take(3, start), Ok(()));
+        }
+        assert_eq!(b.take(3, start), Err(20), "one request every 20 s at 3 a minute");
+        assert_eq!(b.take(3, start + Duration::from_secs(20)), Ok(()), "refilled evenly");
+        assert!(b.take(3, start + Duration::from_secs(21)).is_err());
+        let mut b = Bucket { tokens: 0.0, at: start };
+        assert_eq!(b.take(60, start + Duration::from_secs(3600)), Ok(()));
+        assert!(b.tokens <= 59.0, "never more than a minute's worth");
     }
 }

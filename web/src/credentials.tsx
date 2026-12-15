@@ -30,7 +30,11 @@ export function CopyButton({ text, testId }: { text: string; testId?: string }) 
   );
 }
 
-const EMPTY = { name: "", description: "", services: [] as string[], days: "90" };
+const EMPTY = { name: "", description: "", services: [] as string[], days: "90", rpm: "600" };
+/** Requests a minute an access token may make, to pick from; 0 = no limit of its own. */
+const RPM = [60, 300, 600, 1200, 6000];
+
+const limit = (rpm: number) => (rpm > 0 ? `${rpm.toLocaleString()}/min` : "No limit");
 
 export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (token: string, service: string) => void }) {
   const { user, isAdmin } = props;
@@ -81,6 +85,7 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
         description: form.description.trim() || undefined,
         services: form.services,
         validDays: Number(form.days),
+        requestsPerMinute: Number(form.rpm),
       });
       if (r.status === 201) {
         const b = r.body as { credential: Credential; accessToken: string };
@@ -194,6 +199,18 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
             </select>
             {form.days === "0" && <small className="warn-text">Works until someone revokes it. Prefer an end date for programs that run unattended.</small>}
           </label>
+          <label className="field">
+            Requests per minute
+            <select data-testid="token-rpm" value={form.rpm} onChange={(e) => setForm({ ...form, rpm: e.target.value })}>
+              {RPM.map((r) => (
+                <option key={r} value={r}>
+                  {r.toLocaleString()} a minute
+                </option>
+              ))}
+              <option value="0">no limit of its own</option>
+            </select>
+            <small>Over it, the gateway answers 429 with Retry-After. Each app's own limit still applies.</small>
+          </label>
           <div className="form-actions span-all">
             <button className="btn btn-primary" type="submit" disabled={sending || form.services.length === 0} data-testid="token-submit">
               Create access token
@@ -221,6 +238,7 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
               <tr>
                 <th>Token</th>
                 <th>Apps</th>
+                <th>Limit</th>
                 <th>Ends</th>
                 <th>Last used</th>
                 <th>Status</th>
@@ -233,7 +251,7 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
             <tbody>
               {list.length === 0 && (
                 <tr>
-                  <td colSpan={isAdmin ? 7 : 6} className="tbl-empty muted">
+                  <td colSpan={isAdmin ? 8 : 7} className="tbl-empty muted">
                     No access tokens yet.
                   </td>
                 </tr>
@@ -253,6 +271,9 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (toke
                         <Tag key={s}>{s}</Tag>
                       ))}
                     </div>
+                  </td>
+                  <td className="nowrap" data-testid={`token-limit-${c.name}`}>
+                    {limit(c.requestsPerMinute)}
                   </td>
                   <td className="nowrap">{c.expiresAt ? when(c.expiresAt) : <span className="warn-text">Never</span>}</td>
                   <td className="nowrap">{when(c.lastUsedAt)}</td>

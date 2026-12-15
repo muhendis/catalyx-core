@@ -289,6 +289,11 @@ async fn authorize(State(state): State<AppState>, headers: HeaderMap) -> Respons
         Authz::Deny(status, reason) => {
             (StatusCode::from_u16(status).unwrap_or(StatusCode::UNAUTHORIZED), reason).into_response()
         }
+        // Envoy hands the caller this answer's headers too.
+        Authz::Limited(wait) => {
+            (StatusCode::TOO_MANY_REQUESTS, [(axum::http::header::RETRY_AFTER, wait.to_string())], "access token rate limit exceeded")
+                .into_response()
+        }
     }
 }
 

@@ -26,8 +26,8 @@ deploy:
 test:
 	tests/acceptance/api.sh
 	tests/acceptance/gateway.sh
-test-quick: ## without the 18 s expired-token waits
+test-quick: ## without the waits: expired tokens (18 s), the owner check of access tokens (up to 5 min)
 	tests/acceptance/api.sh --skip-expiry
-	tests/acceptance/gateway.sh --skip-expiry
+	tests/acceptance/gateway.sh --skip-expiry --skip-owner
 e2e:
 	tests/e2e/run.sh

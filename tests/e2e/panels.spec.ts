@@ -193,6 +193,8 @@ test("developer makes an access token, tries it in the Playground and revokes it
   await expect(page.getByTestId("token-service-catalyx-test")).toBeVisible(); // listed; the API decides who may use it
   await page.getByTestId("token-name").fill(name);
   await page.getByTestId("token-service-hello").check();
+  await expect(page.getByTestId("token-rpm")).toHaveValue("600");
+  await page.getByTestId("token-rpm").selectOption("60");
   await page.getByTestId("token-submit").click();
 
   // Shown once.
@@ -200,6 +202,7 @@ test("developer makes an access token, tries it in the Playground and revokes it
   await expect(value).toHaveText(/^cxt_[A-Za-z0-9_-]{43}$/);
   const token = (await value.textContent()) ?? "";
   await expect(page.getByTestId(`token-status-${name}`)).toHaveText("Active");
+  await expect(page.getByTestId(`token-limit-${name}`)).toHaveText("60/min");
   await expect(page.getByTestId(`token-row-${name}`)).toContainText(token.slice(0, 10));
   await expect(page.getByTestId(`token-row-${name}`)).not.toContainText(token);
 

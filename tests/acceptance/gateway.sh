@@ -6,10 +6,11 @@
 # (both1 has it, dev1 does not). It also publishes a service the way the app does (D42) and removes it,
 # and calls the sample app hello and makes, uses and revokes access tokens (D44; a revoked one is
 # deleted by the next run).
-#   NAMESPACE=ai-platfom-poc tests/acceptance/gateway.sh [--skip-expiry]
+# --skip-owner leaves out the test that waits for the API's owner check (up to 5 minutes).
+#   NAMESPACE=ai-platfom-poc tests/acceptance/gateway.sh [--skip-expiry] [--skip-owner]
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-[ "${1:-}" = --skip-expiry ] && SKIP_EXPIRY=1
+for a in "$@"; do case "$a" in --skip-expiry) SKIP_EXPIRY=1 ;; --skip-owner) SKIP_OWNER=1 ;; esac; done
 . "$ROOT/tests/lib.sh"
 
 CURL=(curl -sS --max-time 15)
@@ -207,6 +208,116 @@ result "  ...passes the gateway to both apps" "$ok" "catalyx-test $a (the API's 
 capi POST "/$TOK-n/revoke" "$BOTH"; capi GET "" "$DEV"
 ok=0; ! jq -e --arg n "$TOK-n" '.credentials[] | select(.name==$n)' <<<"$BODY" >/dev/null && ok=1
 result "another developer does not see it" "$ok" ""
+
+# Each token's own requests a minute (600 unless its maker picks another; 0 = none of its own).
+capi GET "" "$DEV"
+ok=0; [ "$(jq -r --arg n "$TOK" '.credentials[] | select(.name==$n) | .requestsPerMinute' <<<"$BODY")" = 600 ] && ok=1
+result "a token gets 600 requests a minute unless its maker picks another" "$ok" ""
+capi POST "" "$DEV" "{\"name\":\"$TOK-r\",\"services\":[\"hello\"],\"validDays\":1,\"requestsPerMinute\":3}"
+LIM="$(jq -r '.accessToken // empty' <<<"$BODY")"
+ok=0; [ "$STATUS" = 201 ] && [ "$(jq -r .credential.requestsPerMinute <<<"$BODY")" = 3 ] && ok=1
+result "dev1 makes one with 3 requests a minute" "$ok" "HTTP $STATUS"
+codes=""; for i in 1 2 3 4 5; do call /hello/ "$LIM" -D "$TMP/headers"; codes="$codes $STATUS"; done
+ok=0; [ "$codes" = " 200 200 200 429 429" ] && [ "$SOURCE" = catalyx-gateway ] && ok=1
+result "over its limit -> 429 from the gateway" "$ok" "codes:$codes"
+retry="$(tr -d '\r' <"$TMP/headers" | awk -F': ' 'tolower($1)=="retry-after" {print $2}')"
+ok=0; [ "$(jq -r .error <<<"$BODY")" = "access token rate limit exceeded" ] && [ "${retry:-0}" -ge 1 ] && ok=1
+result "  ...saying why, and when to try again" "$ok" "$(jq -r .error <<<"$BODY" 2>/dev/null), Retry-After: ${retry:-none}"
+capi POST "" "$DEV" "{\"name\":\"$TOK-x\",\"services\":[\"hello\"],\"requestsPerMinute\":100001}"
+ok=0; [ "$STATUS" = 400 ] && ok=1; result "more than 100000 a minute -> 400" "$ok" "HTTP $STATUS"
+capi POST "/$TOK-r/revoke" "$DEV"
+
+if [ -z "${SKIP_OWNER:-}" ]; then
+echo "Access tokens end with their owner's access (D44): the API checks every 5 minutes"
+# Keycloak's admin API takes tokens of its own admin clients; admin1 manages users of realm catalyx.
+KCA="$ID_URL/admin/realms/catalyx"
+kc() { # method path [json] -> KC_STATUS, KC_BODY (as admin1)
+  local args=("${CURL[@]}" -o "$TMP/kc" -w '%{http_code}' -X "$1" "$KCA$2" -H "Authorization: Bearer $(token admin1 admin-cli)")
+  [ -n "${3:-}" ] && args+=(-H 'Content-Type: application/json' --data "$3")
+  KC_STATUS="$("${args[@]}")"; KC_BODY="$(cat "$TMP/kc")"
+}
+client_uuid() { kc GET "/clients?clientId=$1"; jq -r '.[0].id // empty' <<<"$KC_BODY"; }
+role_json() { kc GET "/clients/$1/roles/$2"; jq -c '[{id, name}]' <<<"$KC_BODY"; }
+API_UUID="$(client_uuid catalyx-api)"; TEST_UUID="$(client_uuid catalyx-acceptance-service)"
+DEV_ROLE="$(role_json "$API_UUID" catalyx-developer)"; ADMIN_ROLE="$(role_json "$API_UUID" catalyx-admin)"
+INVOKE_ROLE="$(role_json "$TEST_UUID" invoke)"
+kc GET '/users?username=dev1&exact=true'; DEV_ID="$(jq -r '.[0].id' <<<"$KC_BODY")"
+O="acc-$(date +%s)"   # one name stem for this run's users, tokens and service
+USERS=()
+new_user() { # name role-json -> NEW_ID; a throwaway account of this run, deleted at the end
+  kc POST /users "{\"username\":\"$1\",\"email\":\"$1@catalyx.test\",\"firstName\":\"Acc\",\"lastName\":\"Test\",\"enabled\":true,\"emailVerified\":true,\"credentials\":[{\"type\":\"password\",\"value\":\"$CATALYX_TEST_PASSWORD\",\"temporary\":false}]}"
+  kc GET "/users?username=$1&exact=true"; NEW_ID="$(jq -r '.[0].id // empty' <<<"$KC_BODY")"
+  USERS+=("$NEW_ID"); kc POST "/users/$NEW_ID/role-mappings/clients/$API_UUID" "$2"
+}
+DEV_INVOKE=""
+owner_cleanup() {
+  local id; for id in "${USERS[@]}"; do [ -n "$id" ] && kc DELETE "/users/$id"; done
+  [ -n "$DEV_INVOKE" ] && kc DELETE "/users/$DEV_ID/role-mappings/clients/$TEST_UUID" "$INVOKE_ROLE"
+  [ -n "${OSVC:-}" ] && api DELETE "/$OSVC" "$(token admin1)" >/dev/null 2>&1
+}
+trap 'owner_cleanup >/dev/null 2>&1; cleanup' EXIT
+
+# Five tokens whose owner then loses access, and one whose owner keeps it.
+new_user "$O-off" "$DEV_ROLE"; OFF_ID="$NEW_ID"
+new_user "$O-del" "$DEV_ROLE"; DEL_ID="$NEW_ID"
+new_user "$O-adm" "$ADMIN_ROLE"; ADM_ID="$NEW_ID"
+kc POST "/users/$DEV_ID/role-mappings/clients/$TEST_UUID" "$INVOKE_ROLE"; [ "$KC_STATUS" = 204 ] && DEV_INVOKE=1
+OSVC="$O-svc"
+api POST "" "$DEV" "{\"name\":\"$OSVC\",\"url\":\"http://catalyx-hello.$NAMESPACE.svc.cluster.local:8080/\",\"description\":\"acceptance test\",\"requestsPerMinute\":0,\"timeoutSeconds\":10}"
+api POST "/$OSVC/approve" "$(token admin1)"
+declare -A MADE   # token name -> "owner token|apps"
+MADE=(
+  ["$O-off"]="$(token "$O-off")|\"hello\""
+  ["$O-del"]="$(token "$O-del")|\"hello\""
+  ["$O-adm"]="$(token "$O-adm")|\"catalyx-test\""
+  ["$O-inv"]="$(token dev1)|\"catalyx-test\""
+  ["$O-svc"]="$(token dev1)|\"$OSVC\""
+  ["$O-keep"]="$(token both1)|\"hello\""
+)
+made=0; for n in "${!MADE[@]}"; do
+  capi POST "" "${MADE[$n]%%|*}" "$(req "$n" "${MADE[$n]#*|}" 1)"; [ "$STATUS" = 201 ] && made=$((made + 1))
+  [ "$n" = "$O-off" ] && OFF_CXT="$(jq -r '.accessToken // empty' <<<"$BODY")"
+done
+ok=0; [ "$made" = 6 ] && ok=1
+result "six access tokens made (two new developers, a new admin, dev1, both1)" "$ok" "$made of 6"
+call /hello/ "$OFF_CXT"
+ok=0; [ "$STATUS" = 200 ] && ok=1; result "  ...one of them works before" "$ok" "HTTP $STATUS"
+
+# Their owners lose access in each way the API looks for.
+kc GET "/users/$OFF_ID"; kc PUT "/users/$OFF_ID" "$(jq -c '.enabled = false' <<<"$KC_BODY")"; a=$KC_STATUS
+kc DELETE "/users/$DEL_ID"; b=$KC_STATUS
+kc DELETE "/users/$ADM_ID/role-mappings/clients/$API_UUID" "$ADMIN_ROLE"; c=$KC_STATUS
+kc DELETE "/users/$DEV_ID/role-mappings/clients/$TEST_UUID" "$INVOKE_ROLE"; d=$KC_STATUS; DEV_INVOKE=""
+api DELETE "/$OSVC" "$(token admin1)"; e=$STATUS; OSVC=""
+ok=0; [ "$a$b$c$d$e" = 204204204204204 ] && ok=1
+result "owner disabled, owner deleted, admin role, invoke and app taken away" "$ok" "$a $b $c $d $e"
+
+echo "  ...  waiting for the API's owner check (every 5 minutes)"
+want() { case "$1" in
+  "$O-off") echo "the owner's account is disabled" ;;
+  "$O-del") echo "the owner's account was deleted" ;;
+  "$O-adm") echo "the owner is no longer a Catalyx admin" ;;
+  "$O-inv") echo "the owner may no longer call catalyx-test" ;;
+  "$O-svc") echo "$O-svc is no longer published" ;;
+esac; }
+waited=0
+while :; do
+  capi GET "" "$(token both1)"   # an admin sees every token
+  left="$(jq -r --arg o "$O-" '[.credentials[] | select((.name | startswith($o)) and .status == "active")] | length' <<<"$BODY")"
+  [ "$left" = 1 ] || [ "$waited" -ge 330 ] && break
+  sleep 10; waited=$((waited + 10))
+done
+for n in "$O-off" "$O-del" "$O-adm" "$O-inv" "$O-svc"; do
+  got="$(jq -r --arg n "$n" '.credentials[] | select(.name==$n) | "\(.status)|\(.revokedBy)|\(.revokedReason)"' <<<"$BODY")"
+  ok=0; [ "$got" = "revoked|catalyx|$(want "$n")" ] && ok=1
+  result "  ${n#"$O-"}: revoked by Catalyx, saying why" "$ok" "${got:-not listed} (${waited}s)"
+done
+got="$(jq -r --arg n "$O-keep" '.credentials[] | select(.name==$n) | .status' <<<"$BODY")"
+ok=0; [ "$got" = active ] && ok=1; result "  the token whose owner kept access stays active" "$ok" "$got"
+expect "  a call with the disabled owner's token -> 401" /hello/ "$OFF_CXT" 401 catalyx-gateway
+ok=0; [ "$(jq -r .error <<<"$BODY")" = "access token revoked" ] && ok=1; result "    ...saying why" "$ok" "$(jq -r .error <<<"$BODY" 2>/dev/null)"
+capi POST "/$O-keep/revoke" "$BOTH"
+fi
 
 if [ -z "${SKIP_EXPIRY:-}" ]; then
   SHORT="$(token both1 catalyx-acceptance-expiry)"

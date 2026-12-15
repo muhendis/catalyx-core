@@ -240,6 +240,8 @@ pub struct Gateway {
     pub(crate) last_used: Mutex<HashMap<String, u64>>,
     /// JWTs swapped for access tokens.
     pub(crate) minted: Mutex<credentials::Minted>,
+    /// Each access token's own rate limit, in this API pod.
+    pub(crate) buckets: Mutex<HashMap<String, credentials::Bucket>>,
 }
 
 impl Gateway {
@@ -277,6 +279,7 @@ impl Gateway {
             role_client,
             last_used: Mutex::new(HashMap::new()),
             minted: Mutex::new(HashMap::new()),
+            buckets: Mutex::new(HashMap::new()),
         }))
     }
 
