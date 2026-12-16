@@ -1,0 +1,28 @@
+# OpenShift: some Pipelines pods (and the models web app) run as fixed non-root UIDs (1000, MySQL 999)
+# that restricted-v2 refuses. Instead of anyuid or privileged for the namespace, these service accounts
+# get Red Hat's built-in nonroot-v2: any UID except root, no privilege escalation, all capabilities
+# dropped. Nothing else in the cluster changes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalyx-scc-nonroot-v2
+  namespace: kubeflow
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:openshift:scc:nonroot-v2
+subjects:
+  # default: kubeflow-pipelines-profile-controller, metadata-envoy-deployment, minio
+  - { kind: ServiceAccount, name: default, namespace: kubeflow }
+  - { kind: ServiceAccount, name: kubeflow-pipelines-cache, namespace: kubeflow }
+  - { kind: ServiceAccount, name: kserve-models-web-app, namespace: kubeflow }
+  - { kind: ServiceAccount, name: metadata-grpc-server, namespace: kubeflow }
+  - { kind: ServiceAccount, name: kubeflow-pipelines-metadata-writer, namespace: kubeflow }
+  - { kind: ServiceAccount, name: ml-pipeline, namespace: kubeflow }
+  - { kind: ServiceAccount, name: ml-pipeline-persistenceagent, namespace: kubeflow }
+  - { kind: ServiceAccount, name: ml-pipeline-scheduledworkflow, namespace: kubeflow }
+  - { kind: ServiceAccount, name: ml-pipeline-ui, namespace: kubeflow }
+  - { kind: ServiceAccount, name: ml-pipeline-viewer-crd-service-account, namespace: kubeflow }
+  - { kind: ServiceAccount, name: ml-pipeline-visualizationserver, namespace: kubeflow }
+  - { kind: ServiceAccount, name: mysql, namespace: kubeflow }
+  - { kind: ServiceAccount, name: meta-controller-service, namespace: kubeflow }

@@ -71,7 +71,11 @@ sc="$($K get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.st
 if [ -n "$sc" ]; then ok "default StorageClass: $sc"; else block "no default StorageClass: Pipelines and notebooks need volumes"; fi
 
 echo "== pod security"
-if $K get scc nonroot-v2 >/dev/null 2>&1; then ok "SCC nonroot-v2 exists (some Pipelines pods run as fixed non-root UIDs; we grant it to those service accounts only)"; else warn "SCC nonroot-v2 not found (or not visible to you)"; fi
+if $K get clusterrole system:openshift:scc:nonroot-v2 >/dev/null 2>&1; then
+  ok "ClusterRole system:openshift:scc:nonroot-v2 exists (platform/kubeflow grants it to the Pipelines service accounts that run as fixed non-root UIDs, nothing more)"
+else
+  warn "ClusterRole system:openshift:scc:nonroot-v2 not found (or not visible to you): platform/kubeflow/openshift-scc.yaml needs it"
+fi
 
 echo
 echo "Result: $blocks blocking, $warns to look at. Nothing was changed."

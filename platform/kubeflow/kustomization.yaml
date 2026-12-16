@@ -1,0 +1,60 @@
+# Kubeflow 1.10.2 for the Catalyx AI platform (D50), built on the upstream manifests without editing
+# them: scripts/install-kubeflow.sh clones kubeflow/manifests at the tag in UPSTREAM_REF next to this
+# directory (../upstream) and builds this overlay.
+#
+# Left out on purpose: cert-manager and Istio (the cluster's Red Hat operators provide them: the
+# cert-manager Operator and OpenShift Service Mesh 3), Dex (sign-in is the Catalyx Keycloak), Knative
+# (KServe runs in Standard mode), the example user profile, Katib, Training, Spark, Model Registry,
+# TensorBoard and the volumes app (later, when needed).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../upstream/common/oauth2-proxy/overlays/m2m-dex-only
+  - ../upstream/common/kubeflow-namespace/base
+  - ../upstream/common/networkpolicies/base
+  - ../upstream/common/kubeflow-roles/base
+  - ../upstream/common/istio/kubeflow-istio-resources/base
+  - ../upstream/applications/pipeline/upstream/env/cert-manager/platform-agnostic-multi-user
+  - ../upstream/applications/centraldashboard/overlays/oauth2-proxy
+  - ../upstream/applications/admission-webhook/upstream/overlays/cert-manager
+  - ../upstream/applications/jupyter/jupyter-web-app/upstream/overlays/istio
+  - ../upstream/applications/jupyter/notebook-controller/upstream/overlays/kubeflow
+  - ../upstream/applications/profiles/pss
+  - ../upstream/applications/kserve/kserve
+  - ../upstream/applications/kserve/models-web-app/overlays/kubeflow
+  - openshift-scc.yaml
+  - limitranges.yaml
+
+# Every object carries this label, so the install can be listed and removed exactly.
+labels:
+  - pairs: { app.kubernetes.io/part-of: catalyx-kubeflow }
+    includeSelectors: false
+
+patches:
+  # Argo Workflows (under Pipelines) adds its rights to the cluster's built-in admin, edit and view
+  # roles, which would widen every user's rights in every project. Pipelines does not need it: runs
+  # are started through the Pipelines API. Keep the roles, drop the aggregation.
+  - target: { kind: ClusterRole, name: argo-aggregate-to-admin }
+    patch: |-
+      - { op: remove, path: /metadata/labels/rbac.authorization.k8s.io~1aggregate-to-admin }
+  - target: { kind: ClusterRole, name: argo-aggregate-to-edit }
+    patch: |-
+      - { op: remove, path: /metadata/labels/rbac.authorization.k8s.io~1aggregate-to-edit }
+  - target: { kind: ClusterRole, name: argo-aggregate-to-view }
+    patch: |-
+      - { op: remove, path: /metadata/labels/rbac.authorization.k8s.io~1aggregate-to-view }
+  # Worker nodes only. Every OpenShift worker carries this label, and so does a control plane node
+  # that also runs workloads (single-node and three-node clusters), so it never leaves a pod nowhere.
+  - target: { kind: Deployment }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: any }
+      spec: { template: { spec: { nodeSelector: { node-role.kubernetes.io/worker: "" } } } }
+  - target: { kind: StatefulSet }
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata: { name: any }
+      spec: { template: { spec: { nodeSelector: { node-role.kubernetes.io/worker: "" } } } }

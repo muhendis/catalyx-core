@@ -1,0 +1,22 @@
+# 16 upstream containers set no resource requests. Without requests the scheduler does not count them,
+# and on a busy node they are the first to be squeezed. A default request for every container that
+# sets none (no default limit, so nothing new is killed for memory).
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: catalyx-default-requests
+  namespace: kubeflow
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 50m, memory: 256Mi }
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: catalyx-default-requests
+  namespace: oauth2-proxy
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 10m, memory: 64Mi }
