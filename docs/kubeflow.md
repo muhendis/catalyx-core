@@ -105,6 +105,7 @@ It fetches Kubeflow's manifests (git, tag `v1.10.2`) into `platform/upstream`, b
 | `cluster …, user …` | This cluster and your user |
 | `what would be created` | Objects per kind and namespace, then the Secrets and the profile that `apply` writes |
 | `cluster-wide objects that exist already` | `none that would be changed`. Before it, `SHARED` lines are fine: KServe's `clusterstoragecontainers` CRD and its `default` object, used as they are. On the test cluster both show `Helm release kserve/llmisvc-crd` |
+| `ours from an earlier install, no longer in the manifests` | `none` on a first install. After an earlier `apply` of an older version, `REMOVE` lines name what this version no longer has, for example `deployment.apps/minio` and `persistentvolumeclaim/minio-pvc` from before SeaweedFS (D55); `apply` deletes them, with their data. Only objects with our label and no owner, in `kubeflow`, `oauth2-proxy` and cluster-wide |
 
 ### 6. Review (optional)
 
@@ -126,6 +127,7 @@ type `yes`. Then, in this order:
 | `namespaces and CRDs` | Namespaces `kubeflow`, `oauth2-proxy` and the CRDs (24, or 25 where none is shared), then waits until they are ready | Seconds |
 | `Secret catalyx-kubeflow-oidc …`, `Secrets mysql-secret and mlpipeline-minio-artifact …` | The three Secrets ([Secrets](#secrets)) | Seconds |
 | `everything else …` | Everything else, by server-side apply. `not all accepted yet (… errors), try 2 in 20 s` is normal at first: Kubeflow's and KServe's webhooks and certificates come up while it applies. Up to 30 tries | 1-10 minutes |
+| `removing ours that the manifests no longer have` | Only if step 5 listed `REMOVE` lines: deletes those objects | Seconds |
 | `waiting for the pods …` | Waits until every Deployment in `oauth2-proxy` and `kubeflow` is available; images are pulled the first time | 5-20 minutes |
 | `profile ai-platform-poc-kubeflow …` | The profile for `OWNER`, its namespace, and there the `istio-cni` network, `nonroot-v2` for notebooks and models, and `catalyx-models-from-litellm` | Seconds |
 | `ready` | The address and what to do next | |

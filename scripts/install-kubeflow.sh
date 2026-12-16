@@ -123,6 +123,26 @@ while read -r kind name; do
   fi
 done < <(objects "$RENDERED" | awk '$2=="-"{print $1, $3}')
 [ "$existing" -eq 0 ] && echo "    none that would be changed"
+
+# Ours from an earlier install that the manifests no longer have (MinIO before D55, say): apply never
+# removes an object, so they would stay. Looked for among the kinds the manifests use, in kubeflow,
+# oauth2-proxy and cluster-wide: our label and no owner (an object a controller made from one of ours
+# has an ownerReference). The Secrets and the profile that apply writes itself are not in the manifests
+# and are kept.
+log "ours from an earlier install, no longer in the manifests (apply removes them)"
+stale="$(
+  awk '/^apiVersion:/{g=$2; sub(/\/?[^\/]*$/, "", g)} /^kind:/{print tolower($2) (g ? "." g : "")}' "$RENDERED" | sort -u |
+  while read -r t; do
+    "$K" get "$t" -A -l "$LABEL" -o jsonpath='{range .items[*]}{.kind}{"\t"}{.metadata.namespace}{"\t"}{.metadata.name}{"\t"}{.apiVersion}{"\t"}{.metadata.ownerReferences[0].kind}{"\n"}{end}' </dev/null 2>/dev/null || true
+  done | awk -F'\t' -v profile="$PROFILE" 'NR == FNR { split($0, o, " "); want[o[1] " " o[2] " " o[3]] = 1; next }
+    $5 != "" { next }
+    { ns = ($2 == "" ? "-" : $2) }
+    ns != "-" && ns != "kubeflow" && ns != "oauth2-proxy" { next }
+    $1 == "Namespace" && $3 == profile { next }
+    $1 == "Secret" && ($3 == "catalyx-kubeflow-oidc" || $3 == "mysql-secret" || $3 == "mlpipeline-minio-artifact") { next }
+    !(($1 " " ns " " $3) in want) { g = $4; sub(/\/?[^\/]*$/, "", g); print ns, tolower($1) (g ? "." g : "") "/" $3 }' <(objects "$RENDERED") -
+)"
+if [ -n "$stale" ]; then awk '{printf "    REMOVE  %s%s\n", $2, ($1 == "-" ? "" : " in " $1)}' <<< "$stale"; else echo "    none"; fi
 if [ "$MODE" = plan ]; then
   log "plan only: nothing was changed. Review platform/kubeflow-rendered.yaml, then run: $0 apply $HOST $IDENTITY $OWNER"
   exit 0
@@ -186,6 +206,13 @@ for i in $(seq 1 30); do
   grep -q 'conflict' "$TMP/apply.log" && { conflicts "$TMP/all.yaml"; die "a field belongs to another owner: nothing of theirs was overwritten; find out whose it is"; }
   echo "    not all accepted yet ($(grep -c 'Error' "$TMP/apply.log") errors), try $((i + 1)) in 20 s"; sleep 20
 done
+if [ -n "$stale" ]; then
+  log "removing ours that the manifests no longer have"
+  while read -r ns obj; do
+    if [ "$ns" = - ]; then "$K" delete "$obj" --ignore-not-found --wait=false
+    else "$K" -n "$ns" delete "$obj" --ignore-not-found --wait=false; fi
+  done <<< "$stale"
+fi
 log "waiting for the pods (up to 20 min: images are pulled the first time)"
 "$K" -n oauth2-proxy wait --for=condition=Available deploy --all --timeout=10m
 "$K" -n kubeflow wait --for=condition=Available deploy --all --timeout=20m
