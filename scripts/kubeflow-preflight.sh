@@ -33,25 +33,31 @@ for r in customresourcedefinitions clusterroles clusterrolebindings mutatingwebh
   if can create "$r"; then ok "may create $r"; else block "may not create $r: a cluster admin must run the install"; fi
 done
 
-echo "== what the platform must provide (Red Hat operators, not Kubeflow's own copies)"
-if has_crd istios.sailoperator.io; then ok "OpenShift Service Mesh 3 (Istio) is installed"
-elif has_crd servicemeshcontrolplanes.maistra.io; then block "only OpenShift Service Mesh 2 is installed: Kubeflow 1.10 needs Istio 1.26 (Service Mesh 3)"
-elif has_crd virtualservices.networking.istio.io; then warn "an Istio is installed, but not Service Mesh 3: tell us which one"
-else block "no Istio: install OpenShift Service Mesh 3 from OperatorHub (Kubeflow's own Istio needs privileged SCCs)"; fi
+echo "== what the platform must provide (the cluster's own Istio and cert-manager; Kubeflow brings neither)"
+# Kubeflow uses the cluster's Istio through its own gateway (D54): the shared gateway and the mesh
+# configuration are not changed, so whichever Istio runs here is used as it is.
+istiod="$($K get deploy -A -l app=istiod -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.spec.template.spec.containers[0].image}{"\n"}{end}' 2>/dev/null)"
+if [ -n "$istiod" ]; then
+  ok "Istio control plane: $(printf '%s' "$istiod" | tr '\n' ' ')(used as it is; Kubeflow adds its own gateway)"
+  if has_crd servicemeshcontrolplanes.maistra.io; then warn "OpenShift Service Mesh 2 is installed: tell us whether Kubeflow's namespace may join that mesh"; fi
+else
+  block "no Istio control plane (istiod) found: Kubeflow needs Istio for its gateway and per-user access"
+fi
 if has_crd certificates.cert-manager.io; then ok "cert-manager is installed"
 else block "no cert-manager: install the cert-manager Operator for Red Hat OpenShift from OperatorHub"; fi
 has_crd services.serving.knative.dev && warn "Knative Serving (OpenShift Serverless) is installed: we do not use it (KServe Standard mode); nothing to change"
 
 echo "== objects Kubeflow would create that already exist (a conflict could change someone else's setup)"
-crds="clusterservingruntimes.serving.kserve.io clusterstoragecontainers.serving.kserve.io inferencegraphs.serving.kserve.io
-inferenceservices.serving.kserve.io localmodelcaches.serving.kserve.io localmodelnodegroups.serving.kserve.io
-localmodelnodes.serving.kserve.io servingruntimes.serving.kserve.io trainedmodels.serving.kserve.io
-notebooks.kubeflow.org poddefaults.kubeflow.org profiles.kubeflow.org scheduledworkflows.kubeflow.org viewers.kubeflow.org
+# KServe is not in the first step (D54); its CRDs are checked here only as information.
+for c in inferenceservices.serving.kserve.io clusterstoragecontainers.serving.kserve.io; do
+  if has_crd "$c"; then warn "$c exists (another KServe install): models come in a second step, nothing of it changes"; fi
+done
+crds="notebooks.kubeflow.org poddefaults.kubeflow.org profiles.kubeflow.org scheduledworkflows.kubeflow.org viewers.kubeflow.org
 clusterworkflowtemplates.argoproj.io cronworkflows.argoproj.io workflows.argoproj.io workflowtemplates.argoproj.io
 workflowartifactgctasks.argoproj.io workfloweventbindings.argoproj.io workflowtaskresults.argoproj.io workflowtasksets.argoproj.io
 compositecontrollers.metacontroller.k8s.io controllerrevisions.metacontroller.k8s.io decoratorcontrollers.metacontroller.k8s.io"
 found=""; for c in $crds; do has_crd "$c" && found="$found $c"; done
-if [ -z "$found" ]; then ok "none of Kubeflow's 25 CRDs exists yet"; else block "these CRDs exist already (another Kubeflow, KServe, OpenShift AI or Argo Workflows?):$found"; fi
+if [ -z "$found" ]; then ok "none of the 16 CRDs Kubeflow brings exists yet"; else block "these CRDs exist already (another Kubeflow, KServe, OpenShift AI or Argo Workflows?):$found"; fi
 for ns in kubeflow oauth2-proxy ai-platform-poc-kubeflow; do
   if $K get namespace "$ns" >/dev/null 2>&1; then warn "namespace $ns exists already: what runs there?"; else ok "namespace $ns is free"; fi
 done

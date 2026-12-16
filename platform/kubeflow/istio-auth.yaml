@@ -1,0 +1,42 @@
+# Token checks on Kubeflow's own gateway only (D54). Upstream puts these in istio-system with the
+# selector app: istio-ingressgateway, which in the root namespace means every workload with that label,
+# the cluster's shared gateway included: every other app behind it would then need a Kubeflow token.
+# Here they live in kubeflow and select kubeflow-ingressgateway.
+#
+# Istio accepts ID tokens the Catalyx Keycloak issued to the client kubeflow (D53), with the keys read
+# from Keycloak's Service, and turns the email claim into kubeflow-userid (Kubeflow's user) and the
+# groups claim into kubeflow-groups. A header a client sends with these names is overwritten.
+apiVersion: security.istio.io/v1beta1
+kind: RequestAuthentication
+metadata:
+  name: kubeflow-keycloak-jwt
+  namespace: kubeflow
+spec:
+  selector:
+    matchLabels: { app: kubeflow-ingressgateway }
+  jwtRules:
+    - issuer: https://PATCH_ME/realms/catalyx
+      jwksUri: http://catalyx-keycloak.ai-platform-poc.svc.cluster.local:8080/realms/catalyx/protocol/openid-connect/certs
+      audiences: [kubeflow]
+      forwardOriginalToken: true
+      outputClaimToHeaders:
+        - { header: kubeflow-userid, claim: email }
+        - { header: kubeflow-groups, claim: groups }
+      fromHeaders:
+        - { name: Authorization, prefix: "Bearer " }
+---
+# No request passes the gateway without such a token. Sign-in (/oauth2/...) never reaches the gateway:
+# oauth2-proxy answers it in front.
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: kubeflow-ingressgateway-require-jwt
+  namespace: kubeflow
+spec:
+  action: DENY
+  selector:
+    matchLabels: { app: kubeflow-ingressgateway }
+  rules:
+    - from:
+        - source:
+            notRequestPrincipals: ["*"]

@@ -4,20 +4,23 @@
 #
 # Sign-in is the Catalyx Keycloak (D53): oauth2-proxy uses the realm catalyx, client kubeflow (the
 # Catalyx chart creates it when hosts.kubeflow is set), and Istio accepts that client's ID tokens.
+# Kubeflow has its own entry (D54, gateway.yaml): Ingress -> oauth2-proxy -> its own Istio gateway, so
+# the cluster's shared Istio gateway and mesh configuration are not touched.
 # Two inputs come from the cluster, not from Git:
 #   cluster.env            KUBEFLOW_HOST and IDENTITY_HOST (written by the install script, ignored by Git)
 #   Secret catalyx-kubeflow-oidc in oauth2-proxy, keys client-secret (the Catalyx Secret's
 #                          kubeflow-client-secret) and cookie-secret (32 random bytes)
 #
-# Left out on purpose: cert-manager and Istio (the cluster's Red Hat operators provide them: the
-# cert-manager Operator and OpenShift Service Mesh 3), Dex (sign-in is the Catalyx Keycloak), Knative
-# (KServe runs in Standard mode), the example user profile, Katib, Training, Spark, Model Registry,
-# TensorBoard and the volumes app (later, when needed).
+# Left out on purpose: cert-manager and Istio (the cluster has them; Kubeflow uses them), Dex (sign-in
+# is the Catalyx Keycloak), Istio's external authorization (oauth2-proxy stands in front instead), the
+# example user profile, KServe and Knative (models come in a second step: the cluster already has a
+# KServe CRD of another install, D54), Katib, Training, Spark, Model Registry, TensorBoard and the
+# volumes app (later, when needed).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-  - ../upstream/common/oauth2-proxy/overlays/m2m-dex-only
+  - ../upstream/common/oauth2-proxy/base
   - ../upstream/common/kubeflow-namespace/base
   - ../upstream/common/networkpolicies/base
   - ../upstream/common/kubeflow-roles/base
@@ -28,8 +31,8 @@ resources:
   - ../upstream/applications/jupyter/jupyter-web-app/upstream/overlays/istio
   - ../upstream/applications/jupyter/notebook-controller/upstream/overlays/kubeflow
   - ../upstream/applications/profiles/pss
-  - ../upstream/applications/kserve/kserve
-  - ../upstream/applications/kserve/models-web-app/overlays/kubeflow
+  - gateway.yaml
+  - istio-auth.yaml
   - openshift-scc.yaml
   - limitranges.yaml
 
@@ -46,6 +49,11 @@ configMapGenerator:
     behavior: merge
     literals: [FORCE_HTTPS=true, ALLOW_SELF_SIGNED_ISSUER=false]
     envs: [cluster.env]
+  # Kubeflow's per-user policies admit requests from Kubeflow's gateway, not the shared one.
+  - name: profiles-config
+    namespace: kubeflow
+    behavior: merge
+    literals: [ISTIO_INGRESS_GATEWAY_PRINCIPAL=cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway]
 
 # The hosts from cluster.env go into the URLs that carry them (the PATCH_ME part).
 replacements:
@@ -56,7 +64,7 @@ replacements:
           - spec.template.spec.containers.[name=oauth2-proxy].env.[name=OAUTH2_PROXY_OIDC_ISSUER_URL].value
           - spec.template.spec.containers.[name=oauth2-proxy].env.[name=OAUTH2_PROXY_LOGIN_URL].value
         options: { delimiter: /, index: 2 }
-      - select: { kind: RequestAuthentication, name: dex-jwt }
+      - select: { kind: RequestAuthentication, name: kubeflow-keycloak-jwt }
         fieldPaths: [spec.jwtRules.0.issuer]
         options: { delimiter: /, index: 2 }
   - source: { kind: ConfigMap, name: oauth2-proxy-parameters, fieldPath: data.KUBEFLOW_HOST }
@@ -65,6 +73,8 @@ replacements:
         fieldPaths:
           - spec.template.spec.containers.[name=oauth2-proxy].env.[name=OAUTH2_PROXY_REDIRECT_URL].value
         options: { delimiter: /, index: 2 }
+      - select: { kind: Ingress, name: catalyx-kubeflow }
+        fieldPaths: [spec.rules.0.host]
 
 # Every object carries this label, so the install can be listed and removed exactly.
 labels:
@@ -99,44 +109,21 @@ patches:
       apiVersion: v1
       kind: Secret
       metadata: { name: oauth2-proxy, namespace: oauth2-proxy }
-  # Istio accepts the ID tokens Keycloak issues to the kubeflow client (aud kubeflow) and reads the keys
-  # from Keycloak's Service. The object keeps its upstream name.
-  - target: { kind: RequestAuthentication, name: dex-jwt }
+  # oauth2-proxy is reached through the Ingress, not through an Istio route.
+  - target: { kind: VirtualService, name: oauth2-proxy }
     patch: |-
-      - { op: replace, path: /spec/jwtRules/0/issuer, value: "https://PATCH_ME/realms/catalyx" }
-      - { op: add, path: /spec/jwtRules/0/jwksUri, value: "http://catalyx-keycloak.ai-platform-poc.svc.cluster.local:8080/realms/catalyx/protocol/openid-connect/certs" }
-      - { op: add, path: /spec/jwtRules/0/audiences, value: [kubeflow] }
-  # KServe in Standard mode (RawDeployment: a Deployment and a Service per model), since Knative is not
-  # installed; upstream defaults to Serverless. No Ingress per model: models are reached inside the
-  # cluster, through LiteLLM (D50), never published on their own.
-  - target: { kind: ConfigMap, name: inferenceservice-config }
+      $patch: delete
+      apiVersion: networking.istio.io/v1alpha3
+      kind: VirtualService
+      metadata: { name: oauth2-proxy, namespace: oauth2-proxy }
+  # Kubeflow's Gateway is served by its own gateway pods.
+  - target: { kind: Gateway, name: kubeflow-gateway }
     patch: |-
-      - op: replace
-        path: /data/deploy
-        value: '{"defaultDeploymentMode": "RawDeployment"}'
-      - op: replace
-        path: /data/ingress
-        value: |-
-          {
-            "enableGatewayApi": false,
-            "kserveIngressGateway": "kserve/kserve-ingress-gateway",
-            "ingressGateway": "kubeflow/kubeflow-gateway",
-            "localGateway": "knative-serving/knative-local-gateway",
-            "localGatewayService": "knative-local-gateway.istio-system.svc.cluster.local",
-            "ingressDomain": "example.com",
-            "ingressClassName": "istio",
-            "domainTemplate": "{{ .Name }}-{{ .Namespace }}.{{ .IngressDomain }}",
-            "urlScheme": "http",
-            "disableIstioVirtualHost": false,
-            "disableIngressCreation": true
-          }
-  # No Dex: nothing under /dex is left open.
-  - target: { kind: AuthorizationPolicy, name: istio-ingressgateway-oauth2-proxy }
+      - { op: replace, path: /spec/selector, value: { istio: kubeflow-ingressgateway } }
+  # The apps behind the gateway admit Kubeflow's gateway (upstream: the shared one in istio-system).
+  - target: { kind: AuthorizationPolicy, name: central-dashboard|jupyter-web-app|ml-pipeline-ui, namespace: kubeflow }
     patch: |-
-      - { op: replace, path: /spec/rules/0/to/0/operation/notPaths, value: ["/oauth2/*"] }
-  - target: { kind: AuthorizationPolicy, name: istio-ingressgateway-require-jwt }
-    patch: |-
-      - { op: replace, path: /spec/rules/0/to/0/operation/notPaths, value: ["/oauth2/*"] }
+      - { op: replace, path: /spec/rules/0/from/0/source/principals, value: [cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway] }
   # Argo Workflows (under Pipelines) adds its rights to the cluster's built-in admin, edit and view
   # roles, which would widen every user's rights in every project. Pipelines does not need it: runs
   # are started through the Pipelines API. Keep the roles, drop the aggregation.

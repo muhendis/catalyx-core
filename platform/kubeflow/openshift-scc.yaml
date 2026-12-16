@@ -1,5 +1,5 @@
-# OpenShift: some Pipelines pods (and the models web app) run as fixed non-root UIDs (1000, MySQL 999)
-# that restricted-v2 refuses. Instead of anyuid or privileged for the namespace, these service accounts
+# OpenShift: some Pipelines pods run as fixed non-root UIDs (1000, MySQL 999), and Istio may give the
+# Kubeflow gateway its proxy UID (1337); restricted-v2 refuses them. Instead of anyuid or privileged for the namespace, these service accounts
 # get Red Hat's built-in nonroot-v2: any UID except root, no privilege escalation, all capabilities
 # dropped. Nothing else in the cluster changes.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -15,7 +15,7 @@ subjects:
   # default: kubeflow-pipelines-profile-controller, metadata-envoy-deployment, minio
   - { kind: ServiceAccount, name: default, namespace: kubeflow }
   - { kind: ServiceAccount, name: kubeflow-pipelines-cache, namespace: kubeflow }
-  - { kind: ServiceAccount, name: kserve-models-web-app, namespace: kubeflow }
+  - { kind: ServiceAccount, name: kubeflow-ingressgateway, namespace: kubeflow }
   - { kind: ServiceAccount, name: metadata-grpc-server, namespace: kubeflow }
   - { kind: ServiceAccount, name: kubeflow-pipelines-metadata-writer, namespace: kubeflow }
   - { kind: ServiceAccount, name: ml-pipeline, namespace: kubeflow }
