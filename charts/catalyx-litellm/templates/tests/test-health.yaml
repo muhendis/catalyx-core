@@ -6,7 +6,8 @@ metadata:
   labels: {{- include "litellm.labels" . | nindent 4 }}
   annotations:
     helm.sh/hook: test
-    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    # Kept until the next test run, so `helm test --logs` (scripts/install-litellm.sh) can read it.
+    helm.sh/hook-delete-policy: before-hook-creation
 spec:
   {{- include "litellm.podCommon" . | nindent 2 }}
   restartPolicy: Never
