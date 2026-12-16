@@ -1,0 +1,86 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalyx-litellm-config
+  labels: {{- include "litellm.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    {{- toYaml .Values.litellm.config | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalyx-litellm
+  labels: {{- include "litellm.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "litellm.select" "catalyx-litellm" | nindent 4 }}
+  ports:
+    - { name: http, port: 4000, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalyx-litellm
+  labels: {{- include "litellm.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.litellm.replicas }}
+  # Recreate: the new pod migrates the database, so the old one stops first.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "litellm.select" "catalyx-litellm" | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "litellm.select" "catalyx-litellm" | nindent 8 }}
+        app.kubernetes.io/part-of: catalyx
+      annotations:
+        checksum/config: {{ toYaml .Values.litellm.config | sha256sum }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
+    spec:
+      {{- include "litellm.podCommon" . | nindent 6 }}
+      # Non-root without a fixed UID: OpenShift restricted-v2 and Kubernetes accept the same spec.
+      securityContext: {{- merge (deepCopy .Values.podSecurityContext) (dict "runAsNonRoot" true "seccompProfile" (dict "type" "RuntimeDefault")) | toYaml | nindent 8 }}
+      containers:
+        - name: litellm
+          image: {{ .Values.litellm.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          # The monolithic proxy: API (/v1), management routes and admin UI (/ui) in one process.
+          args: ["proxy", "--port", "4000", "--config", "/etc/litellm/config.yaml"]
+          ports:
+            - { name: http, containerPort: 4000 }
+          env:
+            # The image's entrypoint builds DATABASE_URL from these (the password URL-encoded).
+            - { name: DATABASE_HOST, value: catalyx-litellm-postgres }
+            - { name: DATABASE_PORT, value: "5432" }
+            - { name: DATABASE_USER, value: litellm }
+            - { name: DATABASE_USERNAME, value: litellm }
+            - { name: DATABASE_NAME, value: litellm }
+            - name: DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "litellm.secretName" . }}, key: database-password } }
+            - name: LITELLM_MASTER_KEY
+              valueFrom: { secretKeyRef: { name: {{ include "litellm.secretName" . }}, key: master-key } }
+            - { name: UI_USERNAME, value: admin }
+            - name: UI_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "litellm.secretName" . }}, key: ui-password } }
+          startupProbe:   # first start: migrations
+            httpGet: { path: /health/liveliness, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /health/liveliness, port: http }
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: { path: /health/readiness, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 10
+          resources: {{- toYaml .Values.litellm.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/litellm, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: catalyx-litellm-config }

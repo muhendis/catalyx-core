@@ -1,0 +1,4 @@
+LiteLLM: https://{{ .Values.hosts.litellm }}
+  API:      https://{{ .Values.hosts.litellm }}/v1   (OpenAI-compatible)
+  Admin UI: https://{{ .Values.hosts.litellm }}/ui   (user admin, Secret {{ include "litellm.secretName" . }} key ui-password)
+Check: helm test {{ .Release.Name }} -n {{ .Release.Namespace }}

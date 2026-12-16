@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalyx-litellm-postgres
+  labels: {{- include "litellm.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "litellm.select" "catalyx-litellm-postgres" | nindent 4 }}
+  ports:
+    - { name: postgres, port: 5432, targetPort: 5432 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: catalyx-litellm-postgres
+  labels: {{- include "litellm.labels" . | nindent 4 }}
+spec:
+  serviceName: catalyx-litellm-postgres
+  replicas: 1
+  # The data PVC outlives the StatefulSet and helm uninstall; delete it by hand to drop the data.
+  persistentVolumeClaimRetentionPolicy: { whenDeleted: Retain, whenScaled: Retain }
+  selector:
+    matchLabels: {{- include "litellm.select" "catalyx-litellm-postgres" | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "litellm.select" "catalyx-litellm-postgres" | nindent 8 }}
+        app.kubernetes.io/part-of: catalyx
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
+    spec:
+      {{- include "litellm.podCommon" . | nindent 6 }}
+      # No securityContext by default: the official image drops from root to its
+      # postgres user on Kubernetes and runs as the assigned UID on OpenShift.
+      {{- with .Values.podSecurityContext }}
+      securityContext: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - containerPort: 5432
+          env:
+            - { name: POSTGRES_DB, value: litellm }
+            - { name: POSTGRES_USER, value: litellm }
+            - name: POSTGRES_PASSWORD   # used only when the data directory is created
+              valueFrom: { secretKeyRef: { name: {{ include "litellm.secretName" . }}, key: database-password } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-h", "127.0.0.1", "-U", "litellm"] }
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: ["pg_isready", "-h", "127.0.0.1", "-U", "litellm"] }
+            initialDelaySeconds: 30
+          resources: {{- toYaml .Values.postgres.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata:
+        name: data   # volumeClaimTemplates cannot change after install: size/className are set once
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.postgres.storage.className }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests: { storage: {{ .Values.postgres.storage.size }} }

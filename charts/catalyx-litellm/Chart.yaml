@@ -1,0 +1,6 @@
+apiVersion: v2
+name: catalyx-litellm
+description: LiteLLM, the model gateway of the Catalyx AI platform (models served by Kubeflow/KServe), with its own PostgreSQL. Own namespace ai-platform-poc-litellm.
+type: application
+version: 0.1.0
+appVersion: "v1.113.5"

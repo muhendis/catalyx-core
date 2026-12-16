@@ -7,7 +7,8 @@ Latest stable on 2026-12-14. Infrastructure pins live in `scripts/infra-k3s.sh`;
 | K3s (laptop) | v1.35.11+k3s1 | installed |
 | Traefik (official chart, K3s ingress controller) | chart 43.3.0, Traefik v3.8.2 | `scripts/infra-k3s.sh` |
 | Keycloak | 26.8.2 (`quay.io/keycloak/keycloak`) | `values.yaml` `keycloak.image` |
-| PostgreSQL | 17.12 (`docker.io/library/postgres`) | `values.yaml` `postgres.image` |
+| PostgreSQL | 17.12 (`docker.io/library/postgres`) | `values.yaml` `postgres.image` (and `charts/catalyx-litellm`) |
+| LiteLLM | v1.113.5 (`ghcr.io/berriai/litellm`, latest on 2026-12-16) | `charts/catalyx-litellm/values.yaml` `litellm.image` |
 | Envoy (API gateway) | 1.40.2 (`docker.io/envoyproxy/envoy:distroless-v1.40.2`, latest stable on 2026-12-15) | `values.yaml` `gateway.image` |
 | Rust toolchain | 1.100 (`rust:1-slim-trixie`) | `api/Dockerfile` |
 | API runtime | `gcr.io/distroless/cc-debian13:nonroot` | `api/Dockerfile` |

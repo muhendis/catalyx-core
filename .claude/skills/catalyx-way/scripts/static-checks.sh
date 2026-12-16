@@ -46,6 +46,25 @@ if printf '%s\n' "$rendered" | grep -Eq '^\s*(runAsUser|fsGroup):'; then bad "a 
 dups="$(printf '%s\n' "$rendered" | awk '/^---/{k=""; m=0} /^kind:/{k=$2} /^metadata:/{m=1; next} m && /^  name:/{print k "/" $2; m=0} /^[a-z]/{m=0}' | sort | uniq -d | tr '\n' ' ')"
 [ -z "$dups" ] && ok "every object is rendered once" || bad "rendered twice: $dups"
 
+echo "== chart catalyx-litellm (LiteLLM, namespace ai-platform-poc-litellm)"
+LCHART="$ROOT/charts/catalyx-litellm"
+LSET=(--set hosts.litellm=litellm.example.com)
+lexpect_fail() {
+  local name="$1"; shift
+  if helm template litellm "$LCHART" -n ai-platform-poc-litellm "$@" >/dev/null 2>&1; then bad "rejects $name"; else ok "rejects $name"; fi
+}
+if helm lint "$LCHART" "${LSET[@]}" >/dev/null 2>&1; then ok "helm lint"; else bad "helm lint"; helm lint "$LCHART" "${LSET[@]}"; fi
+lrendered="$(helm template litellm "$LCHART" -n ai-platform-poc-litellm "${LSET[@]}" 2>&1)" && ok "renders with the install flags" || { bad "renders"; printf '%s\n' "$lrendered" | tail -3; }
+lexpect_fail "a missing hostname"
+lexpect_fail "a placeholder hostname"      --set 'hosts.litellm=litellm.<apps-domain>'
+lexpect_fail "a master key without sk-"    "${LSET[@]}" --set passwords.masterKey=changeme123
+lexpect_fail "two replicas (the proxy migrates at start)" "${LSET[@]}" --set litellm.replicas=2
+lexpect_fail "an unknown top-level key"    "${LSET[@]}" --set replicaz=2
+lkinds="$(printf '%s\n' "$lrendered" | awk '/^kind:/{print $2}' | sort -u | tr '\n' ' ')"
+lodd=""; for k in $lkinds; do [[ " $std " == *" $k "* ]] || lodd="$lodd $k"; done
+[ -z "$lodd" ] && ok "only standard kinds ($lkinds)" || bad "non-standard kinds:$lodd"
+if printf '%s\n' "$lrendered" | grep -Eq '^\s*(runAsUser|fsGroup):'; then bad "a fixed runAsUser/fsGroup is rendered by default"; else ok "no fixed UID/fsGroup by default"; fi
+
 echo "== gateway (Envoy validates its rendered config, as an arbitrary UID like OpenShift's)"
 gw_image="$(helm template catalyx "$CHART" -n ai-platform-poc "${SET[@]}" --show-only templates/gateway.yaml 2>/dev/null | awk '/^ +image:/{print $2; exit}')"
 for tu in false true; do

@@ -1,0 +1,252 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "catalyx-litellm values",
+  "definitions": {
+    "host": {
+      "type": "string",
+      "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+    },
+    "image": {
+      "type": "string",
+      "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+(:[\\w.-]+)?(@sha256:[a-f0-9]{64})?$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"
+    },
+    "quantity": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "pattern": "^[0-9]+(\\.[0-9]+)?(m|Mi|Gi|Ki|Ti|M|G|K)?$"
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cpu": {
+              "$ref": "#/definitions/quantity"
+            },
+            "memory": {
+              "$ref": "#/definitions/quantity"
+            },
+            "ephemeral-storage": {
+              "$ref": "#/definitions/quantity"
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cpu": {
+              "$ref": "#/definitions/quantity"
+            },
+            "memory": {
+              "$ref": "#/definitions/quantity"
+            },
+            "ephemeral-storage": {
+              "$ref": "#/definitions/quantity"
+            }
+          }
+        }
+      }
+    },
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "pattern": "^[^\\s'\"\\\\$`]+$"
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "size"
+      ],
+      "properties": {
+        "size": {
+          "type": "string",
+          "pattern": "^[0-9]+(Mi|Gi|Ti)$"
+        },
+        "className": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "hosts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "litellm": {
+          "$ref": "#/definitions/host"
+        }
+      },
+      "required": [
+        "litellm"
+      ]
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "className": {
+          "$ref": "#/definitions/name"
+        },
+        "tlsSecret": {
+          "$ref": "#/definitions/name"
+        },
+        "annotations": {
+          "$ref": "#/definitions/stringMap"
+        }
+      }
+    },
+    "passwords": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {
+          "$ref": "#/definitions/name"
+        },
+        "masterKey": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/password"
+            },
+            {
+              "pattern": "^sk-"
+            }
+          ]
+        },
+        "uiPassword": {
+          "$ref": "#/definitions/password"
+        },
+        "database": {
+          "$ref": "#/definitions/password"
+        }
+      },
+      "required": [
+        "masterKey",
+        "uiPassword",
+        "database"
+      ]
+    },
+    "litellm": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "$ref": "#/definitions/image"
+        },
+        "replicas": {
+          "type": "integer",
+          "const": 1,
+          "description": "one replica: the proxy migrates its database at start"
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "config": {
+          "type": "object",
+          "properties": {
+            "model_list": {
+              "type": "array"
+            },
+            "general_settings": {
+              "type": "object"
+            },
+            "litellm_settings": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "required": [
+        "image",
+        "replicas"
+      ]
+    },
+    "postgres": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "$ref": "#/definitions/image"
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "storage": {
+          "$ref": "#/definitions/storage"
+        }
+      },
+      "required": [
+        "image",
+        "storage"
+      ]
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "imagePullPolicy": {
+      "enum": [
+        "Always",
+        "IfNotPresent",
+        "Never"
+      ]
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "$ref": "#/definitions/name"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "podSecurityContext": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "$ref": "#/definitions/stringMap"
+    },
+    "tolerations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "commonLabels": {
+      "$ref": "#/definitions/stringMap"
+    },
+    "global": {
+      "type": "object"
+    }
+  }
+}
