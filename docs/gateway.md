@@ -132,7 +132,7 @@ in its `audience`. A Catalyx admin grants the role:
 
 Every change is recorded in Keycloak's admin events (90 days). The gateway logs every request as one JSON
 line with the caller's client (`azp`) and subject (`sub`), the service, the status and the time taken:
-`kubectl logs deploy/catalyx-gateway -n ai-platfom-poc`.
+`kubectl logs deploy/catalyx-gateway -n ai-platform-poc`.
 
 ## Access tokens
 
@@ -233,7 +233,7 @@ A service that is published should not also be reachable around the gateway:
     policyTypes: [Ingress]
     ingress:
       - from:
-          - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ai-platfom-poc } }
+          - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ai-platform-poc } }
             podSelector: { matchLabels: { app.kubernetes.io/name: catalyx-gateway } }
   ```
 

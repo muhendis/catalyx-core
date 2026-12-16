@@ -74,7 +74,7 @@ stone and charcoal tones. It works on small screens.
 | Cluster | Status |
 | --- | --- |
 | K3s on the dev laptop | Installed and fully tested |
-| OpenShift, project `ai-platfom-poc` | Next. The API and web images are built on OpenShift itself ([openshift.md](openshift.md)) |
+| OpenShift, project `ai-platform-poc` | Next. The API and web images are built on OpenShift itself ([openshift.md](openshift.md)) |
 
 ## Known limits
 

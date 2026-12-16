@@ -139,7 +139,7 @@ Nothing is "done" until it has gone through this loop. Report the numbers, not "
    changes give a `-dirty-` tag. One concern per commit, a message that says why. End every message with
    the `Co-Authored-By` line the harness gives.
 3. **On K3s** (only if K3s is running, `kubectl get nodes`; start it with `sudo systemctl start k3s`, which
-   needs the owner): `make build`, `make deploy`, `helm test catalyx -n ai-platfom-poc`, `make test`,
+   needs the owner): `make build`, `make deploy`, `helm test catalyx -n ai-platform-poc`, `make test`,
    `make e2e`. Read failures from `tests/e2e/test-results/*/error-context.md`.
 4. **For UI changes, use it like the owner will:**
    `bash .claude/skills/catalyx-way/scripts/ui-walk.sh <out-dir>`. It signs in as `both1`, opens every

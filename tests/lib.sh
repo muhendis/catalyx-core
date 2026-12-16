@@ -1,7 +1,7 @@
 # Test settings, read from the installed release (ConfigMap catalyx-info and
 # the Secret it names), so tests work on any cluster without config files.
-# Uses the current KUBECONFIG and NAMESPACE (default ai-platfom-poc).
-NAMESPACE="${NAMESPACE:-ai-platfom-poc}"
+# Uses the current KUBECONFIG and NAMESPACE (default ai-platform-poc).
+NAMESPACE="${NAMESPACE:-ai-platform-poc}"
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 
 info() { kubectl -n "$NAMESPACE" get configmap catalyx-info -o jsonpath="{.data.$1}"; }

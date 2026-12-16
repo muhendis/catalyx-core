@@ -164,7 +164,7 @@ In the console: `https://<identity address>/admin` as `catalyx-kc-admin` → rea
 With `kcadm.sh` in the Keycloak pod:
 
 ```bash
-kubectl -n ai-platfom-poc exec -it deploy/catalyx-keycloak -- bash -c '
+kubectl -n ai-platform-poc exec -it deploy/catalyx-keycloak -- bash -c '
   kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
   kc config credentials --server http://localhost:8080 --realm master --user catalyx-kc-admin --password "<admin password>"
   API=$(kc get clients -r catalyx -q clientId=catalyx-api --fields id --format csv --noquotes)

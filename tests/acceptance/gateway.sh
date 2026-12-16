@@ -6,7 +6,7 @@
 # they are removed at the end. It also calls the sample app hello and makes, uses, limits, renews and
 # revokes access tokens (D48: OAuth2 client credentials; a revoked one is deleted by the next run).
 # --skip-owner leaves out the test that waits for the API's owner check (up to 5 minutes).
-#   NAMESPACE=ai-platfom-poc tests/acceptance/gateway.sh [--skip-expiry] [--skip-owner]
+#   NAMESPACE=ai-platform-poc tests/acceptance/gateway.sh [--skip-expiry] [--skip-owner]
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 for a in "$@"; do case "$a" in --skip-expiry) SKIP_EXPIRY=1 ;; --skip-owner) SKIP_OWNER=1 ;; esac; done

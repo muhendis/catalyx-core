@@ -15,17 +15,17 @@ bad()  { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 # expect_fail <name> <helm template args...>: the chart must refuse these values.
 expect_fail() {
   local name="$1"; shift
-  if helm template catalyx "$CHART" -n ai-platfom-poc "$@" >/dev/null 2>&1; then bad "rejects $name"; else ok "rejects $name"; fi
+  if helm template catalyx "$CHART" -n ai-platform-poc "$@" >/dev/null 2>&1; then bad "rejects $name"; else ok "rejects $name"; fi
 }
 
 echo "== chart"
 if helm lint "$CHART" "${SET[@]}" >/dev/null 2>&1; then ok "helm lint"; else bad "helm lint"; helm lint "$CHART" "${SET[@]}"; fi
-if helm template catalyx "$CHART" -n ai-platfom-poc "${SET[@]}" >/dev/null 2>"$CHECK_DIR.render.err"; then
+if helm template catalyx "$CHART" -n ai-platform-poc "${SET[@]}" >/dev/null 2>"$CHECK_DIR.render.err"; then
   ok "renders with the install flags"
 else
   bad "renders with the install flags"; cat "$CHECK_DIR.render.err"
 fi
-helm template catalyx "$CHART" -n ai-platfom-poc "${SET[@]}" --set testUsers=true >/dev/null 2>&1 && ok "renders with testUsers=true" || bad "renders with testUsers=true"
+helm template catalyx "$CHART" -n ai-platform-poc "${SET[@]}" --set testUsers=true >/dev/null 2>&1 && ok "renders with testUsers=true" || bad "renders with testUsers=true"
 expect_fail "missing hostnames"        --set imageRegistry=localhost:5000/catalyx-core
 expect_fail "placeholder hostnames"    --set 'hosts.app=catalyx.<domain>' --set 'hosts.identity=id.<domain>' --set imageRegistry=localhost:5000/catalyx-core
 expect_fail "missing imageRegistry"    --set hosts.app=catalyx.example.com --set hosts.identity=id.example.com
@@ -36,7 +36,7 @@ expect_fail "a gateway service listed twice" "${SET[@]}" --set 'gateway.services
   --set 'gateway.services[1].name=x' --set 'gateway.services[1].url=http://y/'
 expect_fail "the gateway without the API (it serves the gateway its routes)" "${SET[@]}" --set api.enabled=false
 # The chart must stay free of vendor CRDs and fixed UIDs (D30, D32, D15).
-rendered="$(helm template catalyx "$CHART" -n ai-platfom-poc "${SET[@]}" --set testUsers=true 2>/dev/null)"
+rendered="$(helm template catalyx "$CHART" -n ai-platform-poc "${SET[@]}" --set testUsers=true 2>/dev/null)"
 kinds="$(printf '%s\n' "$rendered" | awk '/^kind:/{print $2}' | sort -u | tr '\n' ' ')"
 std='ConfigMap CronJob Deployment Ingress Job NetworkPolicy PersistentVolumeClaim Pod PodDisruptionBudget Secret Service StatefulSet'
 odd=""; for k in $kinds; do [[ " $std " == *" $k "* ]] || odd="$odd $k"; done
@@ -47,9 +47,9 @@ dups="$(printf '%s\n' "$rendered" | awk '/^---/{k=""; m=0} /^kind:/{k=$2} /^meta
 [ -z "$dups" ] && ok "every object is rendered once" || bad "rendered twice: $dups"
 
 echo "== gateway (Envoy validates its rendered config, as an arbitrary UID like OpenShift's)"
-gw_image="$(helm template catalyx "$CHART" -n ai-platfom-poc "${SET[@]}" --show-only templates/gateway.yaml 2>/dev/null | awk '/^ +image:/{print $2; exit}')"
+gw_image="$(helm template catalyx "$CHART" -n ai-platform-poc "${SET[@]}" --show-only templates/gateway.yaml 2>/dev/null | awk '/^ +image:/{print $2; exit}')"
 for tu in false true; do
-  helm template catalyx "$CHART" -n ai-platfom-poc "${SET[@]}" --set testUsers=$tu --show-only templates/gateway.yaml 2>/dev/null \
+  helm template catalyx "$CHART" -n ai-platform-poc "${SET[@]}" --set testUsers=$tu --show-only templates/gateway.yaml 2>/dev/null \
     | awk '/envoy.yaml: \|-/{f=1; next} /^---/{f=0} f' | sed 's/^    //' >"$CHECK_DIR/envoy-$tu.yaml"
   if docker run --rm --user 1000770000:0 --read-only --cap-drop ALL -v "$CHECK_DIR/envoy-$tu.yaml:/etc/envoy/envoy.yaml:ro" \
       "$gw_image" --mode validate -c /etc/envoy/envoy.yaml >"$CHECK_DIR/envoy-$tu.log" 2>&1; then

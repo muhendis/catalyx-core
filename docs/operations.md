@@ -31,7 +31,7 @@ changing the value alone is not enough. Change it in the running service first, 
 values file, then upgrade (Keycloak restarts because the pod carries a checksum of the passwords):
 
 ```bash
-NS=ai-platfom-poc
+NS=ai-platform-poc
 
 # Keycloak admin and test users (log in with the CURRENT admin password)
 kubectl -n $NS exec -it deploy/catalyx-keycloak -- bash -c '
@@ -61,8 +61,8 @@ Publishing services, access tokens, limits and the Playground: [gateway.md](gate
 | Stop a program at once | Revoke its access token in the app (*Access tokens*; a Catalyx admin sees every token): no new JWT, and the gateway refuses its current ones within seconds |
 | A program's secret leaked | *New secret* on its access token: the old secret stops at once; give the program the new one |
 | Stop everything a person made | Disable the person in Keycloak: within 5 minutes the API revokes their access tokens, with the reason |
-| See who called what | `kubectl -n ai-platfom-poc logs deploy/catalyx-gateway`: one JSON line per request with the calling client (`azp`, `cred-<name>` for an access token), the user's ID (`sub`), service, status and time |
-| See what the API did | `kubectl -n ai-platfom-poc logs deploy/catalyx-api`: tokens made, given a new secret, revoked (and why), services published |
+| See who called what | `kubectl -n ai-platform-poc logs deploy/catalyx-gateway`: one JSON line per request with the calling client (`azp`, `cred-<name>` for an access token), the user's ID (`sub`), service, status and time |
+| See what the API did | `kubectl -n ai-platform-poc logs deploy/catalyx-api`: tokens made, given a new secret, revoked (and why), services published |
 | See failed token requests | Realm `catalyx` → Events → User events, type `CLIENT_LOGIN_ERROR` (a wrong secret, a revoked token) |
 | Gateway health | Connected systems in the admin console; `GET /ready` on port 8081 of each gateway pod |
 
@@ -79,7 +79,7 @@ install time and lets you restore from there; the backup job runs on the Postgre
 ReadWriteOnce volume works on any storage. Copy dumps off the cluster with your backup tooling.
 
 ```bash
-NS=ai-platfom-poc
+NS=ai-platform-poc
 # back up now
 kubectl -n $NS create job backup-manual-$(date +%s) --from=cronjob/catalyx-postgres-backup
 # list

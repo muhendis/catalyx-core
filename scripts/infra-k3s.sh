@@ -6,7 +6,7 @@
 #     (Secret catalyx-ingress-tls, ca.crt included for browsers and tests)
 # OpenShift does not need this: its router serves Ingresses on the router certificate.
 set -euo pipefail
-NAMESPACE="${NAMESPACE:-ai-platfom-poc}"
+NAMESPACE="${NAMESPACE:-ai-platform-poc}"
 TRAEFIK_CHART_VERSION=43.3.0   # Traefik v3.8.2
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 # DOMAIN: the wildcard domain of the hostnames, e.g. 192.168.1.107.sslip.io (set by the Makefile).

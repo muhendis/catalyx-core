@@ -11,15 +11,15 @@ per cluster are its two web addresses and the registry its API and web images ar
 ## In short
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
+helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
   --set hosts.app=<app address> \
   --set hosts.identity=<identity address> \
   --set imageRegistry=<registry> \
   --wait --timeout 15m
-helm test catalyx -n ai-platfom-poc
+helm test catalyx -n ai-platform-poc
 ```
 
-The namespace is `ai-platfom-poc`, spelled this way on purpose.
+The namespace is `ai-platform-poc`.
 
 ## 1. Prepare the cluster
 
@@ -27,7 +27,7 @@ The chart installs the application. The cluster provides the basics around it, s
 
 | The cluster needs | K3s on the dev laptop | OpenShift | Any other Kubernetes |
 | --- | --- | --- | --- |
-| The namespace `ai-platfom-poc` | `make platform` creates it | An existing project; namespace-admin rights are enough | Create it |
+| The namespace `ai-platform-poc` | `make platform` creates it | An existing project; namespace-admin rights are enough | Create it |
 | An ingress controller (the default IngressClass) with a TLS certificate for your addresses | `make platform` installs Traefik with a wildcard certificate | Already there: the OpenShift router and its certificate | Yours. No default certificate? Put a TLS Secret's name in `ingress.tlsSecret` |
 | DNS for the two addresses | Nothing to do: `sslip.io` | Nothing to do: `*.apps.<cluster>` | Point both names at the ingress controller |
 | Disk space (a default StorageClass) | Built in (`local-path`) | Built in | Built in, or set `postgres.storage.className` |
@@ -45,7 +45,7 @@ The chart needs no cluster-admin rights: it creates no CRDs, no cluster roles an
 | Cluster | App address | Identity address |
 | --- | --- | --- |
 | K3s on the dev laptop | `catalyx.192.168.1.107.sslip.io` | `id.192.168.1.107.sslip.io` |
-| OpenShift | `catalyx-ai-platfom-poc.<apps-domain>` | `id-ai-platfom-poc.<apps-domain>` |
+| OpenShift | `catalyx-ai-platform-poc.<apps-domain>` | `id-ai-platform-poc.<apps-domain>` |
 | Any other Kubernetes | Any name that reaches your ingress | Any name that reaches your ingress |
 
 On OpenShift the apps domain comes from `oc get ingresses.config cluster -o jsonpath='{.spec.domain}'`.
@@ -57,7 +57,7 @@ The image registry (`imageRegistry`) is where this cluster pulls the API and web
 | Cluster | Image registry | Images built by |
 | --- | --- | --- |
 | K3s on the dev laptop | `localhost:5000/catalyx-core` | `make build` (`scripts/build.sh`) |
-| OpenShift | `image-registry.openshift-image-registry.svc:5000/ai-platfom-poc` (its internal registry) | `scripts/build-openshift.sh` ([openshift.md](openshift.md)) |
+| OpenShift | `image-registry.openshift-image-registry.svc:5000/ai-platform-poc` (its internal registry) | `scripts/build-openshift.sh` ([openshift.md](openshift.md)) |
 | Any other Kubernetes | A registry it can reach, with a pull secret in `imagePullSecrets` | `REGISTRY=<registry> scripts/build.sh` |
 
 Choose them carefully. The identity address is written into every token as the issuer, so changing it
@@ -69,7 +69,7 @@ redirect URIs changed in the running Keycloak
 ## 3. Install
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
+helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
   --set hosts.app=<app address> \
   --set hosts.identity=<identity address> \
   --set imageRegistry=<registry> \
@@ -103,8 +103,8 @@ The first install takes a few minutes, mostly Keycloak's first start.
 ## 4. Check it
 
 ```bash
-helm test catalyx -n ai-platfom-poc      # from inside the cluster: Keycloak, API, gateway and web answer correctly
-helm status catalyx -n ai-platfom-poc    # the addresses and where the passwords are
+helm test catalyx -n ai-platform-poc      # from inside the cluster: Keycloak, API, gateway and web answer correctly
+helm status catalyx -n ai-platform-poc    # the addresses and where the passwords are
 ```
 
 Then open `https://<app address>` in a browser and sign in. As a developer, *Playground* → *Send* calls the
@@ -130,10 +130,10 @@ IP address changes, change `DOMAIN` in the [Makefile](../Makefile) and run `make
 
 ```bash
 APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
-helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
-  --set hosts.app=catalyx-ai-platfom-poc.$APPS \
-  --set hosts.identity=id-ai-platfom-poc.$APPS \
-  --set imageRegistry=image-registry.openshift-image-registry.svc:5000/ai-platfom-poc \
+helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
+  --set hosts.app=catalyx-ai-platform-poc.$APPS \
+  --set hosts.identity=id-ai-platform-poc.$APPS \
+  --set imageRegistry=image-registry.openshift-image-registry.svc:5000/ai-platform-poc \
   --wait --timeout 15m
 ```
 
@@ -153,14 +153,14 @@ commit `values.yaml`, then run it. Things to know:
 ## Uninstall
 
 ```bash
-helm uninstall catalyx -n ai-platfom-poc
+helm uninstall catalyx -n ai-platform-poc
 ```
 
 The two PVCs (`data-catalyx-postgres-0` and `catalyx-postgres-backup`) are kept on purpose, so the data
 survives. A new install with the same names picks them up again. To remove the data too, delete them by hand:
 
 ```bash
-kubectl -n ai-platfom-poc delete pvc data-catalyx-postgres-0 catalyx-postgres-backup
+kubectl -n ai-platform-poc delete pvc data-catalyx-postgres-0 catalyx-postgres-backup
 ```
 
 ## Settings

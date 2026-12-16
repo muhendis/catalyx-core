@@ -2,10 +2,10 @@
 # Every key is checked by values.schema.json at install time. Only the cluster's own
 # hostnames and image registry come from the install command:
 #
-#   helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
+#   helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
 #     --set hosts.app=catalyx.<domain> --set hosts.identity=id.<domain> \
 #     --set imageRegistry=<registry>
-#   helm test catalyx -n ai-platfom-poc
+#   helm test catalyx -n ai-platform-poc
 
 # Shown in the Admin Panel; "" = the app host.
 environment: ""
@@ -34,7 +34,7 @@ ingress:
 # Registry of the api and web images on this cluster; set it in the install command, like hosts.
 # The images are <imageRegistry>/<api.image> and <imageRegistry>/<web.image>, e.g.
 #   laptop:    localhost:5000/catalyx-core                               (scripts/build.sh)
-#   OpenShift: image-registry.openshift-image-registry.svc:5000/ai-platfom-poc   (scripts/build-openshift.sh)
+#   OpenShift: image-registry.openshift-image-registry.svc:5000/ai-platform-poc   (scripts/build-openshift.sh)
 imageRegistry: ""
 
 # ---------------------------------------------------------------- components

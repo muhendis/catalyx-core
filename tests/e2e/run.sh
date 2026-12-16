@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Browser acceptance tests in the official Playwright container (no local browser install).
-#   NAMESPACE=ai-platfom-poc tests/e2e/run.sh
+#   NAMESPACE=ai-platform-poc tests/e2e/run.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/tests/lib.sh"

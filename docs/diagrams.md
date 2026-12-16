@@ -11,7 +11,7 @@ flowchart LR
   browser([Browser])
   program([Program: a script, a job, another service])
 
-  subgraph ns["Namespace ai-platfom-poc (one Helm chart)"]
+  subgraph ns["Namespace ai-platform-poc (one Helm chart)"]
     ing["Ingress :443<br/>TLS ends here"]
     web["Web UI · catalyx-web :8080<br/>app, admin console, /config.json, /ca.crt"]
     api["API (Rust) · catalyx-api :8080<br/>:8082 for the gateway only"]

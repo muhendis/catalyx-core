@@ -26,15 +26,15 @@ flowchart LR
 ## Install
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
+helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
   --set hosts.app=<app address> \
   --set hosts.identity=<identity address> \
   --set imageRegistry=<registry> \
   --wait --timeout 15m
-helm test catalyx -n ai-platfom-poc
+helm test catalyx -n ai-platform-poc
 ```
 
-The namespace `ai-platfom-poc` is spelled this way on purpose. Before the first install the cluster needs an
+The namespace is `ai-platform-poc`. Before the first install the cluster needs an
 ingress controller with a certificate and a default StorageClass; the full guide is
 [docs/install.md](docs/install.md). On the dev laptop, `make up` does everything.
 

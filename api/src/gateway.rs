@@ -701,7 +701,7 @@ mod tests {
         assert!(validate(&req("catalyx-x", "http://billing.team-a.svc.cluster.local/")).is_err());
         assert!(validate(&req("billing", "http://billing:8080/")).is_err());
         assert!(validate(&req("billing", "http://billing.team-a.svc/")).is_err());
-        assert!(validate(&req("loop", "http://catalyx-gateway.ai-platfom-poc.svc.cluster.local:8080/")).is_err());
+        assert!(validate(&req("loop", "http://catalyx-gateway.ai-platform-poc.svc.cluster.local:8080/")).is_err());
         let mut r = req("billing", "http://billing.team-a.svc.cluster.local/");
         r.timeout_seconds = Some(0);
         assert!(validate(&r).is_err());

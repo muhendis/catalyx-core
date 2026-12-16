@@ -13,13 +13,13 @@
 #
 # Settings (environment):
 #   KUBECONFIG     default ~/.kube/openshift
-#   NAMESPACE      default ai-platfom-poc
+#   NAMESPACE      default ai-platform-poc
 #   BUILD_MEMORY   memory limit of each build pod, default 4Gi (the Rust build needs it)
 #   BUILD_TIMEOUT  seconds to wait for each build, default 3600
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/openshift}"
-NAMESPACE="${NAMESPACE:-ai-platfom-poc}"
+NAMESPACE="${NAMESPACE:-ai-platform-poc}"
 BUILD_MEMORY="${BUILD_MEMORY:-4Gi}"
 BUILD_TIMEOUT="${BUILD_TIMEOUT:-3600}"
 VALUES="$ROOT/charts/catalyx/values.yaml"

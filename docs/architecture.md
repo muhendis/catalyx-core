@@ -10,7 +10,7 @@ as a picture is in [diagrams.md](diagrams.md).
 flowchart LR
   user([Browser]) -- HTTPS --> ing
 
-  subgraph cluster["Namespace ai-platfom-poc"]
+  subgraph cluster["Namespace ai-platform-poc"]
     ing["Ingress<br/>catalyx-app · catalyx-keycloak"]
     web["Web UI<br/>catalyx-web"]
     api["API<br/>catalyx-api"]

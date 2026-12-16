@@ -2,8 +2,7 @@
 
 A chat-first web app and an admin console behind Keycloak sign-in, a Rust/axum API, an Envoy API
 gateway for published services, and PostgreSQL, shipped as **one Helm chart** plus one small static values file per
-environment. Target namespace `ai-platfom-poc` (spelled this
-way on purpose; do not "fix" it).
+environment. Target namespace `ai-platform-poc` (D49).
 
 Read `docs/decisions.md` before changing architecture: every choice there was
 agreed with the owner, including the ones that look odd.
@@ -26,7 +25,7 @@ agreed with the owner, including the ones that look odd.
 ## Install
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
+helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
   --set hosts.app=catalyx.<domain> --set hosts.identity=id.<domain> --set imageRegistry=<registry>
 ```
 
@@ -36,7 +35,7 @@ test clusters);
 everything else is in `values.yaml`. K3s on this laptop: `make up` (platform, registry, build, deploy, test);
 its domain is `DOMAIN` in the Makefile. `values.schema.json` rejects typos, placeholder hosts and malformed
 image refs at install time; `catalyx.validate` fails without hostnames, or without `imageRegistry` when api/web are on. `docs/install.md` documents install; `docs/architecture.md` the objects.
-After install: `helm test catalyx -n ai-platfom-poc` (in-cluster smoke: issuer, API 401, web config).
+After install: `helm test catalyx -n ai-platform-poc` (in-cluster smoke: issuer, API 401, web config).
 
 Compile without a local Rust toolchain (there is none here):
 `docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v <cache>:/cargo -v $PWD/api:/src -w /src rust:1-slim-trixie cargo build`.

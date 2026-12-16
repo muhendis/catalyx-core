@@ -1,4 +1,4 @@
-# OpenShift (`ai-platfom-poc`)
+# OpenShift (`ai-platform-poc`)
 
 Installing Catalyx Core on OpenShift, step by step. Same chart, templates and `values.yaml` as every other
 cluster; only the addresses and the image registry come from the install command. The chart's Ingresses become edge Routes on the
@@ -13,7 +13,7 @@ The API and web images are built **inside OpenShift** from the same Dockerfiles 
 ```bash
 export KUBECONFIG=~/.kube/openshift
 oc login --web --server=https://api.<cluster>:6443
-oc project ai-platfom-poc
+oc project ai-platform-poc
 APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')   # the apps domain
 ```
 
@@ -33,12 +33,12 @@ It does on OpenShift what `scripts/build.sh` does on the laptop:
 | Build objects | Creates or updates, per image, an ImageStream and a BuildConfig `catalyx-api` / `catalyx-web` (Docker strategy, binary source) |
 | Source | `git archive` of the committed `api/` and `web/` folders is uploaded, so each image matches a commit exactly |
 | Build | OpenShift builds the image with the repository's Dockerfile and the same build args (`APP_VERSION`, `GIT_COMMIT`); the log streams to your terminal |
-| Result | The image goes to OpenShift's internal registry, tagged `latest` and with the commit: `image-registry.openshift-image-registry.svc:5000/ai-platfom-poc/catalyx-api:<commit>`. `values.yaml` gets `catalyx-api:<commit>`, the same line the laptop's build writes |
+| Result | The image goes to OpenShift's internal registry, tagged `latest` and with the commit: `image-registry.openshift-image-registry.svc:5000/ai-platform-poc/catalyx-api:<commit>`. `values.yaml` gets `catalyx-api:<commit>`, the same line the laptop's build writes |
 
 Then commit `values.yaml`. Pods in the same namespace pull from the internal registry without a pull secret.
 The script prints the registry to give the install command.
 
-Settings, as environment variables: `NAMESPACE` (default `ai-platfom-poc`), `BUILD_MEMORY` (memory limit of a
+Settings, as environment variables: `NAMESPACE` (default `ai-platform-poc`), `BUILD_MEMORY` (memory limit of a
 build pod, default `4Gi`, the Rust build needs it), `BUILD_TIMEOUT` (seconds per build, default 3600).
 
 What the cluster must allow (usual defaults; ask the cluster admins if a check fails):
@@ -55,10 +55,10 @@ See the builds: `oc get builds`, `oc logs -f build/<name>`, `oc get istag`.
 ## 3. Install
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n ai-platfom-poc \
-  --set hosts.app=catalyx-ai-platfom-poc.$APPS \
-  --set hosts.identity=id-ai-platfom-poc.$APPS \
-  --set imageRegistry=image-registry.openshift-image-registry.svc:5000/ai-platfom-poc \
+helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
+  --set hosts.app=catalyx-ai-platform-poc.$APPS \
+  --set hosts.identity=id-ai-platform-poc.$APPS \
+  --set imageRegistry=image-registry.openshift-image-registry.svc:5000/ai-platform-poc \
   --set testUsers=true \
   --wait --timeout 15m
 ```
@@ -70,7 +70,7 @@ automated tests need it). Without built images, replace the `imageRegistry` line
 ## 4. Check
 
 ```bash
-helm test catalyx -n ai-platfom-poc
+helm test catalyx -n ai-platform-poc
 tests/acceptance/identity.sh        # CA_CERT=<file> if the router certificate is not publicly trusted
 tests/acceptance/api.sh             # every 401 must come from the API
 tests/acceptance/gateway.sh         # the gateway, hello, access tokens (waits up to 5 min for the owner check)

@@ -1,6 +1,6 @@
 # K3s on this laptop. The chart's values are in charts/catalyx/values.yaml; only this
 # cluster's hostnames and image registry (and testUsers for the tests) are passed at install.
-NAMESPACE := ai-platfom-poc
+NAMESPACE := ai-platform-poc
 # The laptop's IP as an sslip.io domain; change it when the IP changes.
 DOMAIN    ?= 192.168.1.107.sslip.io
 # The dev registry; scripts/build.sh pushes here and the install pulls from here.

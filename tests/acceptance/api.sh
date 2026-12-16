@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # API acceptance tests. Same suite on every cluster; settings
 # come from the installed release (tests/lib.sh).
-#   NAMESPACE=ai-platfom-poc tests/acceptance/api.sh [--skip-expiry]
+#   NAMESPACE=ai-platform-poc tests/acceptance/api.sh [--skip-expiry]
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 [ "${1:-}" = --skip-expiry ] && SKIP_EXPIRY=1
