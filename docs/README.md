@@ -3,8 +3,8 @@
 | Page | Read it to |
 | --- | --- |
 | [overview.md](overview.md) | Know what Catalyx Core is, what it does today and what comes next |
-| [architecture.md](architecture.md) | Understand the design: components, request flow, security model, Kubernetes objects |
-| [diagrams.md](diagrams.md) | See the parts and every flow as pictures: sign-in, calls through the gateway, access tokens, publishing, builds |
+| [architecture.md](architecture.md) | Understand the design of the whole AI platform (Catalyx Core, LiteLLM, Kubeflow): namespaces, addresses, one sign-in, components, request flows, security model, Kubernetes objects |
+| [diagrams.md](diagrams.md) | See the parts and every flow as pictures: sign-in, calls through the gateway, access tokens, publishing, builds; LiteLLM and Kubeflow sign-in, a model call, a notebook, where Kubeflow refuses a request, the OpenShift install order |
 | [install.md](install.md) | Install, check, upgrade or remove it on K3s, Kubernetes or OpenShift |
 | [openshift.md](openshift.md) | Install on OpenShift step by step |
 | [access.md](access.md) | Grant permissions, make admins, add a new role |

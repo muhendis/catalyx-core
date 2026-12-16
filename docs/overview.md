@@ -17,6 +17,16 @@ console** for Catalyx admins, behind a company sign-in. It provides the parts ev
   when their owner loses access.
 - **One way to install it** on any cluster (a Helm chart).
 
+Two open-source platforms run next to it and sign in with the same Catalyx account (D50, D53):
+
+- **LiteLLM**, the model gateway: one OpenAI-compatible API for every model, a key per program with its
+  models, budget and limits. Its admin UI is for Catalyx admins ([litellm.md](litellm.md)).
+- **Kubeflow**, the workspaces: JupyterLab and VS Code notebooks with GPUs, and Pipelines. Models (KServe)
+  are its next step ([kubeflow.md](kubeflow.md)).
+
+How the three fit together: [architecture.md](architecture.md#the-ai-platform), in pictures
+[diagrams.md](diagrams.md) 9-18.
+
 Its motto is **AI for AI**. The goal built on top of it: developers **deploy by chat**. They ask Catalyx for a model, an agent, an MCP
 server, a REST API or a workspace; Catalyx prepares the change, a Catalyx admin approves it, and only then is
 it merged and rolled out.
@@ -68,13 +78,17 @@ stone and charcoal tones. It works on small screens.
 | Data | PostgreSQL on a persistent disk, nightly backup; a company PostgreSQL can replace it |
 | Production basics | Passwords from your own Secret, settings checked before install, network policies (the database; the API's gateway port and hello only from the gateway), more replicas with disruption budgets, Keycloak and gateway metrics |
 | Tests | Install smoke test, API, gateway, identity and browser tests ([development.md](development.md#tests)) |
+| LiteLLM | Installed by its own chart; admin UI sign-in with Keycloak for `catalyx-admins` only; keys and models through its API or UI ([litellm.md](litellm.md)) |
+| Kubeflow | Install script and overlay ready: notebooks, Pipelines, dashboard, Keycloak sign-in, on the cluster's own Istio without changing it ([kubeflow.md](kubeflow.md)) |
 
 ## Where it runs
 
 | Cluster | Status |
 | --- | --- |
 | K3s on the dev laptop | Installed and fully tested |
-| OpenShift, project `ai-platform-poc` | Next. The API and web images are built on OpenShift itself ([openshift.md](openshift.md)) |
+| OpenShift test cluster, `ai-platform-poc` | Catalyx installed, `helm test` passes; the API and web images are built on OpenShift itself ([openshift.md](openshift.md)) |
+| OpenShift test cluster, `ai-platform-poc-litellm` | LiteLLM installed, `helm test` passes |
+| OpenShift test cluster, Kubeflow | Preflight passes (0 blocking); the install is the next step |
 
 ## Known limits
 
@@ -98,8 +112,8 @@ Not started; each needs a decision first:
 - Deploy by chat with admin approval: a chat that turns a request into a change, an approval queue for Catalyx
   admins, and a merge that rolls the approved change out.
 - App deployment: deploy an app from Catalyx and publish it behind the gateway, with its screens under *Deploys*.
-- Model hosting, behind `catalyx-model-host`.
+- Model hosting, behind `catalyx-model-host`: KServe models in the Kubeflow profile, registered in LiteLLM
+  (waits for a decision on the KServe already on the test cluster, D54).
 - A screen in the admin console that grants only allowed permissions through the API, replacing the
   Keycloak console for admins.
-- The full install on OpenShift, with images built there.
 - One shared image registry once there are several production clusters.

@@ -24,11 +24,13 @@ New objects:
 | Where | What |
 | --- | --- |
 | Cluster | 16 CRDs (notebooks, profiles, pod defaults, Pipelines, Argo Workflows, Metacontroller; none exists before), 38 ClusterRoles and 14 bindings (no aggregation into the built-in admin, edit and view roles), 2 webhooks (only on Kubeflow's own namespaces and objects), PriorityClass `workflow-controller`, namespaces `kubeflow` and `oauth2-proxy` |
-| `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and MinIO, 2 PVCs on the default StorageClass), profile controller, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 13 Pipelines accounts with fixed UIDs |
+| `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and MinIO, 2 PVCs on the default StorageClass), profile controller, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 13 accounts whose pods run as fixed non-root UIDs (Pipelines, Metacontroller, the gateway) |
 | `oauth2-proxy` | oauth2-proxy (2 replicas), Secret `catalyx-kubeflow-oidc`, Ingress `catalyx-kubeflow` |
 | `ai-platform-poc-kubeflow` | The profile: where notebooks and pipeline runs live. Owner: one Catalyx user. Also `istio-cni` and `nonroot-v2` for `default-editor` (notebooks run as the image's user 1000) |
 
-Every object carries `app.kubernetes.io/part-of: catalyx-kubeflow`.
+Every object carries `app.kubernetes.io/part-of: catalyx-kubeflow`. How a request passes the six checks,
+who may do what and the full object count: [architecture.md](architecture.md#kubeflow-workspaces-and-pipelines);
+in pictures: [diagrams.md](diagrams.md) 13-17.
 
 ## Install
 
@@ -66,6 +68,10 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://$H/pipeline/   # 403
 ## Not yet
 
 - **Models (KServe):** a second step, once we know who owns the KServe already on the cluster.
+- **Pipelines' MySQL and MinIO keep Kubeflow's default credentials** (MySQL `root` without a password,
+  MinIO `minio`/`minio123`). Kubeflow's NetworkPolicies limit who reaches them; change both before real
+  data goes in.
+- **Idle notebooks are not stopped** (culling is off): stop notebooks with GPUs when done.
 - **Sign-out** ends the Kubeflow session only; the Keycloak session stays, so the next sign-in needs no
   password.
 - **Removal script:** remove by hand with the label above (`oc delete` per kind), CRDs last: deleting a
