@@ -167,11 +167,23 @@ secret kubeflow mysql-secret "username=root" "password=${db:-$(random_hex 16)}"
 ak="$(current kubeflow mlpipeline-minio-artifact accesskey)"; sk="$(current kubeflow mlpipeline-minio-artifact secretkey)"
 secret kubeflow mlpipeline-minio-artifact "accesskey=${ak:-$(random_hex 8)}" "secretkey=${sk:-$(random_hex 16)}"
 
+# conflicts <file>: each object whose apply would take a field another manager owns (kubectl's message
+# does not name the object), found one by one with a server-side dry run, which changes nothing
+conflicts() {
+  mkdir -p "$TMP/one"
+  awk -v d="$TMP/one" 'BEGIN{RS="\n---\n"} NF{f = sprintf("%s/%04d.yaml", d, NR); printf "%s\n", $0 > f; close(f)}' "$1"
+  echo "    objects with a field that another manager owns:"
+  for f in "$TMP"/one/*.yaml; do
+    if ! out="$(apply --dry-run=server -f "$f" 2>&1)" && grep -q 'conflict with' <<< "$out"; then
+      printf '    %s: %s\n' "$(objects "$f" | awk '{print $1 "/" $3 ($2 == "-" ? "" : " in " $2)}')" "$(grep -o 'conflict with.*' <<< "$out" | head -1)"
+    fi
+  done
+}
 log "everything else (repeats while webhooks and certificates come up)"
 for i in $(seq 1 30); do
   if apply -f "$TMP/all.yaml" > "$TMP/apply.log" 2>&1; then break; fi
   [ "$i" = 30 ] && { tail -20 "$TMP/apply.log"; die "apply did not finish"; }
-  grep -q 'conflict' "$TMP/apply.log" && { grep 'conflict' "$TMP/apply.log" | head; die "a field belongs to another owner: nothing of theirs was overwritten; find out whose it is"; }
+  grep -q 'conflict' "$TMP/apply.log" && { conflicts "$TMP/all.yaml"; die "a field belongs to another owner: nothing of theirs was overwritten; find out whose it is"; }
   echo "    not all accepted yet ($(grep -c 'Error' "$TMP/apply.log") errors), try $((i + 1)) in 20 s"; sleep 20
 done
 log "waiting for the pods (up to 20 min: images are pulled the first time)"

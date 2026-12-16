@@ -150,9 +150,6 @@ patches:
   - target: { kind: AuthorizationPolicy, name: central-dashboard|jupyter-web-app|ml-pipeline-ui|kserve-models-web-app, namespace: kubeflow }
     patch: |-
       - { op: replace, path: /spec/rules/0/from/0/source/principals, value: [cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway] }
-  # Argo Workflows (under Pipelines) adds its rights to the cluster's built-in admin, edit and view
-  # roles, which would widen every user's rights in every project. Pipelines does not need it: runs
-  # are started through the Pipelines API. Keep the roles, drop the aggregation.
   # KServe in Standard mode (RawDeployment: a Deployment and a Service per model), since Knative is not
   # installed; upstream defaults to Serverless. No Ingress or VirtualService per model: models are
   # reached inside the cluster, through LiteLLM (D50, D56), never published on their own.
@@ -177,6 +174,9 @@ patches:
             "disableIstioVirtualHost": false,
             "disableIngressCreation": true
           }
+  # Argo Workflows (under Pipelines) adds its rights to the cluster's built-in admin, edit and view
+  # roles, which would widen every user's rights in every project. Pipelines does not need it: runs
+  # are started through the Pipelines API. Keep the roles, drop the aggregation.
   - target: { kind: ClusterRole, name: argo-aggregate-to-admin }
     patch: |-
       - { op: remove, path: /metadata/labels/rbac.authorization.k8s.io~1aggregate-to-admin }
@@ -186,6 +186,15 @@ patches:
   - target: { kind: ClusterRole, name: argo-aggregate-to-view }
     patch: |-
       - { op: remove, path: /metadata/labels/rbac.authorization.k8s.io~1aggregate-to-view }
+  # Fields that a controller fills, left to it: a ClusterRole with an aggregationRule gets its rules from
+  # Kubernetes' aggregation controller, and a webhook with cert-manager.io/inject-ca-from gets its caBundle
+  # from cert-manager. Upstream sets them empty, which a second server-side apply reports as a conflict.
+  - target: { kind: ClusterRole, name: "admission-webhook-kubeflow-poddefaults-(admin|edit)|kubeflow-(admin|edit|view|istio-admin|kserve-admin|pipelines-edit|pipelines-view)|notebook-controller-kubeflow-notebooks-admin" }
+    patch: |-
+      - { op: remove, path: /rules }
+  - target: { kind: MutatingWebhookConfiguration, name: admission-webhook-mutating-webhook-configuration }
+    patch: |-
+      - { op: remove, path: /webhooks/0/clientConfig/caBundle }
   # Worker nodes only. Every OpenShift worker carries this label, and so does a control plane node
   # that also runs workloads (single-node and three-node clusters), so it never leaves a pod nowhere.
   - target: { kind: Deployment }

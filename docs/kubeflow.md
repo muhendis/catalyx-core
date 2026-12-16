@@ -214,7 +214,7 @@ Remove the test model with `oc -n ai-platform-poc-kubeflow delete inferenceservi
 | 4 | `BLOCK` | Fix what it names; send the output if unsure |
 | 5, 7 | `EXISTS <kind>/<name>` | Stop. Another install owns it; find out whose it is before going on |
 | 5, 7 | `you may not create …` | Log in as a cluster admin |
-| 7 | `a field belongs to another owner` | Stop. Nothing of theirs was overwritten; find out whose field it is |
+| 7 | `a field belongs to another owner` | Stop. Nothing of theirs was overwritten. The lines before it name each object and the manager that owns the field (found with a dry run, which changes nothing); send them |
 | 7 | `apply did not finish` | Read the last lines it prints, fix, run `apply` again |
 | 7 | `timed out waiting` | `oc -n kubeflow get pods \| grep -v Running`, then `oc -n kubeflow describe pod <pod>` for the one that is stuck (`ImagePullBackOff`: the registry cannot be reached; `Pending`: no node or no storage), fix, run `apply` again |
 | 9 | Keycloak says *Invalid parameter: redirect_uri* | Step 3: the client `kubeflow` has another address |
