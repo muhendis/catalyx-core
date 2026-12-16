@@ -33,6 +33,7 @@ resources:
   - ../upstream/applications/profiles/pss
   - gateway.yaml
   - istio-auth.yaml
+  - istio-cni.yaml
   - openshift-scc.yaml
   - limitranges.yaml
 

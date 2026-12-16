@@ -10,6 +10,7 @@
 | [access.md](access.md) | Grant permissions, make admins, add a new role |
 | [gateway.md](gateway.md) | Publish a service behind the API gateway, give and take access, make access tokens, use the Playground and the sample app hello |
 | [litellm.md](litellm.md) | Install LiteLLM, the model gateway, and add models and keys |
+| [kubeflow.md](kubeflow.md) | Install Kubeflow (notebooks, Pipelines) next to Catalyx on the cluster's Istio, with Keycloak sign-in |
 | [operations.md](operations.md) | Change passwords, back up and restore, use a company database, collect metrics |
 | [development.md](development.md) | Build, run and test it; find your way around the repository; web UI rules |
 | [decisions.md](decisions.md) | Know why things are built the way they are |

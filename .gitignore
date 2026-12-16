@@ -7,3 +7,8 @@ web/node_modules/
 web/dist/
 tests/e2e/node_modules/
 tests/e2e/test-results/
+
+# Kubeflow upstream manifests, fetched by scripts/install-kubeflow.sh
+platform/upstream/
+# Written by scripts/install-kubeflow.sh for review
+platform/kubeflow-rendered.yaml
