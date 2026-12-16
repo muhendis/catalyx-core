@@ -5,7 +5,7 @@ metadata:
   labels: {{- include "litellm.labels" . | nindent 4 }}
 data:
   config.yaml: |
-    {{- toYaml .Values.litellm.config | nindent 4 }}
+    {{- include "litellm.config" . | nindent 4 }}
 ---
 apiVersion: v1
 kind: Service
@@ -34,7 +34,7 @@ spec:
         {{- include "litellm.select" "catalyx-litellm" | nindent 8 }}
         app.kubernetes.io/part-of: catalyx
       annotations:
-        checksum/config: {{ toYaml .Values.litellm.config | sha256sum }}
+        checksum/config: {{ include "litellm.config" . | sha256sum }}
         checksum/secret: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
     spec:
       {{- include "litellm.podCommon" . | nindent 6 }}
@@ -65,6 +65,24 @@ spec:
             - { name: UI_USERNAME, value: admin }
             - name: UI_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ include "litellm.secretName" . }}, key: ui-password } }
+            {{- with .Values.hosts.identity }}
+            {{- $kc := printf "%s/realms/%s/protocol/openid-connect" (trimSuffix "/" $.Values.keycloak.internalUrl) $.Values.keycloak.realm }}
+            # Admin UI sign-in with Catalyx's Keycloak (client litellm): the browser goes to the public
+            # address, LiteLLM redeems the code and reads the user inside the cluster.
+            - { name: PROXY_BASE_URL, value: {{ printf "https://%s" $.Values.hosts.litellm | quote }} }
+            - { name: GENERIC_CLIENT_ID, value: litellm }
+            - name: GENERIC_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ include "litellm.secretName" $ }}, key: sso-client-secret } }
+            - { name: GENERIC_AUTHORIZATION_ENDPOINT, value: {{ printf "https://%s/realms/%s/protocol/openid-connect/auth" . $.Values.keycloak.realm | quote }} }
+            - { name: GENERIC_TOKEN_ENDPOINT, value: {{ printf "%s/token" $kc | quote }} }
+            - { name: GENERIC_USERINFO_ENDPOINT, value: {{ printf "%s/userinfo" $kc | quote }} }
+            - { name: GENERIC_SCOPE, value: "openid email profile" }
+            - { name: GENERIC_USER_ID_ATTRIBUTE, value: sub }              # stable; a username can change
+            - { name: GENERIC_USER_EMAIL_ATTRIBUTE, value: email }
+            - { name: GENERIC_USER_DISPLAY_NAME_ATTRIBUTE, value: preferred_username }
+            - { name: GENERIC_ROLE_MAPPINGS_GROUP_CLAIM, value: groups }
+            - { name: GENERIC_ROLE_MAPPINGS_ROLES, value: {{ dict "proxy_admin" (list $.Values.keycloak.adminGroup) | toJson | quote }} }
+            {{- end }}
           startupProbe:   # first start: migrations
             httpGet: { path: /health/liveliness, port: http }
             periodSeconds: 5

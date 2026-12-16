@@ -120,6 +120,8 @@ topologySpreadConstraints:
 {{- if $s -}}
 {{- $keys := list "database-password" "keycloak-admin-password" "keycloak-bootstrap-password" "api-client-secret" -}}
 {{- if $.Values.testUsers }}{{ $keys = append $keys "test-password" }}{{ end -}}
+{{- if $.Values.hosts.kubeflow }}{{ $keys = append $keys "kubeflow-client-secret" }}{{ end -}}
+{{- if $.Values.hosts.litellm }}{{ $keys = append $keys "litellm-client-secret" }}{{ end -}}
 {{- range $keys }}{{ if not (hasKey ($s.data | default dict) .) }}{{ fail (printf "Secret %s has no key %s" $s.metadata.name .) }}{{ end }}{{ end -}}
 {{- end -}}
 {{- end -}}

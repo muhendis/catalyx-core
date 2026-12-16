@@ -40,7 +40,21 @@ tolerations: {{- toYaml . | nindent 2 }}
 {{- with .Values.passwords.existingSecret -}}
 {{- $s := lookup "v1" "Secret" $.Release.Namespace . -}}
 {{- if $s -}}
-{{- range list "master-key" "ui-password" "database-password" }}{{ if not (hasKey ($s.data | default dict) .) }}{{ fail (printf "Secret %s has no key %s" $s.metadata.name .) }}{{ end }}{{ end -}}
+{{- $keys := list "master-key" "ui-password" "database-password" -}}
+{{- if $.Values.hosts.identity }}{{ $keys = append $keys "sso-client-secret" }}{{ end -}}
+{{- range $keys }}{{ if not (hasKey ($s.data | default dict) .) }}{{ fail (printf "Secret %s has no key %s" $s.metadata.name .) }}{{ end }}{{ end -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/* LiteLLM's config.yaml: litellm.config, plus, with Keycloak sign-in, the UI restricted to the admin
+group (checked before LiteLLM creates the user, so refused users take no seat). */}}
+{{- define "litellm.config" -}}
+{{- $c := deepCopy .Values.litellm.config -}}
+{{- if .Values.hosts.identity -}}
+{{- $gs := get $c "general_settings" | default dict -}}
+{{- $_ := set $gs "ui_access_mode" (dict "type" "restricted_sso_group" "restricted_sso_group" .Values.keycloak.adminGroup "sso_group_jwt_field" "groups") -}}
+{{- $_ := set $c "general_settings" $gs -}}
+{{- end -}}
+{{- toYaml $c -}}
 {{- end -}}

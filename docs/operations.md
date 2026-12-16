@@ -13,6 +13,8 @@ Production: create the Secret yourself (Vault, External Secrets, Sealed Secrets,
 | `keycloak-admin-password` | Keycloak admin console, user `catalyx-kc-admin` (master realm) |
 | `keycloak-bootstrap-password` | Temporary admin `bootstrap-admin`; the admin Job deletes it after install |
 | `api-client-secret` | Secret of Keycloak client `catalyx-api`: the API's service account, which keeps the services published from the app ([gateway.md](gateway.md)) |
+| `kubeflow-client-secret` | Secret of Keycloak client `kubeflow` (Kubeflow sign-in), only with `hosts.kubeflow` |
+| `litellm-client-secret` | Secret of Keycloak client `litellm` (LiteLLM admin UI sign-in), only with `hosts.litellm` |
 | `test-password` | Test users, only with `testUsers: true` |
 
 The install fails early if that Secret exists but lacks a key. Without `existingSecret`
@@ -24,6 +26,8 @@ The install fails early if that Secret exists but lacks a key. Without `existing
 | `passwords.keycloakAdmin` | Keycloak admin console, user `catalyx-kc-admin` (master realm) |
 | `passwords.keycloakBootstrap` | Temporary admin `bootstrap-admin`; the admin Job deletes it after install |
 | `passwords.apiClient` | Secret of Keycloak client `catalyx-api` (`api-client-secret`) |
+| `passwords.kubeflowClient` | Secret of Keycloak client `kubeflow` (`kubeflow-client-secret`) |
+| `passwords.litellmClient` | Secret of Keycloak client `litellm` (`litellm-client-secret`) |
 | `passwords.testUsers` | `dev1`, `admin1`, `both1`, `norole1` (only with `testUsers: true`) |
 
 Postgres and Keycloak store a password when they first start, so on an existing install

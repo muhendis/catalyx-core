@@ -6,9 +6,21 @@
 #     --set hosts.litellm=litellm-ai-platform-poc.<apps-domain>
 #   helm test litellm -n ai-platform-poc-litellm
 
-# This cluster's public DNS name for LiteLLM (API at /v1, admin UI at /ui); set it at install.
+# This cluster's public DNS names; set them at install (scripts/install-litellm.sh does).
 hosts:
-  litellm: ""
+  litellm: ""                # LiteLLM: API at /v1, admin UI at /ui
+  # The Catalyx Keycloak (charts/catalyx hosts.identity). When set, the admin UI signs in with
+  # Keycloak (client litellm, kept by charts/catalyx when its hosts.litellm is set) and only members
+  # of catalyx-admins get in, as LiteLLM admins. LiteLLM's sign-in is free for up to 5 users: other
+  # users are refused before LiteLLM creates them. "" = master key and admin/ui-password only.
+  identity: ""
+
+# Catalyx's Keycloak inside the cluster: LiteLLM redeems the sign-in code and reads the user there,
+# not through the public address (no router certificate to trust). The browser uses hosts.identity.
+keycloak:
+  internalUrl: http://catalyx-keycloak.ai-platform-poc.svc.cluster.local:8080
+  realm: catalyx
+  adminGroup: catalyx-admins   # Keycloak group whose members may sign in, as LiteLLM proxy admins
 
 # Standard Kubernetes Ingress, as in charts/catalyx: on OpenShift the router makes it an edge Route.
 ingress:
@@ -18,13 +30,15 @@ ingress:
     route.openshift.io/termination: edge   # OpenShift; other controllers ignore it
 
 # Passwords live only in a Secret. Production names its own Secret here (keys: master-key,
-# ui-password, database-password); otherwise the chart writes the static defaults below to
+# ui-password, database-password, sso-client-secret); otherwise the chart writes the static defaults below to
 # catalyx-litellm-secrets (laptop/POC, like charts/catalyx).
 passwords:
   existingSecret: ""
   masterKey: sk-catalyx-litellm-poc        # LiteLLM's admin key; must start with "sk-"
   uiPassword: catalyx-litellm-poc          # admin UI login, user "admin"
   database: catalyx-litellm-db-poc         # PostgreSQL user litellm; set once at first install
+  ssoClientSecret: Catalyx-LiteLLM-2026    # secret of Keycloak client litellm: the same value as
+                                           # charts/catalyx passwords.litellmClient
 
 litellm:
   image: ghcr.io/berriai/litellm:v1.113.5  # docs/versions.md

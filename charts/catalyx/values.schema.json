@@ -128,6 +128,12 @@
         },
         "identity": {
           "$ref": "#/definitions/host"
+        },
+        "kubeflow": {
+          "$ref": "#/definitions/host"
+        },
+        "litellm": {
+          "$ref": "#/definitions/host"
         }
       }
     },
@@ -369,7 +375,9 @@
         "keycloakAdmin",
         "keycloakBootstrap",
         "testUsers",
-        "apiClient"
+        "apiClient",
+        "kubeflowClient",
+        "litellmClient"
       ],
       "properties": {
         "existingSecret": {
@@ -388,6 +396,12 @@
           "$ref": "#/definitions/password"
         },
         "apiClient": {
+          "$ref": "#/definitions/password"
+        },
+        "kubeflowClient": {
+          "$ref": "#/definitions/password"
+        },
+        "litellmClient": {
           "$ref": "#/definitions/password"
         }
       }

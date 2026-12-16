@@ -94,6 +94,9 @@
       "properties": {
         "litellm": {
           "$ref": "#/definitions/host"
+        },
+        "identity": {
+          "$ref": "#/definitions/host"
         }
       },
       "required": [
@@ -137,12 +140,16 @@
         },
         "database": {
           "$ref": "#/definitions/password"
+        },
+        "ssoClientSecret": {
+          "$ref": "#/definitions/password"
         }
       },
       "required": [
         "masterKey",
         "uiPassword",
-        "database"
+        "database",
+        "ssoClientSecret"
       ]
     },
     "litellm": {
@@ -247,6 +254,29 @@
     },
     "global": {
       "type": "object"
+    },
+    "keycloak": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "internalUrl",
+        "realm",
+        "adminGroup"
+      ],
+      "properties": {
+        "internalUrl": {
+          "type": "string",
+          "pattern": "^https?://[a-z0-9.-]+(:[0-9]+)?/?$"
+        },
+        "realm": {
+          "$ref": "#/definitions/name"
+        },
+        "adminGroup": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        }
+      }
     }
   }
 }

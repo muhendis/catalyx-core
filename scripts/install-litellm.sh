@@ -3,7 +3,11 @@
 #
 #   oc login --web --server=https://api.<cluster>:6443
 #   APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
-#   scripts/install-litellm.sh litellm-ai-platform-poc.$APPS
+#   scripts/install-litellm.sh litellm-ai-platform-poc.$APPS id-ai-platform-poc.$APPS
+#
+# The second name is the Catalyx Keycloak: the admin UI then signs in with it (Catalyx admins only;
+# charts/catalyx must have hosts.litellm set, which keeps the Keycloak client litellm). Leave it out
+# for the master key and admin/ui-password only.
 #
 # Uses your current KUBECONFIG and context, and says which cluster it talks to before changing
 # anything. Namespace-admin is enough: the chart has only standard objects and no fixed UID.
@@ -17,10 +21,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NAMESPACE="${NAMESPACE:-ai-platform-poc-litellm}"
 RELEASE="${RELEASE:-litellm}"
 HOST="${1:-}"
+IDENTITY="${2:-}"
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-[ -n "$HOST" ] || die "usage: scripts/install-litellm.sh <hostname>, e.g. litellm-ai-platform-poc.<apps-domain>"
+[ -n "$HOST" ] || die "usage: scripts/install-litellm.sh <hostname> [<keycloak hostname>], e.g. litellm-ai-platform-poc.<apps-domain> id-ai-platform-poc.<apps-domain>"
 command -v kubectl >/dev/null || die "kubectl not found"
 command -v helm >/dev/null || die "helm not found"
 server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null || true)"
@@ -36,9 +41,9 @@ for what in deployments statefulsets secrets ingresses; do
     || die "user $user may not create $what in $NAMESPACE (namespace admin or edit is needed)"
 done
 
-log "helm upgrade --install $RELEASE (host $HOST)"
+log "helm upgrade --install $RELEASE (host $HOST, Keycloak sign-in: ${IDENTITY:-off})"
 helm upgrade --install "$RELEASE" "$ROOT/charts/catalyx-litellm" -n "$NAMESPACE" \
-  --set hosts.litellm="$HOST" --wait --timeout 10m
+  --set hosts.litellm="$HOST" --set hosts.identity="$IDENTITY" --wait --timeout 10m
 log "helm test $RELEASE"
 helm test "$RELEASE" -n "$NAMESPACE" --logs
 
@@ -47,7 +52,7 @@ secret="${secret:-catalyx-litellm-secrets}"
 log "ready"
 cat <<EOF
     API:      https://$HOST/v1   (OpenAI-compatible; key: a LiteLLM virtual key, or the master key for admins)
-    Admin UI: https://$HOST/ui   (user admin)
+    Admin UI: https://$HOST/ui   (${IDENTITY:+Keycloak sign-in for catalyx-admins, or }user admin)
     Password: kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.ui-password}' | base64 -d
     Master:   kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.master-key}' | base64 -d
 EOF

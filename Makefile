@@ -21,6 +21,7 @@ build:      ## Build + push api/web; digests go into charts/catalyx/values.yaml
 deploy:
 	helm upgrade --install catalyx charts/catalyx -n $(NAMESPACE) \
 	  --set hosts.app=catalyx.$(DOMAIN) --set hosts.identity=id.$(DOMAIN) \
+	  --set hosts.kubeflow=kubeflow.$(DOMAIN) --set hosts.litellm=litellm.$(DOMAIN) \
 	  --set imageRegistry=$(REGISTRY) --set testUsers=true \
 	  --wait --timeout 15m
 test:

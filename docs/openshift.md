@@ -58,10 +58,15 @@ See the builds: `oc get builds`, `oc logs -f build/<name>`, `oc get istag`.
 helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
   --set hosts.app=catalyx-ai-platform-poc.$APPS \
   --set hosts.identity=id-ai-platform-poc.$APPS \
+  --set hosts.kubeflow=kubeflow-ai-platform-poc.$APPS \
+  --set hosts.litellm=litellm-ai-platform-poc.$APPS \
   --set imageRegistry=image-registry.openshift-image-registry.svc:5000/ai-platform-poc \
   --set testUsers=true \
   --wait --timeout 15m
 ```
+
+`hosts.kubeflow` and `hosts.litellm` make Keycloak clients for Kubeflow and LiteLLM (sign-in with the
+Catalyx accounts); leave them out if neither is installed. LiteLLM: [litellm.md](litellm.md).
 
 `imageRegistry` is OpenShift's internal registry and this project. `testUsers=true` only on a test project (the
 automated tests need it). Without built images, replace the `imageRegistry` line with

@@ -2,6 +2,13 @@
 # them: scripts/install-kubeflow.sh clones kubeflow/manifests at the tag in UPSTREAM_REF next to this
 # directory (../upstream) and builds this overlay.
 #
+# Sign-in is the Catalyx Keycloak (D53): oauth2-proxy uses the realm catalyx, client kubeflow (the
+# Catalyx chart creates it when hosts.kubeflow is set), and Istio accepts that client's ID tokens.
+# Two inputs come from the cluster, not from Git:
+#   cluster.env            KUBEFLOW_HOST and IDENTITY_HOST (written by the install script, ignored by Git)
+#   Secret catalyx-kubeflow-oidc in oauth2-proxy, keys client-secret (the Catalyx Secret's
+#                          kubeflow-client-secret) and cookie-secret (32 random bytes)
+#
 # Left out on purpose: cert-manager and Istio (the cluster's Red Hat operators provide them: the
 # cert-manager Operator and OpenShift Service Mesh 3), Dex (sign-in is the Catalyx Keycloak), Knative
 # (KServe runs in Standard mode), the example user profile, Katib, Training, Spark, Model Registry,
@@ -26,12 +33,86 @@ resources:
   - openshift-scc.yaml
   - limitranges.yaml
 
+configMapGenerator:
+  # Keycloak instead of Dex (the upstream file is written for Dex).
+  - name: oauth2-proxy
+    namespace: oauth2-proxy
+    behavior: replace
+    files: [oauth2_proxy.cfg]
+  # Served over HTTPS (secure cookie); no TLS to skip (oauth2-proxy talks to Keycloak's Service over
+  # HTTP). The hosts of this cluster, from cluster.env.
+  - name: oauth2-proxy-parameters
+    namespace: oauth2-proxy
+    behavior: merge
+    literals: [FORCE_HTTPS=true, ALLOW_SELF_SIGNED_ISSUER=false]
+    envs: [cluster.env]
+
+# The hosts from cluster.env go into the URLs that carry them (the PATCH_ME part).
+replacements:
+  - source: { kind: ConfigMap, name: oauth2-proxy-parameters, fieldPath: data.IDENTITY_HOST }
+    targets:
+      - select: { kind: Deployment, name: oauth2-proxy }
+        fieldPaths:
+          - spec.template.spec.containers.[name=oauth2-proxy].env.[name=OAUTH2_PROXY_OIDC_ISSUER_URL].value
+          - spec.template.spec.containers.[name=oauth2-proxy].env.[name=OAUTH2_PROXY_LOGIN_URL].value
+        options: { delimiter: /, index: 2 }
+      - select: { kind: RequestAuthentication, name: dex-jwt }
+        fieldPaths: [spec.jwtRules.0.issuer]
+        options: { delimiter: /, index: 2 }
+  - source: { kind: ConfigMap, name: oauth2-proxy-parameters, fieldPath: data.KUBEFLOW_HOST }
+    targets:
+      - select: { kind: Deployment, name: oauth2-proxy }
+        fieldPaths:
+          - spec.template.spec.containers.[name=oauth2-proxy].env.[name=OAUTH2_PROXY_REDIRECT_URL].value
+        options: { delimiter: /, index: 2 }
+
 # Every object carries this label, so the install can be listed and removed exactly.
 labels:
   - pairs: { app.kubernetes.io/part-of: catalyx-kubeflow }
     includeSelectors: false
 
 patches:
+  # oauth2-proxy: the URLs that carry this cluster's hosts, and the client secret and cookie secret from
+  # the Secret the install script writes (not the upstream Secret, whose values are public).
+  - target: { kind: Deployment, name: oauth2-proxy }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: oauth2-proxy, namespace: oauth2-proxy }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: oauth2-proxy
+                env:
+                  - { name: OAUTH2_PROXY_OIDC_ISSUER_URL, value: "https://PATCH_ME/realms/catalyx" }
+                  - { name: OAUTH2_PROXY_LOGIN_URL, value: "https://PATCH_ME/realms/catalyx/protocol/openid-connect/auth" }
+                  - { name: OAUTH2_PROXY_REDIRECT_URL, value: "https://PATCH_ME/oauth2/callback" }
+                  - { name: OAUTH2_PROXY_CLIENT_ID, value: kubeflow, valueFrom: null }
+                  - name: OAUTH2_PROXY_CLIENT_SECRET
+                    valueFrom: { secretKeyRef: { name: catalyx-kubeflow-oidc, key: client-secret } }
+                  - name: OAUTH2_PROXY_COOKIE_SECRET
+                    valueFrom: { secretKeyRef: { name: catalyx-kubeflow-oidc, key: cookie-secret } }
+  - target: { kind: Secret, name: oauth2-proxy }
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata: { name: oauth2-proxy, namespace: oauth2-proxy }
+  # Istio accepts the ID tokens Keycloak issues to the kubeflow client (aud kubeflow) and reads the keys
+  # from Keycloak's Service. The object keeps its upstream name.
+  - target: { kind: RequestAuthentication, name: dex-jwt }
+    patch: |-
+      - { op: replace, path: /spec/jwtRules/0/issuer, value: "https://PATCH_ME/realms/catalyx" }
+      - { op: add, path: /spec/jwtRules/0/jwksUri, value: "http://catalyx-keycloak.ai-platform-poc.svc.cluster.local:8080/realms/catalyx/protocol/openid-connect/certs" }
+      - { op: add, path: /spec/jwtRules/0/audiences, value: [kubeflow] }
+  # No Dex: nothing under /dex is left open.
+  - target: { kind: AuthorizationPolicy, name: istio-ingressgateway-oauth2-proxy }
+    patch: |-
+      - { op: replace, path: /spec/rules/0/to/0/operation/notPaths, value: ["/oauth2/*"] }
+  - target: { kind: AuthorizationPolicy, name: istio-ingressgateway-require-jwt }
+    patch: |-
+      - { op: replace, path: /spec/rules/0/to/0/operation/notPaths, value: ["/oauth2/*"] }
   # Argo Workflows (under Pipelines) adds its rights to the cluster's built-in admin, edit and view
   # roles, which would widen every user's rights in every project. Pipelines does not need it: runs
   # are started through the Pipelines API. Keep the roles, drop the aggregation.

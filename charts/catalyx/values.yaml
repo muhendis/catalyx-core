@@ -14,6 +14,11 @@ environment: ""
 hosts:
   app: ""                    # web UI and /api
   identity: ""               # Keycloak
+  # Optional: the addresses of the AI platform's Kubeflow and LiteLLM (D50). When set, the Keycloak
+  # admin job keeps a sign-in client for each in the catalyx realm (kubeflow: Kubeflow's oauth2-proxy;
+  # litellm: LiteLLM's admin UI, Catalyx admins only); "" removes that client.
+  kubeflow: ""               # e.g. kubeflow-ai-platform-poc.<apps-domain>
+  litellm: ""                # e.g. litellm-ai-platform-poc.<apps-domain>
 
 # ---------------------------------------------------------------- exposure
 
@@ -146,6 +151,10 @@ passwords:
   apiClient: Catalyx-ApiClient-2026        # secret of Keycloak client catalyx-api: the API's service
                                            # account, which keeps the services published from the panel
   testUsers: Catalyx-Test-2026             # dev1, admin1, both1, norole1 (with testUsers: true)
+  kubeflowClient: Catalyx-Kubeflow-2026    # secret of Keycloak client kubeflow (hosts.kubeflow); the same
+                                           # value goes to Kubeflow's oauth2-proxy (platform/kubeflow)
+  litellmClient: Catalyx-LiteLLM-2026      # secret of Keycloak client litellm (hosts.litellm); the same
+                                           # value is charts/catalyx-litellm passwords.ssoClientSecret
 
 # Test users dev1/admin1/both1/norole1 and the acceptance clients in the realm.
 # tests/acceptance and tests/e2e need them. Keep off in production.

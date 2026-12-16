@@ -73,6 +73,23 @@ Login events (`CLIENT_LOGIN`, `CLIENT_LOGIN_ERROR`, also 90 days) record every J
 access token's included (that is its *last used*), and every refused attempt, such as a wrong secret. The gateway logs every call with the caller's client and user ID
 (`kubectl logs deploy/catalyx-gateway`).
 
+## Apps that sign in with Keycloak
+
+Kubeflow and LiteLLM (D50) use the same realm `catalyx`, so people sign in once. Their Keycloak clients are
+kept by the Catalyx chart: after every install or upgrade its admin Job creates or updates them, and removes
+a client whose address is not set.
+
+| Client | Created when | Redirect | Secret (Catalyx Secret key) | Who gets in |
+| --- | --- | --- | --- | --- |
+| `kubeflow` | `hosts.kubeflow` is set | `https://<hosts.kubeflow>/oauth2/callback` | `kubeflow-client-secret` | Every user of the realm with an email address. What they may do is Kubeflow's own access (profiles and contributors) |
+| `litellm` | `hosts.litellm` is set | `https://<hosts.litellm>/sso/callback` | `litellm-client-secret` | Members of `catalyx-admins` only, as LiteLLM proxy admins ([litellm.md](litellm.md#sign-in-with-keycloak)) |
+
+Both are confidential clients with the standard (authorization code) flow and a `groups` mapper, so their
+tokens carry the user's groups by name (for example `"groups": ["catalyx-admins"]`). The Job sets the
+secret from the Catalyx Secret on every run; change it there, upgrade, then give the app the same value
+(LiteLLM: `passwords.ssoClientSecret`; Kubeflow: Secret `catalyx-kubeflow-oidc` in namespace
+`oauth2-proxy`). A client created by hand with one of these names is taken over by the Job.
+
 ## MVP limit
 
 Keycloak's `manage-users` right lets a Catalyx admin assign **any** role of the realm to a user,

@@ -14,8 +14,8 @@ agreed with the owner, including the ones that look odd.
 | `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes, `src/gateway.rs` published services + Envoy xDS, `src/keycloak.rs` admin API client (D42), `src/credentials.rs` access tokens (client credentials, D48), `src/bin/catalyx-hello.rs` the sample app hello (D44) |
 | `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` landing page + app shell + panels, `src/ui.tsx` shared UI parts, `src/account.tsx` user menu + Connected systems (D39, D40), `src/credentials.tsx` Access tokens, `src/playground.tsx` Playground with curl (D44), `src/preview/` preview screens with sample data (D38), `src/theme.ts` day/night, `src/icons.tsx` SVG icons, `src/styles.css` Vodafone palette |
 | `charts/catalyx/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm), `templates/_gateway.tpl` (Envoy config from `gateway.services`, D41) |
-| `charts/catalyx-litellm/` | LiteLLM, the model gateway (D50, D51): own chart and values file, own PostgreSQL, namespace `ai-platform-poc-litellm`; `scripts/install-litellm.sh` installs it (`docs/litellm.md`) |
-| `platform/kubeflow/` | Kubeflow 1.10.2 overlay on the upstream manifests (D50, D52): the parts we use, OpenShift SCC, no role aggregation, workers only, default requests, one label; `scripts/kubeflow-preflight.sh` checks a cluster read-only first |
+| `charts/catalyx-litellm/` | LiteLLM, the model gateway (D50, D51): own chart and values file, own PostgreSQL, namespace `ai-platform-poc-litellm`; `scripts/install-litellm.sh <host> <identity host>` installs it (`docs/litellm.md`); admin UI sign-in with Keycloak, group `catalyx-admins` only (D53) |
+| `platform/kubeflow/` | Kubeflow 1.10.2 overlay on the upstream manifests (D50, D52): the parts we use, OpenShift SCC, no role aggregation, workers only, default requests, one label, oauth2-proxy + Istio on the Catalyx Keycloak (D53; hosts from the untracked `cluster.env`); `scripts/kubeflow-preflight.sh` checks a cluster read-only first |
 | `scripts/infra-k3s.sh` | K3s platform only: Traefik (default IngressClass, HTTP→HTTPS) + wildcard TLS as its default certificate |
 | `scripts/build.sh` | Build + push api/web as `<REGISTRY>/catalyx-<app>:<commit>`, write `catalyx-<app>:<commit>` into `values.yaml` |
 | `scripts/build-openshift.sh` | Same on OpenShift: ImageStream + BuildConfig per image, source = `git archive` of the commit, tagged with the commit in the internal registry, same `values.yaml` line (D35, D36) |
@@ -84,6 +84,9 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
   `catalyx` realm; Catalyx admins grant permissions in the realm's own admin console. Admin events are on (90 days).
   Keycloak 26.8's admin API accepts only tokens with the audience of client scope `kc-admin-api` (`admin-cli`, the
   console, and `catalyx-api`, which has that scope), not `catalyx-acceptance`.
+- **Keycloak clients of other apps are kept by the admin Job, not the realm file (D53)**: `hosts.kubeflow` →
+  client `kubeflow`, `hosts.litellm` → client `litellm` (confidential, `groups` claim, secrets
+  `kubeflow-client-secret` / `litellm-client-secret`); unset removes the client.
 - **Issuer = public identity URL; JWKS from the in-cluster Service** `catalyx-keycloak:8080`.
 - **API health on port 8081**, not in the Service, never routed. The gateway does the same (`/ready`, metrics on 8081; Envoy admin on 127.0.0.1 only).
 - **API gateway = Envoy in our namespace (D41)**, no Istio/kgateway/CRDs. Services at `/gateway/<name>/`; Envoy checks

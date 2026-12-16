@@ -30,6 +30,13 @@ spec:
             - name: {{ $var }}
               valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" $ }}, key: {{ $key }} } }
             {{- end }}
+            # Sign-in clients of the AI platform (D50); an empty URL removes the client.
+            - { name: KUBEFLOW_URL, value: {{ with .Values.hosts.kubeflow }}{{ printf "https://%s" . | quote }}{{ else }}""{{ end }} }
+            - { name: LITELLM_URL, value: {{ with .Values.hosts.litellm }}{{ printf "https://%s" . | quote }}{{ else }}""{{ end }} }
+            {{- range $var, $key := dict "KUBEFLOW_SECRET" "kubeflow-client-secret" "LITELLM_SECRET" "litellm-client-secret" }}
+            - name: {{ $var }}
+              valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" $ }}, key: {{ $key }}, optional: true } }
+            {{- end }}
           command: ["/bin/bash", "-c"]
           args:
             - |
@@ -55,6 +62,37 @@ spec:
 
               id="$(kc get users -r master -q "username=$BOOT_USER" -q exact=true --fields id --format csv --noquotes)"
               if [ -n "$id" ]; then kc delete "users/$id" -r master; echo "deleted $BOOT_USER"; fi
+
+              # client <clientId> <url> <redirect path> <secret>: a confidential sign-in client of the
+              # catalyx realm, kept as the values say (created, or updated to the url and secret).
+              # Its tokens carry the user's groups (claim "groups", e.g. catalyx-admins).
+              client() {
+                local cid="$1" url="$2" path="$3" secret="$4" id
+                id="$(kc get clients -r catalyx -q "clientId=$cid" --fields id --format csv --noquotes)"
+                if [ -z "$url" ]; then
+                  if [ -n "$id" ]; then kc delete "clients/$id" -r catalyx; echo "removed client $cid"; fi
+                  return
+                fi
+                [ -n "$secret" ] || { echo "client $cid: its secret is missing from the passwords Secret"; exit 1; }
+                set -- -s "clientId=$cid" -s "name=$cid" -s enabled=true -s protocol=openid-connect \
+                  -s publicClient=false -s clientAuthenticatorType=client-secret -s "secret=$secret" \
+                  -s standardFlowEnabled=true -s implicitFlowEnabled=false -s directAccessGrantsEnabled=false \
+                  -s serviceAccountsEnabled=false -s "rootUrl=$url" -s "redirectUris=[\"$url$path\"]" -s "webOrigins=[\"$url\"]"
+                if [ -z "$id" ]; then
+                  kc create clients -r catalyx "$@"
+                  id="$(kc get clients -r catalyx -q "clientId=$cid" --fields id --format csv --noquotes)"
+                  echo "created client $cid"
+                else
+                  kc update "clients/$id" -r catalyx "$@"; echo "updated client $cid"
+                fi
+                if ! kc get "clients/$id/protocol-mappers/models" -r catalyx --fields name --format csv --noquotes | grep -qx '"*groups"*'; then
+                  kc create "clients/$id/protocol-mappers/models" -r catalyx -s name=groups -s protocol=openid-connect \
+                    -s protocolMapper=oidc-group-membership-mapper -s 'config."claim.name"=groups' -s 'config."full.path"=false' \
+                    -s 'config."id.token.claim"=true' -s 'config."access.token.claim"=true' -s 'config."userinfo.token.claim"=true'
+                fi
+              }
+              client kubeflow "$KUBEFLOW_URL" /oauth2/callback "${KUBEFLOW_SECRET:-}"   # Kubeflow's oauth2-proxy
+              client litellm "$LITELLM_URL" /sso/callback "${LITELLM_SECRET:-}"         # LiteLLM's admin UI
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { memory: 384Mi }
