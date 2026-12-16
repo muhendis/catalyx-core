@@ -79,7 +79,7 @@ stone and charcoal tones. It works on small screens.
 | Production basics | Passwords from your own Secret, settings checked before install, network policies (the database; the API's gateway port and hello only from the gateway), more replicas with disruption budgets, Keycloak and gateway metrics |
 | Tests | Install smoke test, API, gateway, identity and browser tests ([development.md](development.md#tests)) |
 | LiteLLM | Installed by its own chart; admin UI sign-in with Keycloak for `catalyx-admins` only; keys and models through its API or UI ([litellm.md](litellm.md)) |
-| Kubeflow | Install script and overlay ready: notebooks, Pipelines, KServe models (reached only through LiteLLM), dashboard, Keycloak sign-in, on the cluster's own Istio without changing it ([kubeflow.md](kubeflow.md)) |
+| Kubeflow | Installed by its script: notebooks, Pipelines, KServe models (reached only through LiteLLM), dashboard, Keycloak sign-in, on the cluster's own Istio without changing it; an example model without a GPU or the internet ([kubeflow.md](kubeflow.md)) |
 
 ## Where it runs
 
@@ -88,7 +88,7 @@ stone and charcoal tones. It works on small screens.
 | K3s on the dev laptop | Installed and fully tested |
 | OpenShift test cluster, `ai-platform-poc` | Catalyx installed, `helm test` passes; the API and web images are built on OpenShift itself ([openshift.md](openshift.md)) |
 | OpenShift test cluster, `ai-platform-poc-litellm` | LiteLLM installed, `helm test` passes |
-| OpenShift test cluster, Kubeflow | Preflight passed (0 blocking) before KServe was added; not installed yet: run the preflight again, then the install ([kubeflow.md](kubeflow.md)) |
+| OpenShift test cluster, Kubeflow | Installed 2026-12-16: every pod in `kubeflow` and `oauth2-proxy` runs; the scikit-learn example (step 13) served by KServe in the profile and answered from LiteLLM's namespace. The first install needed four fixes, now in the script and the overlay ([kubeflow.md](kubeflow.md#if-a-step-fails)) |
 
 ## Known limits
 

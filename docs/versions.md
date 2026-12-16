@@ -23,3 +23,4 @@ Latest stable on 2026-12-14. Infrastructure pins live in `scripts/infra-k3s.sh`;
 | oauth2-proxy (Kubeflow sign-in) | v7.7.1 (`quay.io/oauth2-proxy/oauth2-proxy`) | Kubeflow's manifests |
 | SeaweedFS (Pipelines' artifact store) | 3.85 (`chrislusf/seaweedfs`) | Kubeflow's `experimental/seaweedfs` (D55) |
 | KServe | 0.15.0 (`kserve/kserve-controller`), models page v0.14.0 (`ghcr.io/kserve/models-web-app`) | Kubeflow's manifests (D56) |
+| KServe scikit-learn server (example model) | v0.15.0 (`docker.io/kserve/sklearnserver`), the image of KServe's `kserve-sklearnserver` runtime | `platform/kubeflow/examples/sklearn-iris.yaml` |

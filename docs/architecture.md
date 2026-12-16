@@ -537,6 +537,10 @@ Metadata.
    (KServe's OpenAI-compatible routes).
 4. Programs call LiteLLM with their LiteLLM key; LiteLLM calls the model inside the cluster.
 
+A model can also be a container of one's own (`spec.predictor.containers`): the example
+`platform/kubeflow/examples/sklearn-iris.yaml` trains a small scikit-learn model when its pod starts and
+serves it with KServe's scikit-learn server, so it needs neither a GPU nor the internet.
+
 Only LiteLLM reaches a model's pods: NetworkPolicy `catalyx-models-from-litellm` admits connections from
 `ai-platform-poc-litellm` only, and AuthorizationPolicy `catalyx-models-from-litellm` lets them past
 Kubeflow's Istio policies (LiteLLM has no Istio proxy, so Istio cannot tell callers apart; the

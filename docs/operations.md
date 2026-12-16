@@ -57,7 +57,8 @@ then put the same value in the Secret and upgrade; until both match, publishing 
 fail (`503`); calls through the gateway, with sign-in tokens or access tokens, keep working.
 
 LiteLLM's passwords: [litellm.md](litellm.md#passwords). Kubeflow's (oauth2-proxy, Pipelines' MySQL and
-artifact store), written by its install script: [kubeflow.md](kubeflow.md#secrets).
+artifact store), written by its install script: [kubeflow.md](kubeflow.md#secrets); after an install from before
+the random credentials, [reset Pipelines' data](kubeflow.md#reset-pipelines-data).
 
 ## API gateway and access tokens
 

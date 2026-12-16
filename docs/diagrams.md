@@ -426,16 +426,18 @@ flowchart TD
   s4 --> s5["5. scripts/install-litellm.sh litellm-… id-…<br/>→ helm test"]
   s4 --> s6["6. scripts/kubeflow-preflight.sh<br/>read-only, 0 BLOCK"]
   s6 --> s7a["7a. scripts/install-kubeflow.sh plan<br/>read-only"]
-  s7a --> s7b["7b. scripts/install-kubeflow.sh apply<br/>type yes, 10-20 min"]
+  s7a --> s7b["7b. scripts/install-kubeflow.sh apply<br/>pasted alone, yes typed by hand, 10-30 min"]
+  s7b --> s7c["7c. Example model: oc apply -f<br/>platform/kubeflow/examples/sklearn-iris.yaml"]
   s5 --> s8["8. Browser: Catalyx, LiteLLM /ui, Kubeflow<br/>all with the Catalyx account"]
-  s7b --> s8
+  s7c --> s8
 ```
 
 | Step | Rights | Changes |
 | --- | --- | --- |
 | 2-5 | Namespace admin of the two projects | Only those projects (and the Keycloak clients in realm `catalyx`) |
 | 6, 7a | Read | Nothing |
-| 7b | Cluster admin | Kubeflow's CRDs, cluster roles, 2 webhooks, namespaces `kubeflow`, `oauth2-proxy`, `ai-platform-poc-kubeflow` |
+| 7b | Cluster admin | Kubeflow's CRDs, cluster roles, 9 webhooks, namespaces `kubeflow`, `oauth2-proxy`, `ai-platform-poc-kubeflow` |
+| 7c | Contributor of the profile | One model in `ai-platform-poc-kubeflow` |
 
 ## 17. Kubeflow's install script
 
@@ -444,9 +446,9 @@ flowchart TD
   start["install-kubeflow.sh plan|apply host identity owner"] --> fetch["Upstream manifests v1.10.2<br/>→ platform/upstream (git, exact tag)"]
   fetch --> env["cluster.env: KUBEFLOW_HOST, IDENTITY_HOST"]
   env --> build["kustomize platform/kubeflow<br/>→ platform/kubeflow-rendered.yaml (304 objects)"]
-  build --> checks{"Cluster admin? istiod? cert-manager?<br/>Catalyx Secret has kubeflow-client-secret?"}
+  build --> checks{"Cluster admin? istiod? cert-manager?<br/>Catalyx Secret has kubeflow-client-secret?<br/>Pipelines Secrets without Kubeflow's public defaults?"}
   checks -- "no" --> stop1["Stop: says what is missing"]
-  checks -- "yes" --> list["List objects per kind and namespace<br/>Cluster-wide objects that exist and are not ours<br/>(KServe's shared two: SHARED, used as they are)"]
+  checks -- "yes" --> list["List objects per kind and namespace<br/>Cluster-wide objects that exist and are not ours<br/>(KServe's shared two: SHARED, used as they are)<br/>Ours that this version no longer has: REMOVE"]
   list --> plan{"plan?"}
   plan -- "yes" --> done1["Stop: nothing changed"]
   plan -- "apply" --> exists{"Any cluster-wide object<br/>that is not ours?"}
@@ -456,8 +458,9 @@ flowchart TD
   yes -- "yes" --> a1["Namespaces and CRDs (without the shared ones),<br/>wait until Established"]
   a1 --> a2["Secrets, each value kept if it exists, else random:<br/>catalyx-kubeflow-oidc (client secret from Catalyx, cookie)<br/>mysql-secret, mlpipeline-minio-artifact"]
   a2 --> a3["Everything else, server-side apply<br/>up to 30 tries 20 s apart"]
-  a3 -- "a field another owner manages" --> stop4["Stop: nothing of theirs overwritten"]
-  a3 --> a4["Wait for the Deployments"]
+  a3 -- "a field another owner manages" --> stop4["Stop: names each object and owner<br/>(dry run per object); nothing overwritten"]
+  a3 --> a3b["Delete the REMOVE objects;<br/>restart Pipelines pods if credentials are new"]
+  a3b --> a4["Wait for the Deployments"]
   a4 --> a5["Profile ai-platform-poc-kubeflow (owner email)<br/>+ istio-cni + nonroot-v2 + catalyx-models-from-litellm"]
   a5 --> ready["Ready: open https://kubeflow-…"]
 ```
