@@ -87,6 +87,8 @@ scripts/kubeflow-preflight.sh
 
 It only reads: the cluster and its Kubernetes version, your rights, Istio and cert-manager, another KServe
 controller, Kubeflow's objects that exist already, capacity and pod security. A `WARN` is to look at; a `BLOCK` must be fixed first.
+Objects with the label `app.kubernetes.io/part-of=catalyx-kubeflow` were made by an earlier `apply` and count as
+ours (`OK`): running `apply` again continues that install.
 
 ### 5. Plan: see what would be installed
 

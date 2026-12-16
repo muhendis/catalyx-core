@@ -15,6 +15,8 @@ warn()  { printf '  \033[33mWARN\033[0m   %s\n' "$*"; warns=$((warns + 1)); }
 block() { printf '  \033[31mBLOCK\033[0m  %s\n' "$*"; blocks=$((blocks + 1)); }
 has_crd() { $K get crd "$1" >/dev/null 2>&1; }
 can() { [ "$($K auth can-i "$@" 2>/dev/null)" = yes ]; }
+# ours <kind> <name> [-n ns]: made by an earlier scripts/install-kubeflow.sh apply (its label); apply continues it
+ours() { [ "$($K get "$@" -o jsonpath="{.metadata.labels['app\.kubernetes\.io/part-of']}" 2>/dev/null)" = catalyx-kubeflow ]; }
 
 echo "== cluster"
 server="$($K config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null)"
@@ -50,8 +52,8 @@ has_crd services.serving.knative.dev && warn "Knative Serving (OpenShift Serverl
 echo "== objects Kubeflow would create that already exist (a conflict could change someone else's setup)"
 # KServe (D56): a second KServe controller would act on the same models; the CRD clusterstoragecontainers
 # and its object "default" are shared between KServe installs and used as they are.
-other="$($K get deploy -A -l control-plane=kserve-controller-manager -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {end}' 2>/dev/null)"
-if [ -n "$other" ]; then block "a KServe controller runs already: $other(two would act on the same models)"; else ok "no KServe controller runs yet"; fi
+other="$($K get deploy -A -l 'control-plane=kserve-controller-manager,app.kubernetes.io/part-of!=catalyx-kubeflow' -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {end}' 2>/dev/null)"
+if [ -n "$other" ]; then block "a KServe controller runs already: $other(two would act on the same models)"; else ok "no other KServe controller runs"; fi
 if has_crd clusterstoragecontainers.serving.kserve.io; then
   served="$($K get crd clusterstoragecontainers.serving.kserve.io -o jsonpath='{range .spec.versions[?(@.served==true)]}{.name} {end}' 2>/dev/null)"
   if grep -qw v1alpha1 <<< "$served"; then ok "clusterstoragecontainers.serving.kserve.io exists (another install): shared, used as it is"
@@ -64,12 +66,22 @@ compositecontrollers.metacontroller.k8s.io controllerrevisions.metacontroller.k8
 clusterservingruntimes.serving.kserve.io inferencegraphs.serving.kserve.io inferenceservices.serving.kserve.io
 localmodelcaches.serving.kserve.io localmodelnodegroups.serving.kserve.io localmodelnodes.serving.kserve.io
 servingruntimes.serving.kserve.io trainedmodels.serving.kserve.io"
-found=""; total=0; for c in $crds; do total=$((total + 1)); has_crd "$c" && found="$found $c"; done
-if [ -z "$found" ]; then ok "none of the $total CRDs Kubeflow brings exists yet (besides the shared one above)"; else block "these CRDs exist already (another Kubeflow, KServe, OpenShift AI or Argo Workflows?):$found"; fi
-for ns in kubeflow oauth2-proxy ai-platform-poc-kubeflow; do
-  if $K get namespace "$ns" >/dev/null 2>&1; then warn "namespace $ns exists already: what runs there?"; else ok "namespace $ns is free"; fi
+found=""; mine=0; total=0
+for c in $crds; do
+  total=$((total + 1)); has_crd "$c" || continue
+  if ours crd "$c"; then mine=$((mine + 1)); else found="$found $c"; fi
 done
-if $K get priorityclass workflow-controller >/dev/null 2>&1; then block "PriorityClass workflow-controller exists already"; else ok "PriorityClass workflow-controller is free"; fi
+if [ -n "$found" ]; then block "these CRDs exist already (another Kubeflow, KServe, OpenShift AI or Argo Workflows?):$found"
+elif [ "$mine" -gt 0 ]; then ok "$mine of the $total CRDs Kubeflow brings exist from an earlier apply (ours: apply continues), none of anyone else"
+else ok "none of the $total CRDs Kubeflow brings exists yet (besides the shared one above)"; fi
+for ns in kubeflow oauth2-proxy ai-platform-poc-kubeflow; do
+  if ! $K get namespace "$ns" >/dev/null 2>&1; then ok "namespace $ns is free"
+  elif ours namespace "$ns"; then ok "namespace $ns exists from an earlier apply (ours: apply continues)"
+  else warn "namespace $ns exists already: what runs there?"; fi
+done
+if ! $K get priorityclass workflow-controller >/dev/null 2>&1; then ok "PriorityClass workflow-controller is free"
+elif ours priorityclass workflow-controller; then ok "PriorityClass workflow-controller exists from an earlier apply (ours)"
+else block "PriorityClass workflow-controller exists already"; fi
 
 echo "== capacity (the first install uses about 6 GiB memory and 2 CPU (Kubeflow's measured use) and 40 GiB of volumes, plus Service Mesh and cert-manager)"
 if $K get nodes >/dev/null 2>&1; then
