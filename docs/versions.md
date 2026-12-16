@@ -19,3 +19,6 @@ Latest stable on 2026-12-14. Infrastructure pins live in `scripts/infra-k3s.sh`;
 | Inter font (`@fontsource-variable/inter`, OFL) | 5.3.0 | `web/package.json` |
 | Playwright | 1.66.0 | `tests/e2e/package.json` |
 | Helm (laptop) | v4.3.3 | installed |
+| Kubeflow (manifests) | v1.10.2 (Pipelines 2.5.0, notebooks and dashboard v1.10.0) | `scripts/install-kubeflow.sh` `UPSTREAM_REF` |
+| oauth2-proxy (Kubeflow sign-in) | v7.7.1 (`quay.io/oauth2-proxy/oauth2-proxy`) | Kubeflow's manifests |
+| SeaweedFS (Pipelines' artifact store) | 3.85 (`chrislusf/seaweedfs`) | Kubeflow's `experimental/seaweedfs` (D55) |

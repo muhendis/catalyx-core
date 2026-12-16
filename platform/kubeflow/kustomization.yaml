@@ -27,7 +27,7 @@ resources:
   - ../upstream/common/networkpolicies/base
   - ../upstream/common/kubeflow-roles/base
   - ../upstream/common/istio/kubeflow-istio-resources/base
-  - ../upstream/applications/pipeline/upstream/env/cert-manager/platform-agnostic-multi-user
+  - pipelines   # Pipelines with SeaweedFS instead of MinIO (pipelines/kustomization.yaml)
   - ../upstream/applications/centraldashboard/overlays/oauth2-proxy
   - ../upstream/applications/admission-webhook/upstream/overlays/cert-manager
   - ../upstream/applications/jupyter/jupyter-web-app/upstream/overlays/istio

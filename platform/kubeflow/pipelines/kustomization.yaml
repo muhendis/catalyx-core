@@ -1,0 +1,76 @@
+# Kubeflow Pipelines with SeaweedFS as its artifact store, instead of MinIO.
+#
+# Why: the MinIO image of Kubeflow 1.10 (gcr.io/ml-pipeline/minio:RELEASE.2019-08-14T20-37-41Z-license-compliance)
+# no longer exists, and MinIO stopped publishing community images. Kubeflow made SeaweedFS (Apache 2.0) its
+# artifact store in 1.11; 1.10.2 ships it as experimental/seaweedfs, built for this Pipelines release (2.5).
+# SeaweedFS speaks S3 behind the same Service minio-service:9000, with the same Secret
+# mlpipeline-minio-artifact (written by scripts/install-kubeflow.sh with random keys), and its profile
+# controller gives every profile its own S3 user that may read and write only private-artifacts/<profile>/
+# and shared/.
+#
+# On top of the upstream overlay, from Kubeflow 1.11's version of it:
+#   - the bucket and the admin user are made by a postStart hook in the SeaweedFS pod, not by the Job
+#     init-seaweedfs: in kubeflow, Istio injects its proxy into every pod, and a Job pod with the proxy
+#     never completes;
+#   - fsGroup, so the data volume is writable by the image's user on OpenShift (nonroot-v2 sets none).
+# Removed: the MinIO Deployment and its PVC (no image), and a copy of the NetworkPolicy
+# default-allow-same-namespace that common/networkpolicies already has.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../upstream/experimental/seaweedfs/istio
+
+patches:
+  - target: { kind: Deployment, name: minio }
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: minio, namespace: kubeflow }
+  - target: { kind: PersistentVolumeClaim, name: minio-pvc }
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: { name: minio-pvc, namespace: kubeflow }
+  - target: { kind: NetworkPolicy, name: default-allow-same-namespace }
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: { name: default-allow-same-namespace, namespace: kubeflow }
+  - target: { kind: Job, name: init-seaweedfs }
+    patch: |-
+      $patch: delete
+      apiVersion: batch/v1
+      kind: Job
+      metadata: { name: init-seaweedfs, namespace: kubeflow }
+  - target: { kind: Deployment, name: seaweedfs }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: seaweedfs, namespace: kubeflow }
+      spec:
+        template:
+          spec:
+            securityContext:
+              fsGroup: 1001
+              fsGroupChangePolicy: OnRootMismatch
+            containers:
+              - name: seaweedfs
+                envFrom:
+                  - secretRef: { name: mlpipeline-minio-artifact }
+                lifecycle:
+                  postStart:
+                    exec:
+                      command:
+                        - /bin/sh
+                        - -ec
+                        - |
+                          for i in $(seq 1 120); do
+                            wget -q --spider http://127.0.0.1:8333/status && break
+                            sleep 2
+                          done
+                          echo "s3.bucket.create --name mlpipeline" | /usr/bin/weed shell || true
+                          echo "s3.configure -user kubeflow-admin -access_key $accesskey -secret_key $secretkey -actions Admin -apply" | /usr/bin/weed shell

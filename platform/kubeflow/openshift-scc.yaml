@@ -1,4 +1,4 @@
-# OpenShift: some Pipelines pods run as fixed non-root UIDs (1000, MySQL 999), and Istio may give the
+# OpenShift: some Pipelines pods run as fixed non-root UIDs (1000, MySQL 999, SeaweedFS 1001), and Istio may give the
 # Kubeflow gateway its proxy UID (1337); restricted-v2 refuses them. Instead of anyuid or privileged for the namespace, these service accounts
 # get Red Hat's built-in nonroot-v2: any UID except root, no privilege escalation, all capabilities
 # dropped. Nothing else in the cluster changes.
@@ -26,3 +26,4 @@ subjects:
   - { kind: ServiceAccount, name: ml-pipeline-visualizationserver, namespace: kubeflow }
   - { kind: ServiceAccount, name: mysql, namespace: kubeflow }
   - { kind: ServiceAccount, name: meta-controller-service, namespace: kubeflow }
+  - { kind: ServiceAccount, name: seaweedfs, namespace: kubeflow }   # SeaweedFS, UID 1001 (pipelines/)

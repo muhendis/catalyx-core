@@ -24,7 +24,7 @@ New objects:
 | Where | What |
 | --- | --- |
 | Cluster | 16 CRDs (notebooks, profiles, pod defaults, Pipelines, Argo Workflows, Metacontroller; none exists before), 38 ClusterRoles and 14 bindings (no aggregation into the built-in admin, edit and view roles), 2 webhooks (only on Kubeflow's own namespaces and objects), PriorityClass `workflow-controller`, namespaces `kubeflow` and `oauth2-proxy` |
-| `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and MinIO, 2 PVCs on the default StorageClass, Secrets `mysql-secret` and `mlpipeline-minio-artifact`), profile controller, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 13 accounts whose pods run as fixed non-root UIDs (Pipelines, Metacontroller, the gateway) |
+| `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and SeaweedFS as the artifact store, 2 PVCs on the default StorageClass, Secrets `mysql-secret` and `mlpipeline-minio-artifact`), profile controller, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 14 accounts whose pods run as fixed non-root UIDs (Pipelines, SeaweedFS, Metacontroller, the gateway) |
 | `oauth2-proxy` | oauth2-proxy (2 replicas), Secret `catalyx-kubeflow-oidc`, Ingress `catalyx-kubeflow` |
 | `ai-platform-poc-kubeflow` | The profile: where notebooks and pipeline runs live. Owner: one Catalyx user. Also `istio-cni` and `nonroot-v2` for `default-editor` (notebooks run as the image's user 1000) |
 
@@ -64,7 +64,7 @@ changes a password a database was created with.
 | --- | --- | --- |
 | `oauth2-proxy/catalyx-kubeflow-oidc` | `client-secret`, `cookie-secret` | The Catalyx Secret's `kubeflow-client-secret`; a random cookie secret |
 | `kubeflow/mysql-secret` | `username`, `password` | `root` and a random password: MySQL sets it when it creates its data directory, Pipelines and ML Metadata log in with it |
-| `kubeflow/mlpipeline-minio-artifact` | `accesskey`, `secretkey` | Random: the artifact store, Pipelines, Argo and every profile use them |
+| `kubeflow/mlpipeline-minio-artifact` | `accesskey`, `secretkey` | Random: SeaweedFS's admin user, which Pipelines, Argo and the Pipelines profile controller use. Each profile gets its own S3 user from that controller, limited to its own artifacts |
 
 Kubeflow's own manifests hold public defaults for the last two (MySQL `root` without a password,
 `minio`/`minio123`); the overlay leaves them out and MySQL takes its root password from the Secret. To read
@@ -83,8 +83,8 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://$H/pipeline/   # 403
 ## Not yet
 
 - **Models (KServe):** a second step, once we know who owns the KServe already on the cluster.
-- **One artifact store for all profiles:** Kubeflow copies its credentials into every profile namespace,
-  so members of any profile can read every profile's pipeline artifacts.
+- **Artifact store:** one SeaweedFS pod on a 5 GiB PVC, no backup yet. It replaces MinIO, whose image
+  no longer exists (D55).
 - **Idle notebooks are not stopped** (culling is off): stop notebooks with GPUs when done.
 - **Sign-out** ends the Kubeflow session only; the Keycloak session stays, so the next sign-in needs no
   password.

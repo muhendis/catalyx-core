@@ -443,7 +443,7 @@ flowchart TD
 flowchart TD
   start["install-kubeflow.sh plan|apply host identity owner"] --> fetch["Upstream manifests v1.10.2<br/>→ platform/upstream (git, exact tag)"]
   fetch --> env["cluster.env: KUBEFLOW_HOST, IDENTITY_HOST"]
-  env --> build["kustomize platform/kubeflow<br/>→ platform/kubeflow-rendered.yaml (238 objects)"]
+  env --> build["kustomize platform/kubeflow<br/>→ platform/kubeflow-rendered.yaml (243 objects)"]
   build --> checks{"Cluster admin? istiod? cert-manager?<br/>Catalyx Secret has kubeflow-client-secret?"}
   checks -- "no" --> stop1["Stop: says what is missing"]
   checks -- "yes" --> list["List objects per kind and namespace<br/>Cluster-wide objects that exist and are not ours"]
