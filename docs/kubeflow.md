@@ -212,10 +212,11 @@ Remove the test model with `oc -n ai-platform-poc-kubeflow delete inferenceservi
 
 ### 13. Example: a scikit-learn model without a GPU
 
-[`platform/kubeflow/examples/sklearn-iris.yaml`](../platform/kubeflow/examples/sklearn-iris.yaml): KServe's
-iris classifier, a few kilobytes from KServe's public bucket (`storage.googleapis.com`), ready in a minute
-or two. It proves KServe, the model download and the access rule without a GPU, so it can also be run
-right after step 8.
+[`platform/kubeflow/examples/sklearn-iris.yaml`](../platform/kubeflow/examples/sklearn-iris.yaml): an iris
+classifier that the pod trains when it starts, from the data that ships with scikit-learn, served by KServe's
+own scikit-learn server image. Nothing is downloaded but that image (`docker.io/kserve/sklearnserver`), so it
+works without the internet and without a GPU, and can also be run right after step 8. A real model is not
+trained at start: it is stored once (S3, a PVC) and given as `storageUri`.
 
 ```bash
 oc apply -f platform/kubeflow/examples/sklearn-iris.yaml
