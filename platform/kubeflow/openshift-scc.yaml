@@ -1,7 +1,9 @@
-# OpenShift: some Pipelines pods run as fixed non-root UIDs (1000, MySQL 999, SeaweedFS 1001), and Istio may give the
-# Kubeflow gateway its proxy UID (1337); restricted-v2 refuses them. Instead of anyuid or privileged for the namespace, these service accounts
-# get Red Hat's built-in nonroot-v2: any UID except root, no privilege escalation, all capabilities
-# dropped. Nothing else in the cluster changes.
+# OpenShift: some Pipelines pods run as fixed non-root UIDs (1000, MySQL 999, SeaweedFS 1001), and the
+# cluster's Istio (upstream, not OpenShift Service Mesh) runs its proxy and istio-validation containers
+# as UID 1337 in every pod it injects; restricted-v2 refuses both ("runAsUser: Invalid value: 1337").
+# Instead of anyuid or privileged for the namespace, the service accounts of those pods get Red Hat's
+# built-in nonroot-v2: any UID except root, no privilege escalation, all capabilities dropped. Nothing
+# else in the cluster changes. Every account whose pods get the proxy must be here (static-checks.sh).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
@@ -28,3 +30,10 @@ subjects:
   - { kind: ServiceAccount, name: meta-controller-service, namespace: kubeflow }
   - { kind: ServiceAccount, name: seaweedfs, namespace: kubeflow }   # SeaweedFS, UID 1001 (pipelines/)
   - { kind: ServiceAccount, name: kserve-models-web-app, namespace: kubeflow }   # KServe's UI, UID 1000
+  # Istio's proxy (UID 1337) only; the apps themselves take any UID
+  - { kind: ServiceAccount, name: centraldashboard, namespace: kubeflow }
+  - { kind: ServiceAccount, name: jupyter-web-app-service-account, namespace: kubeflow }
+  - { kind: ServiceAccount, name: notebook-controller-service-account, namespace: kubeflow }
+  - { kind: ServiceAccount, name: profiles-controller-service-account, namespace: kubeflow }
+  - { kind: ServiceAccount, name: argo, namespace: kubeflow }   # workflow-controller
+  - { kind: ServiceAccount, name: kserve-localmodel-controller-manager, namespace: kubeflow }

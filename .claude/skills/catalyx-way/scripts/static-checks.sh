@@ -72,6 +72,39 @@ lodd=""; for k in $lkinds; do [[ " $std " == *" $k "* ]] || lodd="$lodd $k"; don
 [ -z "$lodd" ] && ok "only standard kinds ($lkinds)" || bad "non-standard kinds:$lodd"
 if grep -Eq '^\s*(runAsUser|fsGroup):' <<<"$lrendered"; then bad "a fixed runAsUser/fsGroup is rendered by default"; else ok "no fixed UID/fsGroup by default"; fi
 
+echo "== platform/kubeflow (only with the upstream manifests in platform/upstream: install-kubeflow.sh plan fetches them)"
+if [ -d "$ROOT/platform/upstream/.git" ] && command -v kubectl >/dev/null; then
+  if [ -f "$ROOT/platform/kubeflow/cluster.env" ]; then kenv=""; else kenv="$ROOT/platform/kubeflow/cluster.env"
+    printf 'KUBEFLOW_HOST=kubeflow.example.com\nIDENTITY_HOST=id.example.com\n' > "$kenv"; fi
+  if kubectl kustomize "$ROOT/platform/kubeflow" > "$CHECK_DIR/kubeflow.yaml" 2>/dev/null; then
+    ok "renders ($(grep -c '^kind:' "$CHECK_DIR/kubeflow.yaml") objects)"
+    # OpenShift: a pod Istio injects runs its proxy as UID 1337, which restricted-v2 refuses; its service
+    # account needs nonroot-v2 (platform/kubeflow/openshift-scc.yaml), or the pod is never created.
+    missing="$(python3 -I - "$CHECK_DIR/kubeflow.yaml" <<'PY'
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+granted = {(s.get("namespace"), s["name"]) for d in docs if d["kind"] == "RoleBinding"
+           and d["roleRef"]["name"] == "system:openshift:scc:nonroot-v2" for s in d.get("subjects", [])}
+injected = {d["metadata"]["name"] for d in docs if d["kind"] == "Namespace"
+            and d["metadata"].get("labels", {}).get("istio-injection") == "enabled"}
+for d in docs:
+    if d["kind"] not in ("Deployment", "StatefulSet"): continue
+    ns, t = d["metadata"].get("namespace"), d["spec"]["template"]
+    flag = t["metadata"].get("labels", {}).get("sidecar.istio.io/inject", t["metadata"].get("annotations", {}).get("sidecar.istio.io/inject"))
+    sa = t["spec"].get("serviceAccountName", "default")
+    if flag != "false" and (ns in injected or flag == "true") and (ns, sa) not in granted:
+        print(f"{ns}/{d['metadata']['name']} (account {sa})", end=" ")
+PY
+)"
+    [ -z "$missing" ] && ok "every pod with Istio's proxy may run as UID 1337 (nonroot-v2)" || bad "Istio's proxy would be refused on OpenShift: $missing"
+  else
+    bad "renders"; kubectl kustomize "$ROOT/platform/kubeflow" 2>&1 | tail -3
+  fi
+  [ -n "$kenv" ] && unlink "$kenv"
+else
+  echo "  skip  no platform/upstream or no kubectl"
+fi
+
 echo "== gateway (Envoy validates its rendered config, as an arbitrary UID like OpenShift's)"
 gw_image="$(helm template catalyx "$CHART" -n ai-platform-poc "${SET[@]}" --show-only templates/gateway.yaml 2>/dev/null | awk '/^ +image:/{print $2; exit}')"
 for tu in false true; do
