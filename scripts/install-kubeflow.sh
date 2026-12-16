@@ -96,6 +96,14 @@ done
   || die "Secret $CATALYX_SECRET not found in $CATALYX_NAMESPACE (CATALYX_NAMESPACE / CATALYX_SECRET)"
 [ -n "$("$K" -n "$CATALYX_NAMESPACE" get secret "$CATALYX_SECRET" -o jsonpath='{.data.kubeflow-client-secret}')" ] \
   || die "Secret $CATALYX_SECRET has no kubeflow-client-secret: install Catalyx with --set hosts.kubeflow=$HOST first"
+# Kubeflow's public defaults (root without a password, minio/minio123), written by an install from before
+# the random credentials: a rerun keeps a Secret's values, and MySQL keeps the password its data was
+# created with, so they have to be reset with Pipelines' data (docs/kubeflow.md#reset-pipelines-data).
+decode() { "$K" -n kubeflow get secret "$1" -o jsonpath="{.data.$2}" 2>/dev/null | base64 -d 2>/dev/null || true; }
+if "$K" -n kubeflow get secret mysql-secret >/dev/null 2>&1 && [ -z "$(decode mysql-secret password)" ] \
+   || [ "$(decode mlpipeline-minio-artifact accesskey)/$(decode mlpipeline-minio-artifact secretkey)" = minio/minio123 ]; then
+  die "kubeflow/mysql-secret or mlpipeline-minio-artifact holds Kubeflow's public defaults (an earlier install): reset Pipelines' data first, docs/kubeflow.md section 'Reset Pipelines' data'"
+fi
 
 log "what would be created (kind, namespace: count)"
 objects "$RENDERED" | awk '{c[$1" "($2=="-"?"(cluster)":$2)]++} END{for(x in c) printf "    %-50s %d\n", x, c[x]}' | sort
@@ -183,6 +191,7 @@ secret oauth2-proxy catalyx-kubeflow-oidc "client-secret=$client" "cookie-secret
 # stays. MinIO of this release takes access keys of 3-20 and secret keys of 8-40 characters.
 log "Secrets mysql-secret and mlpipeline-minio-artifact in kubeflow (random, kept on a rerun)"
 db="$(current kubeflow mysql-secret password)"
+fresh=""; [ -n "$db" ] || fresh=1
 secret kubeflow mysql-secret "username=root" "password=${db:-$(random_hex 16)}"
 ak="$(current kubeflow mlpipeline-minio-artifact accesskey)"; sk="$(current kubeflow mlpipeline-minio-artifact secretkey)"
 secret kubeflow mlpipeline-minio-artifact "accesskey=${ak:-$(random_hex 8)}" "secretkey=${sk:-$(random_hex 16)}"
@@ -212,6 +221,12 @@ if [ -n "$stale" ]; then
     if [ "$ns" = - ]; then "$K" delete "$obj" --ignore-not-found --wait=false
     else "$K" -n "$ns" delete "$obj" --ignore-not-found --wait=false; fi
   done <<< "$stale"
+fi
+# New credentials while Pipelines runs already (after a reset): its pods read them at start, so restart them.
+if [ -n "$fresh" ]; then
+  for d in cache-server kubeflow-pipelines-profile-controller metadata-grpc-deployment ml-pipeline ml-pipeline-ui; do
+    "$K" -n kubeflow rollout restart "deploy/$d" >/dev/null 2>&1 || true
+  done
 fi
 log "waiting for the pods (up to 20 min: images are pulled the first time)"
 "$K" -n oauth2-proxy wait --for=condition=Available deploy --all --timeout=10m

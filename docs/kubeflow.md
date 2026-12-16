@@ -239,6 +239,24 @@ Kubeflow's own manifests hold public defaults for the last two (MySQL `root` wit
 `minio`/`minio123`); the overlay leaves them out and MySQL takes its root password from the Secret. To read
 one: `oc -n kubeflow get secret mysql-secret -o jsonpath='{.data.password}' | base64 -d`.
 
+## Reset Pipelines' data
+
+Only for an install whose Pipelines Secrets hold Kubeflow's public defaults (MySQL's root without a
+password, `minio`/`minio123`): an `apply` from before the random credentials. `plan` and `apply` stop
+with `holds Kubeflow's public defaults`, and `ml-pipeline` restarts forever (MySQL refuses the new password:
+it keeps the one its data was created with). This **deletes all Pipelines runs, experiments and artifacts**
+(MySQL and SeaweedFS volumes); notebooks and models are not touched.
+
+```bash
+oc -n kubeflow delete deploy mysql seaweedfs                       # apply makes them again
+oc -n kubeflow delete pvc mysql-pv-claim seaweedfs-pvc
+oc -n kubeflow delete secret mysql-secret mlpipeline-minio-artifact
+oc -n kubeflow get pvc                                             # wait until both are gone
+scripts/install-kubeflow.sh apply $H $ID $OWNER                    # new volumes, new random credentials
+```
+
+`apply` restarts the Pipelines pods that read the credentials when it writes new ones.
+
 ## Not yet
 
 - **Models in Catalyx:** models are made with `oc` or the *KServe Endpoints* page and registered in LiteLLM by
