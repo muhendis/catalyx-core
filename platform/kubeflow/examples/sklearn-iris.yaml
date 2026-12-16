@@ -1,0 +1,19 @@
+# A first model without a GPU: KServe's iris classifier (scikit-learn), from KServe's public example
+# bucket. Standard mode (D56): KServe makes a Deployment and the Service sklearn-iris-predictor; only
+# LiteLLM's namespace may connect to it (catalyx-models-from-litellm). docs/kubeflow.md, step 13.
+#
+#   oc apply -f platform/kubeflow/examples/sklearn-iris.yaml
+#   oc -n ai-platform-poc-kubeflow delete inferenceservice sklearn-iris      # when done
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: sklearn-iris
+  namespace: ai-platform-poc-kubeflow
+spec:
+  predictor:
+    model:
+      modelFormat: { name: sklearn }
+      storageUri: gs://kfserving-examples/models/sklearn/1.0/model
+      resources:
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { cpu: "1", memory: 1Gi }

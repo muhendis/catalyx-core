@@ -119,8 +119,10 @@ It is not in Git; read it or hand it to whoever approves changes on the cluster.
 scripts/install-kubeflow.sh apply $H $ID $OWNER
 ```
 
-It runs the checks of step 5 again, stops if a cluster-wide object exists that is not ours, and asks you to
-type `yes`. Then, in this order:
+Paste this line alone and type `yes` by hand when asked: the question reads the next line of the terminal,
+so a line pasted after it is taken as the answer (`stopped, nothing was changed`). It runs the checks of
+step 5 again, stops if a cluster-wide object exists that is not ours, and asks you to type `yes`. Then, in
+this order:
 
 | Output | What happens | Time |
 | --- | --- | --- |
@@ -140,7 +142,7 @@ Running `apply` again is safe at any point: it continues where it stopped and ke
 oc -n oauth2-proxy get pods,ingress      # 2 oauth2-proxy pods Running, Ingress catalyx-kubeflow with host $H
 oc -n kubeflow get pods                  # all Running; 2/2 where Istio added its proxy
 oc -n kubeflow get deploy kserve-controller-manager kserve-models-web-app   # both 1/1 available
-oc -n kubeflow get pods | grep -v -e Running -e NAME    # must print nothing
+oc -n kubeflow get pods | grep -v -e Running -e Completed -e NAME    # must print nothing
 curl -sk -o /dev/null -w '%{http_code}\n' https://$H/            # 403: the sign-in page (not signed in)
 curl -sk -o /dev/null -w '%{http_code}\n' https://$H/pipeline/   # 403
 ```
@@ -208,6 +210,31 @@ curl -sk $L/v1/chat/completions -H "Authorization: Bearer $MK" -H 'Content-Type:
 Programs get their own LiteLLM key for the model ([litellm.md](litellm.md#use-it)), never the master key.
 Remove the test model with `oc -n ai-platform-poc-kubeflow delete inferenceservice qwen-small`.
 
+### 13. Example: a scikit-learn model without a GPU
+
+[`platform/kubeflow/examples/sklearn-iris.yaml`](../platform/kubeflow/examples/sklearn-iris.yaml): KServe's
+iris classifier, a few kilobytes from KServe's public bucket (`storage.googleapis.com`), ready in a minute
+or two. It proves KServe, the model download and the access rule without a GPU, so it can also be run
+right after step 8.
+
+```bash
+oc apply -f platform/kubeflow/examples/sklearn-iris.yaml
+oc -n ai-platform-poc-kubeflow get inferenceservice sklearn-iris -w      # READY True
+```
+
+Only `ai-platform-poc-litellm` may connect to models, so call it from the LiteLLM pod (its image has
+Python; nothing new is started). It is not a language model, so it is not registered in LiteLLM:
+
+```bash
+oc -n ai-platform-poc-litellm exec deploy/catalyx-litellm -- python -c "
+import json, urllib.request
+u = 'http://sklearn-iris-predictor.ai-platform-poc-kubeflow.svc.cluster.local/v1/models/sklearn-iris:predict'
+d = json.dumps({'instances': [[6.8, 2.8, 4.8, 1.4], [6.0, 3.4, 4.5, 1.6]]}).encode()
+print(urllib.request.urlopen(urllib.request.Request(u, data=d, headers={'Content-Type': 'application/json'})).read().decode())"
+# {"predictions":[1,1]}
+oc -n ai-platform-poc-kubeflow delete inferenceservice sklearn-iris
+```
+
 ### If a step fails
 
 | Where | What you see | What to do |
@@ -218,11 +245,15 @@ Remove the test model with `oc -n ai-platform-poc-kubeflow delete inferenceservi
 | 5, 7 | `you may not create …` | Log in as a cluster admin |
 | 7 | `a field belongs to another owner` | Stop. Nothing of theirs was overwritten. The lines before it name each object and the manager that owns the field (found with a dry run, which changes nothing); send them |
 | 7 | `apply did not finish` | Read the last lines it prints, fix, run `apply` again |
+| 7 | `stopped, nothing was changed` right after the question | The answer was not `yes`, often a line pasted after the command. Paste the `apply` line alone and type `yes` |
+| 7 | `holds Kubeflow's public defaults` | An earlier install from before the random credentials: [Reset Pipelines' data](#reset-pipelines-data) |
 | 7 | `timed out waiting` | `oc -n kubeflow get pods \| grep -v Running`, then `oc -n kubeflow describe pod <pod>` for the one that is stuck (`ImagePullBackOff`: the registry cannot be reached; `Pending`: no node or no storage), fix, run `apply` again |
+| 7, 8 | A Deployment `0/1` with no pod | `oc -n kubeflow get rs` and the ReplicaSet's message. `runAsUser: Invalid value: 1337`: its account lacks `nonroot-v2` for Istio's proxy (`platform/kubeflow/openshift-scc.yaml`) |
+| 8 | `ml-pipeline` in `CrashLoopBackOff`, its log ends at `Initializing DB client` | MySQL refuses the password. `oc -n kubeflow exec deploy/mysql -c mysql -- mysql -uroot -e 'select 1'` works: MySQL was created without a password by an earlier install; [Reset Pipelines' data](#reset-pipelines-data) |
 | 9 | Keycloak says *Invalid parameter: redirect_uri* | Step 3: the client `kubeflow` has another address |
 | 9 | `403` after signing in | The user is not owner or contributor of the profile (step 10) |
-| 12 | The InferenceService stays not ready | `oc -n ai-platform-poc-kubeflow describe inferenceservice qwen-small`, then the pod's logs: `storage-initializer` (the download), `kserve-container` (the server). `Pending`: no free GPU |
-| 12 | LiteLLM answers 500 with a connection error | The model's pods are not ready, or the call does not come from `ai-platform-poc-litellm` (NetworkPolicy `catalyx-models-from-litellm`) |
+| 12, 13 | The InferenceService stays not ready | `oc -n ai-platform-poc-kubeflow describe inferenceservice <name>`, then the pod's logs: `storage-initializer` (the download), `kserve-container` (the server). `Pending`: no free GPU |
+| 12, 13 | LiteLLM answers 500, or the call from its pod a connection error | The model's pods are not ready, or the call does not come from `ai-platform-poc-litellm` (NetworkPolicy `catalyx-models-from-litellm`) |
 
 ## Secrets
 
@@ -241,10 +272,10 @@ one: `oc -n kubeflow get secret mysql-secret -o jsonpath='{.data.password}' | ba
 
 ## Reset Pipelines' data
 
-Only for an install whose Pipelines Secrets hold Kubeflow's public defaults (MySQL's root without a
+Only for an install whose Pipelines Secrets hold, or held, Kubeflow's public defaults (MySQL's root without a
 password, `minio`/`minio123`): an `apply` from before the random credentials. `plan` and `apply` stop
-with `holds Kubeflow's public defaults`, and `ml-pipeline` restarts forever (MySQL refuses the new password:
-it keeps the one its data was created with). This **deletes all Pipelines runs, experiments and artifacts**
+with `holds Kubeflow's public defaults`; or, when a later `apply` already wrote a random password,
+`ml-pipeline` restarts forever because MySQL refuses it (MySQL keeps the password its data was created with). This **deletes all Pipelines runs, experiments and artifacts**
 (MySQL and SeaweedFS volumes); notebooks and models are not touched.
 
 ```bash
