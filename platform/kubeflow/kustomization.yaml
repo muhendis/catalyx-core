@@ -106,6 +106,30 @@ patches:
       - { op: replace, path: /spec/jwtRules/0/issuer, value: "https://PATCH_ME/realms/catalyx" }
       - { op: add, path: /spec/jwtRules/0/jwksUri, value: "http://catalyx-keycloak.ai-platform-poc.svc.cluster.local:8080/realms/catalyx/protocol/openid-connect/certs" }
       - { op: add, path: /spec/jwtRules/0/audiences, value: [kubeflow] }
+  # KServe in Standard mode (RawDeployment: a Deployment and a Service per model), since Knative is not
+  # installed; upstream defaults to Serverless. No Ingress per model: models are reached inside the
+  # cluster, through LiteLLM (D50), never published on their own.
+  - target: { kind: ConfigMap, name: inferenceservice-config }
+    patch: |-
+      - op: replace
+        path: /data/deploy
+        value: '{"defaultDeploymentMode": "RawDeployment"}'
+      - op: replace
+        path: /data/ingress
+        value: |-
+          {
+            "enableGatewayApi": false,
+            "kserveIngressGateway": "kserve/kserve-ingress-gateway",
+            "ingressGateway": "kubeflow/kubeflow-gateway",
+            "localGateway": "knative-serving/knative-local-gateway",
+            "localGatewayService": "knative-local-gateway.istio-system.svc.cluster.local",
+            "ingressDomain": "example.com",
+            "ingressClassName": "istio",
+            "domainTemplate": "{{ .Name }}-{{ .Namespace }}.{{ .IngressDomain }}",
+            "urlScheme": "http",
+            "disableIstioVirtualHost": false,
+            "disableIngressCreation": true
+          }
   # No Dex: nothing under /dex is left open.
   - target: { kind: AuthorizationPolicy, name: istio-ingressgateway-oauth2-proxy }
     patch: |-
