@@ -10,7 +10,7 @@ behind each picture are in [architecture.md](architecture.md), [gateway.md](gate
 | 9-10 | The AI platform: the three parts, one sign-in, the Keycloak clients the Catalyx chart keeps |
 | 11-12 | LiteLLM: admin sign-in, a program calling a model |
 | 13-15 | Kubeflow: sign-in, where a request is refused, starting a notebook |
-| 16-18 | Installing on OpenShift, Kubeflow's install script, the next step for models |
+| 16-18 | Installing on OpenShift, Kubeflow's install script, a model from KServe through LiteLLM |
 
 ## 1. The parts
 
@@ -341,7 +341,7 @@ sequenceDiagram
   end
 ```
 
-Models from Kubeflow (KServe) join this list in the next step (picture 18).
+Models served by KServe in Kubeflow are added the same way (picture 18).
 
 ## 13. Signing in to Kubeflow
 
@@ -385,9 +385,9 @@ flowchart TD
   jwt -- "invalid" --> e401b["401"]
   jwt -- "none" --> e403a["403 RBAC: access denied"]
   jwt -- "valid" --> route{"Path"}
-  route -- "/, /jupyter/, /pipeline" --> app{"The app: request from<br/>kubeflow-ingressgateway?"}
+  route -- "/, /jupyter/, /pipeline, /kserve-endpoints/" --> app{"The app: request from<br/>kubeflow-ingressgateway?"}
   app -- "no" --> e403b["403"]
-  app -- "yes" --> ok1["Dashboard, notebooks page, Pipelines UI"]
+  app -- "yes" --> ok1["Dashboard, notebooks page,<br/>Pipelines UI, models page"]
   route -- "/notebook/ns/name/" --> prof{"Profile policy:<br/>owner or contributor?"}
   prof -- "no" --> e403c["403"]
   prof -- "yes" --> ok2["The notebook"]
@@ -443,36 +443,51 @@ flowchart TD
 flowchart TD
   start["install-kubeflow.sh plan|apply host identity owner"] --> fetch["Upstream manifests v1.10.2<br/>→ platform/upstream (git, exact tag)"]
   fetch --> env["cluster.env: KUBEFLOW_HOST, IDENTITY_HOST"]
-  env --> build["kustomize platform/kubeflow<br/>→ platform/kubeflow-rendered.yaml (243 objects)"]
+  env --> build["kustomize platform/kubeflow<br/>→ platform/kubeflow-rendered.yaml (304 objects)"]
   build --> checks{"Cluster admin? istiod? cert-manager?<br/>Catalyx Secret has kubeflow-client-secret?"}
   checks -- "no" --> stop1["Stop: says what is missing"]
-  checks -- "yes" --> list["List objects per kind and namespace<br/>Cluster-wide objects that exist and are not ours"]
+  checks -- "yes" --> list["List objects per kind and namespace<br/>Cluster-wide objects that exist and are not ours<br/>(KServe's shared two: SHARED, used as they are)"]
   list --> plan{"plan?"}
   plan -- "yes" --> done1["Stop: nothing changed"]
   plan -- "apply" --> exists{"Any cluster-wide object<br/>that is not ours?"}
   exists -- "yes" --> stop2["Stop: find its owner first"]
   exists -- "no" --> yes{"Typed yes?"}
   yes -- "no" --> stop3["Stop: nothing changed"]
-  yes -- "yes" --> a1["Namespaces and CRDs, wait until Established"]
+  yes -- "yes" --> a1["Namespaces and CRDs (without the shared ones),<br/>wait until Established"]
   a1 --> a2["Secrets, each value kept if it exists, else random:<br/>catalyx-kubeflow-oidc (client secret from Catalyx, cookie)<br/>mysql-secret, mlpipeline-minio-artifact"]
-  a2 --> a3["Everything else, server-side apply<br/>up to 10 tries 20 s apart"]
+  a2 --> a3["Everything else, server-side apply<br/>up to 30 tries 20 s apart"]
   a3 -- "a field another owner manages" --> stop4["Stop: nothing of theirs overwritten"]
   a3 --> a4["Wait for the Deployments"]
-  a4 --> a5["Profile ai-platform-poc-kubeflow (owner email)<br/>+ istio-cni + nonroot-v2 for default-editor"]
+  a4 --> a5["Profile ai-platform-poc-kubeflow (owner email)<br/>+ istio-cni + nonroot-v2 + catalyx-models-from-litellm"]
   a5 --> ready["Ready: open https://kubeflow-…"]
 ```
 
 Running `apply` again after a fix picks up where it stopped: server-side apply changes only what differs.
 
-## 18. Next: models from Kubeflow through LiteLLM
+## 18. A model from KServe through LiteLLM
 
-Not built yet (D50, D54): it waits for a decision on the KServe already on the cluster.
+KServe in Standard mode (D56): a model is a Deployment and a Service in the profile, with no address of its
+own; only LiteLLM may reach it.
 
 ```mermaid
-flowchart LR
-  dev([Developer]) -- "publish a model" --> cat["Catalyx<br/>(catalyx-model-host)"]
-  cat -. "InferenceService in the profile" .-> ks["KServe model<br/>ai-platform-poc-kubeflow"]
-  cat -. "/model/new" .-> litellm["LiteLLM"]
-  program([Program]) -- "LiteLLM key" --> litellm
-  litellm -. "only LiteLLM may reach<br/>model pods" .-> ks
+sequenceDiagram
+  autonumber
+  participant U as Contributor of the profile
+  participant KS as KServe (kubeflow)
+  participant M as Model pods (ai-platform-poc-kubeflow)
+  participant A as LiteLLM admin
+  participant L as LiteLLM (ai-platform-poc-litellm)
+  participant P as Program
+
+  U->>KS: InferenceService (KServe Endpoints page or oc apply): format, storageUri, GPU
+  KS->>M: Deployment, Service name-predictor, autoscaler (no Ingress, no Knative)
+  Note over M: storage initializer downloads the model, then the server starts
+  A->>L: /model/new, api_base http://name-predictor.ai-platform-poc-kubeflow.svc.cluster.local/openai/v1
+  P->>L: /v1/chat/completions with its LiteLLM key
+  L->>M: OpenAI-compatible call inside the cluster
+  Note over M: NetworkPolicy catalyx-models-from-litellm:<br/>only pods of ai-platform-poc-litellm connect
+  M-->>L: Answer
+  L-->>P: Answer, spend logged against the key
 ```
+
+Later, Catalyx does the first and fourth steps from its own screens, behind `catalyx-model-host`.

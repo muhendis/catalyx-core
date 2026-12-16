@@ -21,7 +21,8 @@
 #         and nonroot-v2 for its default-editor account (notebook and pipeline pods).
 #
 # Settings (environment): CATALYX_NAMESPACE (ai-platform-poc), CATALYX_SECRET (catalyx-secrets: the
-# Secret with kubeflow-client-secret), PROFILE (ai-platform-poc-kubeflow), KUBECTL (kubectl or oc).
+# Secret with kubeflow-client-secret), PROFILE (ai-platform-poc-kubeflow), LITELLM_NAMESPACE
+# (ai-platform-poc-litellm: the only namespace that may call models), KUBECTL (kubectl or oc).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OVERLAY="$ROOT/platform/kubeflow"
@@ -34,6 +35,7 @@ K="${KUBECTL:-kubectl}"
 CATALYX_NAMESPACE="${CATALYX_NAMESPACE:-ai-platform-poc}"
 CATALYX_SECRET="${CATALYX_SECRET:-catalyx-secrets}"
 PROFILE="${PROFILE:-ai-platform-poc-kubeflow}"
+LITELLM_NAMESPACE="${LITELLM_NAMESPACE:-ai-platform-poc-litellm}"
 LABEL="app.kubernetes.io/part-of=catalyx-kubeflow"
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -64,6 +66,21 @@ objects() {
        /^---/{out(); next} /^kind:/{k=$2} /^metadata:/{m=1; next} /^[^ ]/{m=0}
        m && /^  name:/{nm=$2} m && /^  namespace:/{n=$2} END{out()}' "$1"
 }
+# Cluster-wide KServe objects that several KServe installs share (D56): one that exists and is not ours is
+# used as it is and left out of the apply. Its CRD must serve v1alpha1, the version KServe 0.15 reads.
+SHARED="CustomResourceDefinition/clusterstoragecontainers.serving.kserve.io ClusterStorageContainer/default"
+# without <file> [kind/name...]: the file's objects except those
+without() {
+  local f="$1"; shift
+  awk -v skip="$*" 'BEGIN{ n = split(skip, a, " "); for (i = 1; i <= n; i++) s[a[i]] = 1; RS = "\n---\n"; ORS = "" }
+    { k = ""; nm = ""; m = 0; c = split($0, L, "\n")
+      for (i = 1; i <= c; i++) { l = L[i]
+        if (l ~ /^kind:/) { split(l, x, " "); k = x[2] }
+        else if (l ~ /^metadata:/) { m = 1; continue }
+        else if (l ~ /^[^ ]/) { m = 0 }
+        if (m && l ~ /^  name:/) { split(l, x, " "); nm = x[2] } }
+      if (!((k "/" nm) in s)) printf "%s\n---\n", $0 }' "$f"
+}
 log "rendered $(count) objects into platform/kubeflow-rendered.yaml"
 [ "$MODE" = render ] && exit 0
 
@@ -83,17 +100,29 @@ done
 log "what would be created (kind, namespace: count)"
 objects "$RENDERED" | awk '{c[$1" "($2=="-"?"(cluster)":$2)]++} END{for(x in c) printf "    %-50s %d\n", x, c[x]}' | sort
 echo "    + written by apply, not in the manifests: Secrets oauth2-proxy/catalyx-kubeflow-oidc, kubeflow/mysql-secret,"
-echo "      kubeflow/mlpipeline-minio-artifact (random, kept if they exist); Profile $PROFILE (owner $OWNER)"
+echo "      kubeflow/mlpipeline-minio-artifact (random, kept if they exist); Profile $PROFILE (owner $OWNER) with"
+echo "      AuthorizationPolicy and NetworkPolicy catalyx-models-from-litellm (models: callers from $LITELLM_NAMESPACE only)"
 log "cluster-wide objects that exist already (each one would be changed)"
-existing=0
+existing=0; shared=""
 while read -r kind name; do
   if "$K" get "$kind" "$name" >/dev/null 2>&1; then
     owner="$("$K" get "$kind" "$name" -o jsonpath="{.metadata.labels['app\.kubernetes\.io/part-of']}" 2>/dev/null)"
     [ "$owner" = catalyx-kubeflow ] && continue   # ours, from an earlier run
-    echo "    EXISTS  $kind/$name"; existing=$((existing + 1))
+    case " $SHARED " in
+      *" $kind/$name "*)
+        release="$("$K" get "$kind" "$name" -o jsonpath="{.metadata.annotations['meta\.helm\.sh/release-namespace']}/{.metadata.annotations['meta\.helm\.sh/release-name']}" 2>/dev/null)"
+        [ "$release" = / ] && release=""
+        served="$("$K" get crd "$name" -o jsonpath='{range .spec.versions[?(@.served==true)]}{.name} {end}' 2>/dev/null || true)"
+        if [ "$kind" = CustomResourceDefinition ] && ! grep -qw v1alpha1 <<< "$served"; then
+          echo "    EXISTS  $kind/$name, without the version v1alpha1 that KServe 0.15 needs"; existing=$((existing + 1))
+        else
+          echo "    SHARED  $kind/$name: used as it is, not changed${release:+ (Helm release $release)}"; shared="$shared $kind/$name"
+        fi ;;
+      *) echo "    EXISTS  $kind/$name"; existing=$((existing + 1)) ;;
+    esac
   fi
 done < <(objects "$RENDERED" | awk '$2=="-"{print $1, $3}')
-[ "$existing" -eq 0 ] && echo "    none"
+[ "$existing" -eq 0 ] && echo "    none that would be changed"
 if [ "$MODE" = plan ]; then
   log "plan only: nothing was changed. Review platform/kubeflow-rendered.yaml, then run: $0 apply $HOST $IDENTITY $OWNER"
   exit 0
@@ -107,7 +136,9 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 apply() { "$K" apply --server-side --field-manager=catalyx-kubeflow "$@"; }
 
 log "namespaces and CRDs"
-"$K" kustomize "$OVERLAY" 2>/dev/null > "$TMP/all.yaml"
+"$K" kustomize "$OVERLAY" 2>/dev/null > "$TMP/built.yaml"
+# shellcheck disable=SC2086   # one argument per shared object
+without "$TMP/built.yaml" $shared > "$TMP/all.yaml"
 awk 'BEGIN{RS="\n---\n"} /(^|\n)kind: (Namespace|CustomResourceDefinition)(\n|$)/{printf "%s\n---\n", $0}' "$TMP/all.yaml" > "$TMP/first.yaml"
 apply -f "$TMP/first.yaml" >/dev/null
 "$K" wait --for=condition=Established crd -l "$LABEL" --timeout=120s >/dev/null
@@ -137,9 +168,9 @@ ak="$(current kubeflow mlpipeline-minio-artifact accesskey)"; sk="$(current kube
 secret kubeflow mlpipeline-minio-artifact "accesskey=${ak:-$(random_hex 8)}" "secretkey=${sk:-$(random_hex 16)}"
 
 log "everything else (repeats while webhooks and certificates come up)"
-for i in 1 2 3 4 5 6 7 8 9 10; do
+for i in $(seq 1 30); do
   if apply -f "$TMP/all.yaml" > "$TMP/apply.log" 2>&1; then break; fi
-  [ "$i" = 10 ] && { tail -20 "$TMP/apply.log"; die "apply did not finish"; }
+  [ "$i" = 30 ] && { tail -20 "$TMP/apply.log"; die "apply did not finish"; }
   grep -q 'conflict' "$TMP/apply.log" && { grep 'conflict' "$TMP/apply.log" | head; die "a field belongs to another owner: nothing of theirs was overwritten; find out whose it is"; }
   echo "    not all accepted yet ($(grep -c 'Error' "$TMP/apply.log") errors), try $((i + 1)) in 20 s"; sleep 20
 done
@@ -164,15 +195,40 @@ apiVersion: k8s.cni.cncf.io/v1
 kind: NetworkAttachmentDefinition
 metadata: { name: istio-cni, namespace: $PROFILE, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
 ---
-# Notebook pods run as the image's user (1000) with fsGroup 100, pipeline pods as fixed non-root UIDs:
-# nonroot-v2 (any UID but root), for this account only.
+# Notebook pods run as the image's user (1000) with fsGroup 100, pipeline pods and some model servers
+# (KServe's TorchServe, Triton, TensorFlow Serving: 1000) as fixed non-root UIDs: nonroot-v2 (any UID
+# but root), for these accounts only: default-editor (notebooks, runs) and default (models).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: { name: catalyx-scc-nonroot-v2, namespace: $PROFILE, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "system:openshift:scc:nonroot-v2" }
-subjects: [ { kind: ServiceAccount, name: default-editor, namespace: $PROFILE } ]
+subjects:
+  - { kind: ServiceAccount, name: default-editor, namespace: $PROFILE }
+  - { kind: ServiceAccount, name: default, namespace: $PROFILE }
+---
+# Models (KServe, D56): only LiteLLM calls them (D50). LiteLLM has no Istio proxy, so Istio cannot name
+# it: the AuthorizationPolicy admits any caller to a model's pods (Kubeflow's own policies here admit
+# only Kubeflow's gateway), and the NetworkPolicy lets only pods in LiteLLM's namespace connect.
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata: { name: catalyx-models-from-litellm, namespace: $PROFILE, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
+spec:
+  action: ALLOW
+  selector: { matchLabels: { component: predictor } }
+  rules: [ {} ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: catalyx-models-from-litellm, namespace: $PROFILE, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
+spec:
+  podSelector:
+    matchExpressions: [ { key: serving.kserve.io/inferenceservice, operator: Exists } ]
+  policyTypes: [Ingress]
+  ingress:
+    - from: [ { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: $LITELLM_NAMESPACE } } } ]
 EOF
 
 log "ready"
 echo "    Kubeflow: https://$HOST   (sign in with the Catalyx account $OWNER; others: add them as contributors in Manage Contributors)"
 echo "    Pods:     $K -n kubeflow get pods; $K -n $PROFILE get pods"
+echo "    Models:   KServe Endpoints in the dashboard; LiteLLM reaches http://<model>-predictor.$PROFILE.svc.cluster.local"

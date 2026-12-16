@@ -27,3 +27,4 @@ subjects:
   - { kind: ServiceAccount, name: mysql, namespace: kubeflow }
   - { kind: ServiceAccount, name: meta-controller-service, namespace: kubeflow }
   - { kind: ServiceAccount, name: seaweedfs, namespace: kubeflow }   # SeaweedFS, UID 1001 (pipelines/)
+  - { kind: ServiceAccount, name: kserve-models-web-app, namespace: kubeflow }   # KServe's UI, UID 1000

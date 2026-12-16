@@ -1,8 +1,8 @@
 # Kubeflow (`ai-platform-poc-kubeflow`)
 
-Kubeflow gives the AI platform its workspaces: JupyterLab and VS Code notebooks, Pipelines and the
-Kubeflow dashboard (D50). People sign in with their Catalyx account (Keycloak, D53). Models (KServe)
-come in a second step (D54).
+Kubeflow gives the AI platform its workspaces and models: JupyterLab and VS Code notebooks, Pipelines,
+KServe for serving models, and the Kubeflow dashboard (D50, D56). People sign in with their Catalyx
+account (Keycloak, D53); programs call the models through LiteLLM ([litellm.md](litellm.md)).
 
 It is installed from Kubeflow's own manifests (1.10.2, the release for Kubernetes 1.31-1.33) with our
 overlay `platform/kubeflow/` (D52), by `scripts/install-kubeflow.sh`. It needs a cluster admin: Kubeflow
@@ -17,16 +17,19 @@ Kubeflow uses the cluster's **own Istio and cert-manager** and changes neither (
   cluster's Istio injects → Kubeflow's services.
 - Its token checks select only that gateway. Nothing is added to `istio-system`, the shared
   `istio-ingressgateway` and the mesh configuration stay as they are.
-- KServe is left out, so the KServe CRD another install owns is not touched.
+- KServe runs in Standard mode (no Knative) and makes no Ingress per model; only LiteLLM reaches the
+  models (D56).
+- KServe's CRD `clusterstoragecontainers.serving.kserve.io` and its object `default`, which another KServe
+  install on the cluster already owns, are used as they are and not changed (D56).
 
 New objects:
 
 | Where | What |
 | --- | --- |
-| Cluster | 16 CRDs (notebooks, profiles, pod defaults, Pipelines, Argo Workflows, Metacontroller; none exists before), 38 ClusterRoles and 14 bindings (no aggregation into the built-in admin, edit and view roles), 2 webhooks (only on Kubeflow's own namespaces and objects), PriorityClass `workflow-controller`, namespaces `kubeflow` and `oauth2-proxy` |
-| `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and SeaweedFS as the artifact store, 2 PVCs on the default StorageClass, Secrets `mysql-secret` and `mlpipeline-minio-artifact`), profile controller, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 14 accounts whose pods run as fixed non-root UIDs (Pipelines, SeaweedFS, Metacontroller, the gateway) |
+| Cluster | 25 CRDs (notebooks, profiles, pod defaults, Pipelines, Argo Workflows, Metacontroller, KServe; only KServe's `clusterstoragecontainers` may exist before, and is then shared), 46 ClusterRoles and 19 bindings (no aggregation into the built-in admin, edit and view roles), 9 webhooks (only on Kubeflow's own namespaces, KServe's own objects and model pods), 11 KServe model servers (`ClusterServingRuntime`s), PriorityClass `workflow-controller`, namespaces `kubeflow` and `oauth2-proxy` |
+| `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and SeaweedFS as the artifact store, 2 PVCs on the default StorageClass, Secrets `mysql-secret` and `mlpipeline-minio-artifact`), profile controller, KServe and its models page, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 15 accounts whose pods run as fixed non-root UIDs (Pipelines, SeaweedFS, Metacontroller, the gateway, the models page) |
 | `oauth2-proxy` | oauth2-proxy (2 replicas), Secret `catalyx-kubeflow-oidc`, Ingress `catalyx-kubeflow` |
-| `ai-platform-poc-kubeflow` | The profile: where notebooks and pipeline runs live. Owner: one Catalyx user. Also `istio-cni` and `nonroot-v2` for `default-editor` (notebooks run as the image's user 1000) |
+| `ai-platform-poc-kubeflow` | The profile: where notebooks, pipeline runs and models live. Owner: one Catalyx user. Also `istio-cni`, `nonroot-v2` for `default-editor` (notebooks run as the image's user 1000) and `default` (model servers with a fixed UID), and `catalyx-models-from-litellm` (only LiteLLM reaches models) |
 
 Every object carries `app.kubernetes.io/part-of: catalyx-kubeflow`. How a request passes the six checks,
 who may do what and the full object count: [architecture.md](architecture.md#kubeflow-workspaces-and-pipelines);
@@ -39,8 +42,9 @@ Run the steps in order, on a machine with `git` and `oc` (its built-in kustomize
 what it should, stop there: [If a step fails](#if-a-step-fails).
 
 The cluster pulls these images, so it needs to reach their registries or a mirror of them: `ghcr.io`
-(Kubeflow, Pipelines, notebook images, Metacontroller), `gcr.io` (Pipelines' MySQL and ML Metadata),
-`quay.io` (oauth2-proxy, Argo) and `docker.io` (SeaweedFS, `alpine/k8s`).
+(Kubeflow, Pipelines, notebook images, Metacontroller, KServe's models page), `gcr.io` (Pipelines' MySQL
+and ML Metadata), `quay.io` (oauth2-proxy, Argo, `kube-rbac-proxy`), `docker.io` (SeaweedFS, `alpine/k8s`,
+KServe and its model servers) and `nvcr.io` (only for the Triton model server).
 
 ### 1. Get the repository
 
@@ -81,8 +85,8 @@ scripts/kubeflow-preflight.sh
 # last line must be: Result: 0 blocking, ... Nothing was changed.
 ```
 
-It only reads: the cluster and its Kubernetes version, your rights, Istio and cert-manager, Kubeflow's objects
-that exist already, capacity and pod security. A `WARN` is to look at; a `BLOCK` must be fixed first.
+It only reads: the cluster and its Kubernetes version, your rights, Istio and cert-manager, another KServe
+controller, Kubeflow's objects that exist already, capacity and pod security. A `WARN` is to look at; a `BLOCK` must be fixed first.
 
 ### 5. Plan: see what would be installed
 
@@ -95,14 +99,15 @@ It fetches Kubeflow's manifests (git, tag `v1.10.2`) into `platform/upstream`, b
 
 | Line | Must show |
 | --- | --- |
-| `rendered … objects` | 243 |
+| `rendered … objects` | 304 |
 | `cluster …, user …` | This cluster and your user |
 | `what would be created` | Objects per kind and namespace, then the Secrets and the profile that `apply` writes |
-| `cluster-wide objects that exist already` | `none` |
+| `cluster-wide objects that exist already` | `none that would be changed`. Before it, `SHARED` lines are fine: KServe's `clusterstoragecontainers` CRD and its `default` object, used as they are. On the test cluster both show `Helm release kserve/llmisvc-crd` |
 
 ### 6. Review (optional)
 
-`platform/kubeflow-rendered.yaml` is everything step 7 applies, except the three Secrets and the profile.
+`platform/kubeflow-rendered.yaml` is everything step 7 applies, except the three Secrets and the profile;
+shared objects that already exist (step 5) are left out of the apply.
 It is not in Git; read it or hand it to whoever approves changes on the cluster.
 
 ### 7. Apply: install
@@ -116,11 +121,11 @@ type `yes`. Then, in this order:
 
 | Output | What happens | Time |
 | --- | --- | --- |
-| `namespaces and CRDs` | Namespaces `kubeflow`, `oauth2-proxy` and the 16 CRDs, then waits until the CRDs are ready | Seconds |
+| `namespaces and CRDs` | Namespaces `kubeflow`, `oauth2-proxy` and the CRDs (24, or 25 where none is shared), then waits until they are ready | Seconds |
 | `Secret catalyx-kubeflow-oidc …`, `Secrets mysql-secret and mlpipeline-minio-artifact …` | The three Secrets ([Secrets](#secrets)) | Seconds |
-| `everything else …` | Everything else, by server-side apply. `not all accepted yet (… errors), try 2 in 20 s` is normal at first: Kubeflow's webhooks and certificates come up while it applies. Up to 10 tries | 1-4 minutes |
+| `everything else …` | Everything else, by server-side apply. `not all accepted yet (… errors), try 2 in 20 s` is normal at first: Kubeflow's and KServe's webhooks and certificates come up while it applies. Up to 30 tries | 1-10 minutes |
 | `waiting for the pods …` | Waits until every Deployment in `oauth2-proxy` and `kubeflow` is available; images are pulled the first time | 5-20 minutes |
-| `profile ai-platform-poc-kubeflow …` | The profile for `OWNER`, its namespace, and there the `istio-cni` network and `nonroot-v2` for notebooks | Seconds |
+| `profile ai-platform-poc-kubeflow …` | The profile for `OWNER`, its namespace, and there the `istio-cni` network, `nonroot-v2` for notebooks and models, and `catalyx-models-from-litellm` | Seconds |
 | `ready` | The address and what to do next | |
 
 Running `apply` again is safe at any point: it continues where it stopped and keeps the Secrets' values.
@@ -130,6 +135,7 @@ Running `apply` again is safe at any point: it continues where it stopped and ke
 ```bash
 oc -n oauth2-proxy get pods,ingress      # 2 oauth2-proxy pods Running, Ingress catalyx-kubeflow with host $H
 oc -n kubeflow get pods                  # all Running; 2/2 where Istio added its proxy
+oc -n kubeflow get deploy kserve-controller-manager kserve-models-web-app   # both 1/1 available
 oc -n kubeflow get pods | grep -v -e Running -e NAME    # must print nothing
 curl -sk -o /dev/null -w '%{http_code}\n' https://$H/            # 403: the sign-in page (not signed in)
 curl -sk -o /dev/null -w '%{http_code}\n' https://$H/pipeline/   # 403
@@ -156,6 +162,48 @@ oc -n ai-platform-poc-kubeflow get notebooks,pods,pvc   # the pod Running 2/2, i
 
 *Connect* opens it. Stop it when done: idle notebooks are not stopped by themselves.
 
+### 12. Serve a first model and give it to LiteLLM
+
+A small LLM on one GPU, downloaded from Hugging Face (the cluster needs to reach `huggingface.co`; a model
+in S3 or on a PVC works the same way with another `storageUri`):
+
+```bash
+cat <<'EOF' | oc apply -f -
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: qwen-small
+  namespace: ai-platform-poc-kubeflow
+spec:
+  predictor:
+    model:
+      modelFormat: { name: huggingface }
+      args: [--model_name=qwen-small]
+      storageUri: hf://Qwen/Qwen2.5-0.5B-Instruct
+      resources:
+        requests: { cpu: "2", memory: 8Gi, nvidia.com/gpu: "1" }
+        limits: { cpu: "4", memory: 16Gi, nvidia.com/gpu: "1" }
+EOF
+oc -n ai-platform-poc-kubeflow get inferenceservice qwen-small -w     # READY True after the download
+```
+
+It also shows in the dashboard under *KServe Endpoints*. KServe makes the Service `qwen-small-predictor`;
+only LiteLLM may connect to it. Register it in LiteLLM and call it there:
+
+```bash
+L=https://litellm-ai-platform-poc.$APPS
+MK=$(oc -n ai-platform-poc-litellm get secret catalyx-litellm-secrets -o jsonpath='{.data.master-key}' | base64 -d)
+curl -sk -X POST $L/model/new -H "Authorization: Bearer $MK" -H 'Content-Type: application/json' -d '{
+  "model_name": "qwen-small",
+  "litellm_params": { "model": "openai/qwen-small", "api_key": "none",
+    "api_base": "http://qwen-small-predictor.ai-platform-poc-kubeflow.svc.cluster.local/openai/v1" } }'
+curl -sk $L/v1/chat/completions -H "Authorization: Bearer $MK" -H 'Content-Type: application/json' \
+  -d '{"model": "qwen-small", "messages": [{"role": "user", "content": "hello"}]}'
+```
+
+Programs get their own LiteLLM key for the model ([litellm.md](litellm.md#use-it)), never the master key.
+Remove the test model with `oc -n ai-platform-poc-kubeflow delete inferenceservice qwen-small`.
+
 ### If a step fails
 
 | Where | What you see | What to do |
@@ -169,6 +217,8 @@ oc -n ai-platform-poc-kubeflow get notebooks,pods,pvc   # the pod Running 2/2, i
 | 7 | `timed out waiting` | `oc -n kubeflow get pods \| grep -v Running`, then `oc -n kubeflow describe pod <pod>` for the one that is stuck (`ImagePullBackOff`: the registry cannot be reached; `Pending`: no node or no storage), fix, run `apply` again |
 | 9 | Keycloak says *Invalid parameter: redirect_uri* | Step 3: the client `kubeflow` has another address |
 | 9 | `403` after signing in | The user is not owner or contributor of the profile (step 10) |
+| 12 | The InferenceService stays not ready | `oc -n ai-platform-poc-kubeflow describe inferenceservice qwen-small`, then the pod's logs: `storage-initializer` (the download), `kserve-container` (the server). `Pending`: no free GPU |
+| 12 | LiteLLM answers 500 with a connection error | The model's pods are not ready, or the call does not come from `ai-platform-poc-litellm` (NetworkPolicy `catalyx-models-from-litellm`) |
 
 ## Secrets
 
@@ -187,7 +237,8 @@ one: `oc -n kubeflow get secret mysql-secret -o jsonpath='{.data.password}' | ba
 
 ## Not yet
 
-- **Models (KServe):** a second step, once we know who owns the KServe already on the cluster.
+- **Models in Catalyx:** models are made with `oc` or the *KServe Endpoints* page and registered in LiteLLM by
+  hand; Catalyx screens for this come with model hosting (`catalyx-model-host`).
 - **Artifact store:** one SeaweedFS pod on a 5 GiB PVC, no backup yet. It replaces MinIO, whose image
   no longer exists (D55).
 - **Idle notebooks are not stopped** (culling is off): stop notebooks with GPUs when done.

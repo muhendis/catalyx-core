@@ -15,9 +15,8 @@
 #
 # Left out on purpose: cert-manager and Istio (the cluster has them; Kubeflow uses them), Dex (sign-in
 # is the Catalyx Keycloak), Istio's external authorization (oauth2-proxy stands in front instead), the
-# example user profile, KServe and Knative (models come in a second step: the cluster already has a
-# KServe CRD of another install, D54), Katib, Training, Spark, Model Registry, TensorBoard and the
-# volumes app (later, when needed).
+# example user profile, Knative (KServe runs in Standard mode, D56), Katib, Training, Spark, Model
+# Registry, TensorBoard and the volumes app (later, when needed).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -33,6 +32,8 @@ resources:
   - ../upstream/applications/jupyter/jupyter-web-app/upstream/overlays/istio
   - ../upstream/applications/jupyter/notebook-controller/upstream/overlays/kubeflow
   - ../upstream/applications/profiles/pss
+  - ../upstream/applications/kserve/kserve                            # KServe 0.15 (D56)
+  - ../upstream/applications/kserve/models-web-app/overlays/kubeflow  # its UI, /kserve-endpoints/
   - gateway.yaml
   - istio-auth.yaml
   - istio-cni.yaml
@@ -146,12 +147,36 @@ patches:
     patch: |-
       - { op: replace, path: /spec/selector, value: { istio: kubeflow-ingressgateway } }
   # The apps behind the gateway admit Kubeflow's gateway (upstream: the shared one in istio-system).
-  - target: { kind: AuthorizationPolicy, name: central-dashboard|jupyter-web-app|ml-pipeline-ui, namespace: kubeflow }
+  - target: { kind: AuthorizationPolicy, name: central-dashboard|jupyter-web-app|ml-pipeline-ui|kserve-models-web-app, namespace: kubeflow }
     patch: |-
       - { op: replace, path: /spec/rules/0/from/0/source/principals, value: [cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway] }
   # Argo Workflows (under Pipelines) adds its rights to the cluster's built-in admin, edit and view
   # roles, which would widen every user's rights in every project. Pipelines does not need it: runs
   # are started through the Pipelines API. Keep the roles, drop the aggregation.
+  # KServe in Standard mode (RawDeployment: a Deployment and a Service per model), since Knative is not
+  # installed; upstream defaults to Serverless. No Ingress or VirtualService per model: models are
+  # reached inside the cluster, through LiteLLM (D50, D56), never published on their own.
+  - target: { kind: ConfigMap, name: inferenceservice-config }
+    patch: |-
+      - op: replace
+        path: /data/deploy
+        value: '{"defaultDeploymentMode": "RawDeployment"}'
+      - op: replace
+        path: /data/ingress
+        value: |-
+          {
+            "enableGatewayApi": false,
+            "kserveIngressGateway": "kserve/kserve-ingress-gateway",
+            "ingressGateway": "kubeflow/kubeflow-gateway",
+            "localGateway": "knative-serving/knative-local-gateway",
+            "localGatewayService": "knative-local-gateway.istio-system.svc.cluster.local",
+            "ingressDomain": "example.com",
+            "ingressClassName": "istio",
+            "domainTemplate": "{{ .Name }}-{{ .Namespace }}.{{ .IngressDomain }}",
+            "urlScheme": "http",
+            "disableIstioVirtualHost": false,
+            "disableIngressCreation": true
+          }
   - target: { kind: ClusterRole, name: argo-aggregate-to-admin }
     patch: |-
       - { op: remove, path: /metadata/labels/rbac.authorization.k8s.io~1aggregate-to-admin }

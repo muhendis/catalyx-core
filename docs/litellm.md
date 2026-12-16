@@ -2,7 +2,7 @@
 
 LiteLLM is the model gateway of the Catalyx AI platform (D50): programs and apps call models through it
 with an OpenAI-compatible API, and LiteLLM keeps the keys, budgets and per-model limits. The models
-themselves will be served by Kubeflow (KServe) in `ai-platform-poc-kubeflow`; the Catalyx API gateway
+themselves are served by Kubeflow (KServe) in `ai-platform-poc-kubeflow`, where only LiteLLM may reach them (D56); the Catalyx API gateway
 (Envoy) stays for REST and gRPC services.
 
 LiteLLM is installed from this repository by its own chart, `charts/catalyx-litellm`, in its own
@@ -47,11 +47,12 @@ mirror in `litellm.image` and `postgres.image`.
 H=https://litellm-ai-platform-poc.$APPS
 MK=$(oc -n ai-platform-poc-litellm get secret catalyx-litellm-secrets -o jsonpath='{.data.master-key}' | base64 -d)
 
-# Add a model (kept in LiteLLM's database; no redeploy). Example: a KServe vLLM model.
+# Add a model (kept in LiteLLM's database; no redeploy). Example: a KServe Hugging Face (vLLM) model,
+# its InferenceService named llama-3-8b with --model_name=llama-3-8b (kubeflow.md, step 12).
 curl -sS -X POST $H/model/new -H "Authorization: Bearer $MK" -H 'Content-Type: application/json' -d '{
   "model_name": "llama-3-8b",
   "litellm_params": { "model": "openai/llama-3-8b",
-                      "api_base": "http://<model>-predictor.ai-platform-poc-kubeflow.svc.cluster.local/v1",
+                      "api_base": "http://llama-3-8b-predictor.ai-platform-poc-kubeflow.svc.cluster.local/openai/v1",
                       "api_key": "none" } }'
 
 # Give a program its own key, limited to that model

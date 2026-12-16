@@ -48,16 +48,24 @@ else block "no cert-manager: install the cert-manager Operator for Red Hat OpenS
 has_crd services.serving.knative.dev && warn "Knative Serving (OpenShift Serverless) is installed: we do not use it (KServe Standard mode); nothing to change"
 
 echo "== objects Kubeflow would create that already exist (a conflict could change someone else's setup)"
-# KServe is not in the first step (D54); its CRDs are checked here only as information.
-for c in inferenceservices.serving.kserve.io clusterstoragecontainers.serving.kserve.io; do
-  if has_crd "$c"; then warn "$c exists (another KServe install): models come in a second step, nothing of it changes"; fi
-done
+# KServe (D56): a second KServe controller would act on the same models; the CRD clusterstoragecontainers
+# and its object "default" are shared between KServe installs and used as they are.
+other="$($K get deploy -A -l control-plane=kserve-controller-manager -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {end}' 2>/dev/null)"
+if [ -n "$other" ]; then block "a KServe controller runs already: $other(two would act on the same models)"; else ok "no KServe controller runs yet"; fi
+if has_crd clusterstoragecontainers.serving.kserve.io; then
+  served="$($K get crd clusterstoragecontainers.serving.kserve.io -o jsonpath='{range .spec.versions[?(@.served==true)]}{.name} {end}' 2>/dev/null)"
+  if grep -qw v1alpha1 <<< "$served"; then ok "clusterstoragecontainers.serving.kserve.io exists (another install): shared, used as it is"
+  else block "clusterstoragecontainers.serving.kserve.io exists without v1alpha1 (serves: $served), which KServe 0.15 needs"; fi
+fi
 crds="notebooks.kubeflow.org poddefaults.kubeflow.org profiles.kubeflow.org scheduledworkflows.kubeflow.org viewers.kubeflow.org
 clusterworkflowtemplates.argoproj.io cronworkflows.argoproj.io workflows.argoproj.io workflowtemplates.argoproj.io
 workflowartifactgctasks.argoproj.io workfloweventbindings.argoproj.io workflowtaskresults.argoproj.io workflowtasksets.argoproj.io
-compositecontrollers.metacontroller.k8s.io controllerrevisions.metacontroller.k8s.io decoratorcontrollers.metacontroller.k8s.io"
-found=""; for c in $crds; do has_crd "$c" && found="$found $c"; done
-if [ -z "$found" ]; then ok "none of the 16 CRDs Kubeflow brings exists yet"; else block "these CRDs exist already (another Kubeflow, KServe, OpenShift AI or Argo Workflows?):$found"; fi
+compositecontrollers.metacontroller.k8s.io controllerrevisions.metacontroller.k8s.io decoratorcontrollers.metacontroller.k8s.io
+clusterservingruntimes.serving.kserve.io inferencegraphs.serving.kserve.io inferenceservices.serving.kserve.io
+localmodelcaches.serving.kserve.io localmodelnodegroups.serving.kserve.io localmodelnodes.serving.kserve.io
+servingruntimes.serving.kserve.io trainedmodels.serving.kserve.io"
+found=""; total=0; for c in $crds; do total=$((total + 1)); has_crd "$c" && found="$found $c"; done
+if [ -z "$found" ]; then ok "none of the $total CRDs Kubeflow brings exists yet (besides the shared one above)"; else block "these CRDs exist already (another Kubeflow, KServe, OpenShift AI or Argo Workflows?):$found"; fi
 for ns in kubeflow oauth2-proxy ai-platform-poc-kubeflow; do
   if $K get namespace "$ns" >/dev/null 2>&1; then warn "namespace $ns exists already: what runs there?"; else ok "namespace $ns is free"; fi
 done

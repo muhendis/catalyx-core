@@ -61,16 +61,16 @@ flowchart LR
   litellm -. "admin UI sign-in" .-> kc
   proxy -. "sign-in" .-> kc
   plat -. "gateway proxy,<br/>webhook certificates" .-> kfall
-  litellm -. "models (next step: KServe)" .-> nb
+  litellm -. "models (KServe)" .-> nb
 ```
 
 | Namespace | What runs there | Installed by | Rights needed |
 | --- | --- | --- | --- |
 | `ai-platform-poc` | Catalyx Core: web UI, API, API gateway, sample app hello, Keycloak, PostgreSQL, backup | `helm upgrade --install catalyx charts/catalyx` ([install.md](install.md)) | Namespace admin |
 | `ai-platform-poc-litellm` | LiteLLM, the OpenAI-compatible model gateway, and its own PostgreSQL | `scripts/install-litellm.sh` (Helm, `charts/catalyx-litellm`, [litellm.md](litellm.md)) | Namespace admin |
-| `kubeflow` | Kubeflow's core: dashboard, notebook controller and UI, Pipelines (with MySQL and SeaweedFS), profile controller, Kubeflow's own Istio gateway | `scripts/install-kubeflow.sh` (upstream manifests 1.10.2 + `platform/kubeflow`, [kubeflow.md](kubeflow.md)) | Cluster admin: CRDs, cluster roles, webhooks |
+| `kubeflow` | Kubeflow's core: dashboard, notebook controller and UI, Pipelines (with MySQL and SeaweedFS), KServe, profile controller, Kubeflow's own Istio gateway | `scripts/install-kubeflow.sh` (upstream manifests 1.10.2 + `platform/kubeflow`, [kubeflow.md](kubeflow.md)) | Cluster admin: CRDs, cluster roles, webhooks |
 | `oauth2-proxy` | Kubeflow's sign-in in front of it, and its Ingress | the same script | the same |
-| `ai-platform-poc-kubeflow` | The Kubeflow profile: notebooks and pipeline runs, later models | the same script (the Profile); Kubeflow's profile controller fills it | the same |
+| `ai-platform-poc-kubeflow` | The Kubeflow profile: notebooks, pipeline runs and models (KServe) | the same script (the Profile); Kubeflow's profile controller fills it | the same |
 | `istio-system`, `cert-manager`, `openshift-*` | The cluster's own Istio, cert-manager and router | Already there; nothing of ours is added or changed (D54) | — |
 
 Four addresses lead into the cluster, all on the router's wildcard domain (`<apps-domain>`, for example
@@ -112,7 +112,7 @@ access token (OAuth2 client credentials) for services behind the Catalyx API gat
 | --- | --- | --- |
 | A person uses Catalyx | router → `catalyx-web` / `catalyx-api` | The API: Keycloak token and role |
 | A program calls a REST service | router → `catalyx-gateway` (Envoy) → the service | Envoy: JWT, the service's audience, rate limits ([gateway.md](gateway.md)) |
-| A program calls a model | router → `catalyx-litellm` → the model's endpoint | LiteLLM: its key, the key's models, budget and limits ([litellm.md](litellm.md)) |
+| A program calls a model | router → `catalyx-litellm` → the model's endpoint (a KServe model: its Service in `ai-platform-poc-kubeflow`, inside the cluster) | LiteLLM: its key, the key's models, budget and limits ([litellm.md](litellm.md)) |
 | A person opens a notebook | router → `oauth2-proxy` → `kubeflow-ingressgateway` → the notebook pod | oauth2-proxy (sign-in), Istio (token), Kubeflow's per-profile policy ([below](#kubeflow-workspaces-and-pipelines)) |
 
 Models do not go through the Catalyx API gateway, and REST services do not go through LiteLLM (D50).
@@ -244,6 +244,7 @@ Keycloak, and keeps the last ones while the API is unreachable. Details: [gatewa
 | Who can reach the API's gateway port and hello? | Only gateway pods (NetworkPolicies `catalyx-api` and `catalyx-hello`, with `networkPolicy.enabled`) |
 | Who may use LiteLLM's admin UI? | Members of `catalyx-admins`, through Keycloak (client `litellm`), and the break-glass user `admin` ([LiteLLM](#litellm-the-model-gateway)) |
 | Who may call a model? | A program with a LiteLLM key, made by a LiteLLM admin, limited to the models, budget and requests a minute on that key |
+| Who may reach a KServe model? | Only LiteLLM's namespace (NetworkPolicy `catalyx-models-from-litellm`); programs go through LiteLLM with a key |
 | Who may open Kubeflow? | Any Catalyx account (client `kubeflow`); inside, only the profiles the person owns or was added to ([Kubeflow](#kubeflow-workspaces-and-pipelines)) |
 
 ## The components
@@ -390,7 +391,7 @@ flowchart LR
     sec -.-> proxy
   end
 
-  proxy -- "OpenAI-compatible call" --> models["Model endpoints<br/>(next step: KServe in ai-platform-poc-kubeflow;<br/>or any OpenAI-compatible endpoint)"]
+  proxy -- "OpenAI-compatible call" --> models["Model endpoints<br/>(KServe models in ai-platform-poc-kubeflow,<br/>or any OpenAI-compatible endpoint)"]
   proxy -. "SSO: token and user info<br/>over the Keycloak Service" .-> kc["Keycloak · ai-platform-poc"]
 ```
 
@@ -445,7 +446,7 @@ Details: [litellm.md](litellm.md).
 ## Kubeflow: workspaces and pipelines
 
 Kubeflow gives the platform its workspaces: JupyterLab and VS Code notebooks with the cluster's GPUs, and
-Pipelines for repeatable training and data jobs. Model serving (KServe) is its next step (D50, D54).
+Pipelines for repeatable training and data jobs, and serves models with KServe (D50, D56).
 It is installed from Kubeflow's own manifests, version 1.10.2 (the release for Kubernetes 1.31-1.33), with
 our overlay `platform/kubeflow/` on top, by `scripts/install-kubeflow.sh` (D52). Unlike the two charts it
 needs a cluster admin: Kubeflow brings CRDs, cluster roles and webhooks.
@@ -453,9 +454,9 @@ needs a cluster admin: Kubeflow brings CRDs, cluster roles and webhooks.
 | | |
 | --- | --- |
 | Solves | Notebooks (JupyterLab, VS Code) a person starts from a web page, with CPU, memory, GPU and a disk of their choice; Pipelines; a dashboard; sharing a workspace with colleagues (profiles) |
-| Runs as | Namespaces `kubeflow` (20 Deployments and the Metacontroller StatefulSet), `oauth2-proxy` (sign-in, 2 replicas) and the profile `ai-platform-poc-kubeflow` (the notebooks and runs). 243 objects from the manifests, plus 3 Secrets and the profile that the install script writes, every one labelled `app.kubernetes.io/part-of: catalyx-kubeflow` ([objects](#kubeflows-objects)) |
-| Why this way | Kubeflow is the most capable open platform for notebooks, pipelines and serving, so we use it rather than write our own controllers (D50). Only the parts we use are installed. It runs on the cluster's own Istio and cert-manager, has its own entry so the shared Istio gateway and mesh configuration stay untouched, and leaves out the KServe another install owns (D54). Sign-in is the Catalyx Keycloak instead of Dex (D53) |
-| On OpenShift | Red Hat's `nonroot-v2` SCC (any non-root UID) only for the 14 service accounts whose pods run as fixed UIDs, never `anyuid` or privileged; a NetworkAttachmentDefinition `istio-cni` in each namespace with Istio-injected pods, because the cluster's Istio CNI runs through Multus; every Deployment and StatefulSet on worker nodes; the router makes the Ingress an edge Route with a 300 s timeout |
+| Runs as | Namespaces `kubeflow` (20 Deployments and the Metacontroller StatefulSet), `oauth2-proxy` (sign-in, 2 replicas) and the profile `ai-platform-poc-kubeflow` (the notebooks and runs). 304 objects from the manifests, plus 3 Secrets and the profile that the install script writes, every one labelled `app.kubernetes.io/part-of: catalyx-kubeflow` ([objects](#kubeflows-objects)) |
+| Why this way | Kubeflow is the most capable open platform for notebooks, pipelines and serving, so we use it rather than write our own controllers (D50). Only the parts we use are installed. It runs on the cluster's own Istio and cert-manager, has its own entry so the shared Istio gateway and mesh configuration stay untouched, and runs KServe in Standard mode without Knative, sharing the one KServe object another install already owns (D54, D56). Sign-in is the Catalyx Keycloak instead of Dex (D53) |
+| On OpenShift | Red Hat's `nonroot-v2` SCC (any non-root UID) only for the 15 service accounts in `kubeflow` whose pods run as fixed UIDs (and in the profile for `default-editor` and `default`), never `anyuid` or privileged; a NetworkAttachmentDefinition `istio-cni` in each namespace with Istio-injected pods, because the cluster's Istio CNI runs through Multus; every Deployment and StatefulSet on worker nodes; the router makes the Ingress an edge Route with a 300 s timeout |
 
 ### The parts
 
@@ -469,6 +470,7 @@ needs a cluster admin: Kubeflow brings CRDs, cluster roles and webhooks.
 | Pipelines | `ml-pipeline` (API), `ml-pipeline-ui`, `ml-pipeline-persistenceagent`, `ml-pipeline-scheduledworkflow`, `ml-pipeline-viewer-crd`, `ml-pipeline-visualizationserver`, `cache-server`, `kubeflow-pipelines-profile-controller` | Upload, run and schedule pipelines; reuse cached steps; set up each profile for runs |
 | Runs | `workflow-controller` (Argo Workflows), `metacontroller` (StatefulSet) | Run each pipeline step as a pod in the profile namespace |
 | Metadata | `metadata-grpc-deployment`, `metadata-envoy-deployment`, `metadata-writer` | What each run read and produced (ML Metadata) |
+| Models | `kserve-controller-manager`, `kserve-localmodel-controller-manager`, `kserve-models-web-app` | Turns an `InferenceService` into a Deployment, a Service and an autoscaler in the profile namespace (Standard mode, no Knative, no Ingress per model); the *KServe Endpoints* page at `/kserve-endpoints/`. 11 ready-made model servers (`ClusterServingRuntime`s): Hugging Face (vLLM for LLMs), scikit-learn, XGBoost, LightGBM, TensorFlow Serving, TorchServe, Triton, MLServer and others |
 | Storage | `mysql` (PVC `mysql-pv-claim`), `seaweedfs` (PVC `seaweedfs-pvc`, S3 behind Service `minio-service:9000`) | Pipelines' database and artifact store, on the default StorageClass. SeaweedFS replaces MinIO, whose image no longer exists (D55); every profile gets its own S3 user that reaches only its own artifacts |
 
 ### How a request reaches Kubeflow
@@ -486,6 +488,7 @@ flowchart LR
   vs -- "/" --> cd["Dashboard"]
   vs -- "/jupyter/" --> jw["Notebooks page"]
   vs -- "/pipeline" --> pu["Pipelines UI"]
+  vs -- "/kserve-endpoints/" --> ke["Models page"]
   vs -- "/notebook/ns/name/" --> nb["A notebook<br/>in its profile"]
   nb -. "owner or contributor?<br/>profile policy" .-> x2["else 403"]
 ```
@@ -496,7 +499,7 @@ flowchart LR
 | 2 | oauth2-proxy | A valid session. Without one: a page with *Sign in with Catalyx* for the browser, 401 for background calls (`/api/`, `/apis/`, `/ml_metadata`). Sign-in is Authorization Code with PKCE (S256), client `kubeflow`; the code is redeemed and the keys read over Keycloak's Service. The session cookie `oauth2_proxy_kubeflow` lives 10 hours and its token is refreshed every 4 minutes, because Keycloak tokens live 5 | Deployment `oauth2-proxy` (2 replicas), ConfigMap `oauth2-proxy` (from `oauth2_proxy.cfg`), Secret `catalyx-kubeflow-oidc` (client secret, cookie secret) |
 | 3 | Network | Only oauth2-proxy pods reach the gateway's port 8080 | NetworkPolicy `kubeflow-ingressgateway` |
 | 4 | Kubeflow's gateway | A Keycloak ID token: signature (keys from Keycloak's Service), issuer = the public identity address, audience `kubeflow`, not expired. No token: 403. It writes the token's `email` into `kubeflow-userid` and `groups` into `kubeflow-groups`, overwriting any such header the client sent | Deployment `kubeflow-ingressgateway` (injected by the cluster's Istio), RequestAuthentication `kubeflow-keycloak-jwt`, AuthorizationPolicy `kubeflow-ingressgateway-require-jwt` |
-| 5 | Each app | The request came through Kubeflow's gateway (its identity `cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway`), not straight from another pod or the shared gateway | AuthorizationPolicies `central-dashboard`, `jupyter-web-app`, `ml-pipeline-ui` |
+| 5 | Each app | The request came through Kubeflow's gateway (its identity `cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway`), not straight from another pod or the shared gateway | AuthorizationPolicies `central-dashboard`, `jupyter-web-app`, `ml-pipeline-ui`, `kserve-models-web-app` |
 | 6 | The profile | The person (`kubeflow-userid`) is the profile's owner or a contributor. The notebooks page also asks Kubernetes (SubjectAccessReview) whether that person may create the notebook | AuthorizationPolicy and RoleBindings the profile controller makes in each profile namespace |
 
 Nothing here is shared with the cluster's other apps: the token checks select only Kubeflow's gateway and
@@ -520,6 +523,25 @@ step as a pod in the profile namespace, artifacts go to SeaweedFS under `private
 profile's own S3 keys, and what each step read and wrote goes to ML
 Metadata.
 
+### A model is served and called
+
+1. A contributor of the profile creates an `InferenceService` in `ai-platform-poc-kubeflow`: in the
+   *KServe Endpoints* page or with `oc apply`. It names a model format (for an LLM `huggingface`, which
+   runs vLLM), where the model comes from (`hf://…`, `s3://…`, a PVC) and CPU, memory and GPUs.
+2. KServe's webhook checks and completes it; KServe's controller makes a Deployment, a Service
+   `<name>-predictor` (port 80) and an autoscaler, in Standard mode: no Knative, no Ingress, no route on any
+   gateway. The pod downloads the model with the storage initializer of the shared ClusterStorageContainer
+   `default`, then serves it.
+3. A LiteLLM admin registers it once (`/model/new`): `api_base`
+   `http://<name>-predictor.ai-platform-poc-kubeflow.svc.cluster.local/openai/v1` for a Hugging Face model
+   (KServe's OpenAI-compatible routes).
+4. Programs call LiteLLM with their LiteLLM key; LiteLLM calls the model inside the cluster.
+
+Only LiteLLM reaches a model's pods: NetworkPolicy `catalyx-models-from-litellm` admits connections from
+`ai-platform-poc-litellm` only, and AuthorizationPolicy `catalyx-models-from-litellm` lets them past
+Kubeflow's Istio policies (LiteLLM has no Istio proxy, so Istio cannot tell callers apart; the
+NetworkPolicy does). Notebooks, other namespaces and the outside cannot call a model directly.
+
 ### Who may do what in Kubeflow
 
 | Who | May |
@@ -537,11 +559,12 @@ Counted from the rendered install (`scripts/install-kubeflow.sh render`):
 
 | Where | Objects |
 | --- | --- |
-| Cluster | 16 CRDs (notebooks, profiles, pod defaults, Pipelines' scheduled workflows and viewers, Argo Workflows, Metacontroller; none exists before), 38 ClusterRoles and 14 ClusterRoleBindings (none aggregated into the built-in admin, edit and view roles), 2 MutatingWebhookConfigurations (pod defaults and the Pipelines cache; only Kubeflow's own namespaces and objects), PriorityClass `workflow-controller`, Namespaces `kubeflow` and `oauth2-proxy` |
-| `kubeflow` | 20 Deployments, 1 StatefulSet, 16 Services, 22 ServiceAccounts, 13 Roles, 14 RoleBindings (one of them `catalyx-scc-nonroot-v2`), 16 ConfigMaps, 2 PVCs, 24 NetworkPolicies, Istio: 1 Gateway, 5 VirtualServices, 8 DestinationRules, 12 AuthorizationPolicies, 1 RequestAuthentication; cert-manager: 2 Issuers, 2 Certificates (the webhooks' TLS); 1 DecoratorController, 1 LimitRange (default requests), NetworkAttachmentDefinition `istio-cni` |
+| Cluster | 25 CRDs (notebooks, profiles, pod defaults, Pipelines' scheduled workflows and viewers, Argo Workflows, Metacontroller, KServe; none exists before, except KServe's `clusterstoragecontainers`, see below), 46 ClusterRoles and 19 ClusterRoleBindings (none aggregated into the built-in admin, edit and view roles), 3 MutatingWebhookConfigurations and 6 ValidatingWebhookConfigurations (pod defaults, the Pipelines cache, KServe: only Kubeflow's own namespaces, KServe's own objects and pods labelled `serving.kserve.io/inferenceservice`), 11 ClusterServingRuntimes, ClusterStorageContainer `default`, PriorityClass `workflow-controller`, Namespaces `kubeflow` and `oauth2-proxy` |
+| `kubeflow` | 23 Deployments, 1 StatefulSet, 20 Services, 26 ServiceAccounts, 14 Roles, 15 RoleBindings (one of them `catalyx-scc-nonroot-v2`), 18 ConfigMaps, 1 Secret (KServe's webhook certificate, filled by cert-manager), 2 PVCs, 24 NetworkPolicies, Istio: 1 Gateway, 6 VirtualServices, 8 DestinationRules, 13 AuthorizationPolicies, 1 RequestAuthentication; cert-manager: 3 Issuers, 3 Certificates (the webhooks' TLS); 1 DecoratorController, 1 LimitRange (default requests), NetworkAttachmentDefinition `istio-cni` |
 | `oauth2-proxy` | Deployment, Service, ServiceAccount, 3 ConfigMaps, Ingress `catalyx-kubeflow`, LimitRange; Secret `catalyx-kubeflow-oidc` (written by the install script, not in the manifests) |
 | Secrets the install script writes | `catalyx-kubeflow-oidc` in `oauth2-proxy` (Keycloak client secret, cookie secret); `mysql-secret` (Pipelines' MySQL, user `root`) and `mlpipeline-minio-artifact` (Pipelines' artifact store) in `kubeflow`. Random on the first install, kept on every rerun, never in Git: Kubeflow's own ones hold public defaults (MySQL `root` without a password, `minio`/`minio123`) and are left out of the manifests |
-| `ai-platform-poc-kubeflow` | Profile `ai-platform-poc-kubeflow` (the profile controller makes the namespace, its roles and Istio policies); the install script adds NetworkAttachmentDefinition `istio-cni` and RoleBinding `catalyx-scc-nonroot-v2` for `default-editor` |
+| `ai-platform-poc-kubeflow` | Profile `ai-platform-poc-kubeflow` (the profile controller makes the namespace, its roles and Istio policies); the install script adds NetworkAttachmentDefinition `istio-cni`, RoleBinding `catalyx-scc-nonroot-v2` for `default-editor` (notebooks, runs) and `default` (models), and AuthorizationPolicy and NetworkPolicy `catalyx-models-from-litellm` |
+| Shared, not changed | CRD `clusterstoragecontainers.serving.kserve.io` and ClusterStorageContainer `default`: when another KServe install already has them (on the test cluster the Helm release `llmisvc-crd` in `kserve`), the install script uses them as they are and leaves them out of its apply (D56) |
 
 ### Limits today
 
@@ -551,7 +574,8 @@ Counted from the rendered install (`scripts/install-kubeflow.sh render`):
   `kubeflow` reach MySQL.
 - **Notebooks run until someone stops them** (idle culling is off), GPUs included.
 - **Sign-out** ends the Kubeflow session only; the Keycloak session stays.
-- **No removal script yet; KServe is the next step.** Install, check and removal by hand: [kubeflow.md](kubeflow.md).
+- **Models are reached only through LiteLLM**, inside the cluster; there is no public address per model, and Catalyx has no screens for them yet.
+- **No removal script yet.** Install, check and removal by hand: [kubeflow.md](kubeflow.md).
 
 ## Built for Kubernetes and OpenShift
 
