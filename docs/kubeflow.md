@@ -24,7 +24,7 @@ New objects:
 | Where | What |
 | --- | --- |
 | Cluster | 16 CRDs (notebooks, profiles, pod defaults, Pipelines, Argo Workflows, Metacontroller; none exists before), 38 ClusterRoles and 14 bindings (no aggregation into the built-in admin, edit and view roles), 2 webhooks (only on Kubeflow's own namespaces and objects), PriorityClass `workflow-controller`, namespaces `kubeflow` and `oauth2-proxy` |
-| `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and MinIO, 2 PVCs on the default StorageClass), profile controller, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 13 accounts whose pods run as fixed non-root UIDs (Pipelines, Metacontroller, the gateway) |
+| `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and MinIO, 2 PVCs on the default StorageClass, Secrets `mysql-secret` and `mlpipeline-minio-artifact`), profile controller, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 13 accounts whose pods run as fixed non-root UIDs (Pipelines, Metacontroller, the gateway) |
 | `oauth2-proxy` | oauth2-proxy (2 replicas), Secret `catalyx-kubeflow-oidc`, Ingress `catalyx-kubeflow` |
 | `ai-platform-poc-kubeflow` | The profile: where notebooks and pipeline runs live. Owner: one Catalyx user. Also `istio-cni` and `nonroot-v2` for `default-editor` (notebooks run as the image's user 1000) |
 
@@ -55,6 +55,21 @@ overwriting it. Run `apply` again after a fix; it picks up where it stopped.
 Open `https://kubeflow-ai-platform-poc.<apps-domain>/`, *Sign in with Catalyx*. The owner sees the
 profile `ai-platform-poc-kubeflow`; add others in *Manage Contributors* with their Catalyx email.
 
+## Secrets
+
+`apply` writes three Secrets; none is in Git. A value that exists already is kept, so rerunning `apply` never
+changes a password a database was created with.
+
+| Secret | Keys | Value |
+| --- | --- | --- |
+| `oauth2-proxy/catalyx-kubeflow-oidc` | `client-secret`, `cookie-secret` | The Catalyx Secret's `kubeflow-client-secret`; a random cookie secret |
+| `kubeflow/mysql-secret` | `username`, `password` | `root` and a random password: MySQL sets it when it creates its data directory, Pipelines and ML Metadata log in with it |
+| `kubeflow/mlpipeline-minio-artifact` | `accesskey`, `secretkey` | Random: the artifact store, Pipelines, Argo and every profile use them |
+
+Kubeflow's own manifests hold public defaults for the last two (MySQL `root` without a password,
+`minio`/`minio123`); the overlay leaves them out and MySQL takes its root password from the Secret. To read
+one: `oc -n kubeflow get secret mysql-secret -o jsonpath='{.data.password}' | base64 -d`.
+
 ## Check
 
 ```bash
@@ -68,9 +83,8 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://$H/pipeline/   # 403
 ## Not yet
 
 - **Models (KServe):** a second step, once we know who owns the KServe already on the cluster.
-- **Pipelines' MySQL and MinIO keep Kubeflow's default credentials** (MySQL `root` without a password,
-  MinIO `minio`/`minio123`). Kubeflow's NetworkPolicies limit who reaches them; change both before real
-  data goes in.
+- **One artifact store for all profiles:** Kubeflow copies its credentials into every profile namespace,
+  so members of any profile can read every profile's pipeline artifacts.
 - **Idle notebooks are not stopped** (culling is off): stop notebooks with GPUs when done.
 - **Sign-out** ends the Kubeflow session only; the Keycloak session stays, so the next sign-in needs no
   password.

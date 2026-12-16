@@ -13,8 +13,9 @@
 # plan:   fetches the upstream manifests (git, tag v1.10.2) into platform/upstream, builds the overlay,
 #         writes it to platform/kubeflow-rendered.yaml and lists what would be created; it reports any
 #         cluster-wide object that exists already. Changes nothing on the cluster.
-# apply:  the same, then: namespaces and CRDs first, the Secret for oauth2-proxy (client secret from the
-#         Catalyx Secret, a new random cookie secret unless one exists), everything else (server-side
+# apply:  the same, then: namespaces and CRDs first, the Secrets (oauth2-proxy: client secret from the
+#         Catalyx Secret, a random cookie secret; Pipelines: random MySQL and MinIO credentials; each
+#         kept if it exists already), everything else (server-side
 #         apply: it stops at a field another owner manages instead of overwriting it), waits for the pods,
 #         then the profile <owner email> -> namespace ai-platform-poc-kubeflow, with the istio-cni network
 #         and nonroot-v2 for its default-editor account (notebook and pipeline pods).
@@ -81,6 +82,8 @@ done
 
 log "what would be created (kind, namespace: count)"
 objects "$RENDERED" | awk '{c[$1" "($2=="-"?"(cluster)":$2)]++} END{for(x in c) printf "    %-50s %d\n", x, c[x]}' | sort
+echo "    + written by apply, not in the manifests: Secrets oauth2-proxy/catalyx-kubeflow-oidc, kubeflow/mysql-secret,"
+echo "      kubeflow/mlpipeline-minio-artifact (random, kept if they exist); Profile $PROFILE (owner $OWNER)"
 log "cluster-wide objects that exist already (each one would be changed)"
 existing=0
 while read -r kind name; do
@@ -109,13 +112,29 @@ awk 'BEGIN{RS="\n---\n"} /(^|\n)kind: (Namespace|CustomResourceDefinition)(\n|$)
 apply -f "$TMP/first.yaml" >/dev/null
 "$K" wait --for=condition=Established crd -l "$LABEL" --timeout=120s >/dev/null
 
+# Secrets the install writes, never Git: a value that exists already is kept (a database keeps the
+# password it was created with), a missing one is new and random (hex: safe in every connection string).
+current() { "$K" -n "$1" get secret "$2" -o jsonpath="{.data.$3}" 2>/dev/null | base64 -d 2>/dev/null || true; }
+random_hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+secret() {   # secret <namespace> <name> <key=value>...
+  local ns="$1" name="$2"; shift 2
+  "$K" -n "$ns" create secret generic "$name" --dry-run=client -o yaml --from-env-file=<(printf '%s\n' "$@") \
+    | "$K" label --local -f - "$LABEL" -o yaml | apply -f - >/dev/null
+}
+
 log "Secret catalyx-kubeflow-oidc in oauth2-proxy (client secret from $CATALYX_NAMESPACE/$CATALYX_SECRET)"
-client="$("$K" -n "$CATALYX_NAMESPACE" get secret "$CATALYX_SECRET" -o jsonpath='{.data.kubeflow-client-secret}' | base64 -d)"
-cookie="$("$K" -n oauth2-proxy get secret catalyx-kubeflow-oidc -o jsonpath='{.data.cookie-secret}' 2>/dev/null | base64 -d || true)"
-[ -n "$cookie" ] || cookie="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-"$K" -n oauth2-proxy create secret generic catalyx-kubeflow-oidc --dry-run=client -o yaml \
-  --from-env-file=<(printf 'client-secret=%s\ncookie-secret=%s\n' "$client" "$cookie") \
-  | "$K" label --local -f - "$LABEL" -o yaml | apply -f - >/dev/null
+client="$(current "$CATALYX_NAMESPACE" "$CATALYX_SECRET" kubeflow-client-secret)"
+cookie="$(current oauth2-proxy catalyx-kubeflow-oidc cookie-secret)"
+secret oauth2-proxy catalyx-kubeflow-oidc "client-secret=$client" "cookie-secret=${cookie:-$(random_hex 16)}"
+
+# Pipelines' MySQL and MinIO, instead of Kubeflow's public defaults (root without a password,
+# minio/minio123). MySQL sets the root password when it creates its data directory, so the first value
+# stays. MinIO of this release takes access keys of 3-20 and secret keys of 8-40 characters.
+log "Secrets mysql-secret and mlpipeline-minio-artifact in kubeflow (random, kept on a rerun)"
+db="$(current kubeflow mysql-secret password)"
+secret kubeflow mysql-secret "username=root" "password=${db:-$(random_hex 16)}"
+ak="$(current kubeflow mlpipeline-minio-artifact accesskey)"; sk="$(current kubeflow mlpipeline-minio-artifact secretkey)"
+secret kubeflow mlpipeline-minio-artifact "accesskey=${ak:-$(random_hex 8)}" "secretkey=${sk:-$(random_hex 16)}"
 
 log "everything else (repeats while webhooks and certificates come up)"
 for i in 1 2 3 4 5 6 7 8 9 10; do

@@ -443,7 +443,7 @@ flowchart TD
 flowchart TD
   start["install-kubeflow.sh plan|apply host identity owner"] --> fetch["Upstream manifests v1.10.2<br/>→ platform/upstream (git, exact tag)"]
   fetch --> env["cluster.env: KUBEFLOW_HOST, IDENTITY_HOST"]
-  env --> build["kustomize platform/kubeflow<br/>→ platform/kubeflow-rendered.yaml (240 objects)"]
+  env --> build["kustomize platform/kubeflow<br/>→ platform/kubeflow-rendered.yaml (238 objects)"]
   build --> checks{"Cluster admin? istiod? cert-manager?<br/>Catalyx Secret has kubeflow-client-secret?"}
   checks -- "no" --> stop1["Stop: says what is missing"]
   checks -- "yes" --> list["List objects per kind and namespace<br/>Cluster-wide objects that exist and are not ours"]
@@ -454,7 +454,7 @@ flowchart TD
   exists -- "no" --> yes{"Typed yes?"}
   yes -- "no" --> stop3["Stop: nothing changed"]
   yes -- "yes" --> a1["Namespaces and CRDs, wait until Established"]
-  a1 --> a2["Secret catalyx-kubeflow-oidc<br/>client secret from Catalyx, cookie secret kept or new"]
+  a1 --> a2["Secrets, each value kept if it exists, else random:<br/>catalyx-kubeflow-oidc (client secret from Catalyx, cookie)<br/>mysql-secret, mlpipeline-minio-artifact"]
   a2 --> a3["Everything else, server-side apply<br/>up to 10 tries 20 s apart"]
   a3 -- "a field another owner manages" --> stop4["Stop: nothing of theirs overwritten"]
   a3 --> a4["Wait for the Deployments"]

@@ -56,6 +56,9 @@ kubectl -n $NS exec catalyx-postgres-0 -- psql -U keycloak -d keycloak -c "ALTER
 then put the same value in the Secret and upgrade; until both match, publishing and managing access tokens
 fail (`503`); calls through the gateway, with sign-in tokens or access tokens, keep working.
 
+LiteLLM's passwords: [litellm.md](litellm.md#passwords). Kubeflow's (oauth2-proxy, Pipelines' MySQL and
+artifact store), written by its install script: [kubeflow.md](kubeflow.md#secrets).
+
 ## API gateway and access tokens
 
 Publishing services, access tokens, limits and the Playground: [gateway.md](gateway.md). On a running install:

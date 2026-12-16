@@ -9,7 +9,9 @@
 # Two inputs come from the cluster, not from Git:
 #   cluster.env            KUBEFLOW_HOST and IDENTITY_HOST (written by the install script, ignored by Git)
 #   Secret catalyx-kubeflow-oidc in oauth2-proxy, keys client-secret (the Catalyx Secret's
-#                          kubeflow-client-secret) and cookie-secret (32 random bytes)
+#                          kubeflow-client-secret) and cookie-secret (16 random bytes, hex)
+#   Secrets mysql-secret and mlpipeline-minio-artifact in kubeflow: Pipelines' database and artifact
+#                          store credentials, random (the upstream ones are public defaults)
 #
 # Left out on purpose: cert-manager and Istio (the cluster has them; Kubeflow uses them), Dex (sign-in
 # is the Catalyx Keycloak), Istio's external authorization (oauth2-proxy stands in front instead), the
@@ -111,6 +113,28 @@ patches:
       kind: Secret
       metadata: { name: oauth2-proxy, namespace: oauth2-proxy }
   # oauth2-proxy is reached through the Ingress, not through an Istio route.
+  # Pipelines' database and artifact store: no public default credentials. The install script writes
+  # both Secrets with random values (kept on a rerun), and MySQL takes its root password from one.
+  - target: { kind: Secret, name: mysql-secret|mlpipeline-minio-artifact, namespace: kubeflow }
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata: { name: any, namespace: kubeflow }
+  - target: { kind: Deployment, name: mysql, namespace: kubeflow }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: mysql, namespace: kubeflow }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: mysql
+                env:
+                  - { name: MYSQL_ALLOW_EMPTY_PASSWORD, $patch: delete }
+                  - name: MYSQL_ROOT_PASSWORD
+                    valueFrom: { secretKeyRef: { name: mysql-secret, key: password } }
   - target: { kind: VirtualService, name: oauth2-proxy }
     patch: |-
       $patch: delete

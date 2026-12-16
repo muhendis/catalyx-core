@@ -453,7 +453,7 @@ needs a cluster admin: Kubeflow brings CRDs, cluster roles and webhooks.
 | | |
 | --- | --- |
 | Solves | Notebooks (JupyterLab, VS Code) a person starts from a web page, with CPU, memory, GPU and a disk of their choice; Pipelines; a dashboard; sharing a workspace with colleagues (profiles) |
-| Runs as | Namespaces `kubeflow` (20 Deployments and the Metacontroller StatefulSet), `oauth2-proxy` (sign-in, 2 replicas) and the profile `ai-platform-poc-kubeflow` (the notebooks and runs). 240 objects in all, every one labelled `app.kubernetes.io/part-of: catalyx-kubeflow` ([objects](#kubeflows-objects)) |
+| Runs as | Namespaces `kubeflow` (20 Deployments and the Metacontroller StatefulSet), `oauth2-proxy` (sign-in, 2 replicas) and the profile `ai-platform-poc-kubeflow` (the notebooks and runs). 238 objects from the manifests, plus 3 Secrets and the profile that the install script writes, every one labelled `app.kubernetes.io/part-of: catalyx-kubeflow` ([objects](#kubeflows-objects)) |
 | Why this way | Kubeflow is the most capable open platform for notebooks, pipelines and serving, so we use it rather than write our own controllers (D50). Only the parts we use are installed. It runs on the cluster's own Istio and cert-manager, has its own entry so the shared Istio gateway and mesh configuration stay untouched, and leaves out the KServe another install owns (D54). Sign-in is the Catalyx Keycloak instead of Dex (D53) |
 | On OpenShift | Red Hat's `nonroot-v2` SCC (any non-root UID) only for the 13 service accounts whose pods run as fixed UIDs, never `anyuid` or privileged; a NetworkAttachmentDefinition `istio-cni` in each namespace with Istio-injected pods, because the cluster's Istio CNI runs through Multus; every Deployment and StatefulSet on worker nodes; the router makes the Ingress an edge Route with a 300 s timeout |
 
@@ -537,15 +537,17 @@ Counted from the rendered install (`scripts/install-kubeflow.sh render`):
 | Where | Objects |
 | --- | --- |
 | Cluster | 16 CRDs (notebooks, profiles, pod defaults, Pipelines' scheduled workflows and viewers, Argo Workflows, Metacontroller; none exists before), 38 ClusterRoles and 14 ClusterRoleBindings (none aggregated into the built-in admin, edit and view roles), 2 MutatingWebhookConfigurations (pod defaults and the Pipelines cache; only Kubeflow's own namespaces and objects), PriorityClass `workflow-controller`, Namespaces `kubeflow` and `oauth2-proxy` |
-| `kubeflow` | 20 Deployments, 1 StatefulSet, 15 Services, 21 ServiceAccounts, 13 Roles, 14 RoleBindings (one of them `catalyx-scc-nonroot-v2`), 16 ConfigMaps, 2 Secrets, 2 PVCs, 23 NetworkPolicies, Istio: 1 Gateway, 5 VirtualServices, 7 DestinationRules, 11 AuthorizationPolicies, 1 RequestAuthentication; cert-manager: 2 Issuers, 2 Certificates (the webhooks' TLS); 1 DecoratorController, 1 LimitRange (default requests), NetworkAttachmentDefinition `istio-cni` |
+| `kubeflow` | 20 Deployments, 1 StatefulSet, 15 Services, 21 ServiceAccounts, 13 Roles, 14 RoleBindings (one of them `catalyx-scc-nonroot-v2`), 16 ConfigMaps, 2 PVCs, 23 NetworkPolicies, Istio: 1 Gateway, 5 VirtualServices, 7 DestinationRules, 11 AuthorizationPolicies, 1 RequestAuthentication; cert-manager: 2 Issuers, 2 Certificates (the webhooks' TLS); 1 DecoratorController, 1 LimitRange (default requests), NetworkAttachmentDefinition `istio-cni` |
 | `oauth2-proxy` | Deployment, Service, ServiceAccount, 3 ConfigMaps, Ingress `catalyx-kubeflow`, LimitRange; Secret `catalyx-kubeflow-oidc` (written by the install script, not in the manifests) |
+| Secrets the install script writes | `catalyx-kubeflow-oidc` in `oauth2-proxy` (Keycloak client secret, cookie secret); `mysql-secret` (Pipelines' MySQL, user `root`) and `mlpipeline-minio-artifact` (Pipelines' artifact store) in `kubeflow`. Random on the first install, kept on every rerun, never in Git: Kubeflow's own ones hold public defaults (MySQL `root` without a password, `minio`/`minio123`) and are left out of the manifests |
 | `ai-platform-poc-kubeflow` | Profile `ai-platform-poc-kubeflow` (the profile controller makes the namespace, its roles and Istio policies); the install script adds NetworkAttachmentDefinition `istio-cni` and RoleBinding `catalyx-scc-nonroot-v2` for `default-editor` |
 
 ### Limits today
 
-- **Pipelines' MySQL and MinIO keep Kubeflow's default credentials** (MySQL `root` without a password,
-  MinIO `minio`/`minio123`). Kubeflow's NetworkPolicies let only pods in `kubeflow` reach MySQL, and only
-  `kubeflow`, the profile namespaces and `istio-system` reach MinIO. Change both before real data goes in.
+- **One artifact store for all profiles.** Kubeflow's profile controller copies the artifact store's
+  credentials into every profile namespace, so whoever works in a profile can read every profile's
+  artifacts. Kubeflow's NetworkPolicies let only `kubeflow`, the profile namespaces and `istio-system`
+  reach it, and only pods in `kubeflow` reach MySQL.
 - **Notebooks run until someone stops them** (idle culling is off), GPUs included.
 - **Sign-out** ends the Kubeflow session only; the Keycloak session stays.
 - **No removal script yet; KServe is the next step.** Install, check and removal by hand: [kubeflow.md](kubeflow.md).
