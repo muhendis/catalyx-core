@@ -1,7 +1,7 @@
 {{- if .Values.networkPolicy.enabled }}
-# Loki and Prometheus answer only this namespace: Grafana reads them, Fluent Bit writes to Loki,
-# Prometheus scrapes them. Nothing outside reaches the logs or metrics.
-{{- range list "catalyx-loki" "catalyx-prometheus" }}
+# Loki, Prometheus and Alertmanager answer only this namespace: Grafana reads them, Fluent Bit writes to
+# Loki, Prometheus scrapes them and sends alerts. Nothing outside reaches the logs, metrics or silences.
+{{- range list "catalyx-loki" "catalyx-prometheus" "catalyx-alertmanager" }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

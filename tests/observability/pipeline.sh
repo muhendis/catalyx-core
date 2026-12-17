@@ -8,6 +8,8 @@
 #  - with a SIEM set, Fluent Bit also sends each collected line, as the app wrote it, as syslog (RFC 5424)
 #    over TLS with the CA from caSecret, and the header names the node, container, namespace/pod, target
 #    and severity;
+#  - Alertmanager, as an arbitrary UID, sends an alert by e-mail (with a sign-in to the relay) and to a
+#    Teams webhook, the password and the webhook read from its mounted Secret files;
 #  - Grafana starts as an arbitrary UID with a read-only root file system, provisions its data sources and
 #    the three dashboards, and every Loki query of the dashboards returns data through Grafana.
 #   bash tests/observability/pipeline.sh        (needs docker, kubectl, helm, jq, openssl, python3 with yaml)
@@ -17,13 +19,17 @@ CHART="$ROOT/charts/catalyx-observability"
 K8S=v1.31.4   # OpenShift 4.18's Kubernetes
 NS=ai-platform-poc-observability
 W="$(mktemp -d)"; NET=catalyx-obs-test-$$; PORT=$((20000 + $$ % 10000)); GPORT=$((PORT + 1))
-cleanup() { docker rm -f "$NET-siem" "$NET-grafana" "$NET-fluent-bit" "$NET-loki" "$NET-api" "$NET-etcd" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; }
+cleanup() { docker rm -f "$NET-mail" "$NET-teams" "$NET-alertmanager" "$NET-siem" "$NET-grafana" "$NET-fluent-bit" "$NET-loki" "$NET-api" "$NET-etcd" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; }
 trap cleanup EXIT
 pass=0; fail=0
 result() { if [ "$2" = 1 ]; then printf '  ok    %s\n' "$1"; pass=$((pass + 1)); else printf '  FAIL  %s %s\n' "$1" "${3:-}"; fail=$((fail + 1)); fi; }
 
 helm template observability "$CHART" -n "$NS" --set hosts.grafana=grafana.example.com --set hosts.identity=id.example.com \
-  --set fluentBit.siem.host=siem.test --set fluentBit.siem.caSecret=catalyx-siem-ca > "$W/all.yaml" \
+  --set fluentBit.siem.host=siem.test --set fluentBit.siem.caSecret=catalyx-siem-ca \
+  --set alertmanager.email.to=ops@catalyx.test --set alertmanager.email.from=alerts@catalyx.test \
+  --set alertmanager.email.smarthost=mail.test:1025 --set alertmanager.email.username=alerts \
+  --set alertmanager.email.requireTls=false --set alertmanager.teams.enabled=true \
+  --set passwords.teamsWebhookUrl=https://teams.test/hook > "$W/all.yaml" \
   || { echo "the chart does not render"; exit 2; }
 img() { python3 -c "import yaml,sys; print(yaml.safe_load(open('$CHART/values.yaml'))['$1']['image'])"; }
 # Each ConfigMap key as a file: <configmap>--<key>.
@@ -160,6 +166,19 @@ pipeline:
 Y
 chmod a+r "$W"/siem*
 docker run -d --name "$NET-siem" --network "$NET" --network-alias siem.test -v "$W:/siem:ro" "$(img fluentBit)" --config=/siem/siem.yaml >/dev/null
+# Alertmanager, as the chart configures it, with a test mail relay (Mailpit, sign-in required) and a test
+# Teams endpoint (Fluent Bit's HTTP input). The Secret's files are the test's own: the relay's password,
+# and the webhook over plain HTTP to the test endpoint.
+docker run -d --name "$NET-mail" --network "$NET" --network-alias mail.test -e MP_SMTP_AUTH_ACCEPT_ANY=true \
+  -e MP_SMTP_AUTH_ALLOW_INSECURE=true -e MP_SMTP_REQUIRE_STARTTLS=false docker.io/axllent/mailpit:latest >/dev/null
+printf 'service: {flush: 1}\npipeline:\n  inputs:\n    - {name: http, listen: 0.0.0.0, port: 9880}\n  outputs:\n    - {name: stdout, match: "*", format: json_lines}\n' > "$W/teams.yaml"
+mkdir -p "$W/am-secrets"; printf 'test-smtp-password' > "$W/am-secrets/smtp-password"; printf 'http://teams.test:9880/hook' > "$W/am-secrets/teams-webhook-url"
+chmod -R a+rX "$W/teams.yaml" "$W/am-secrets"
+docker run -d --name "$NET-teams" --network "$NET" --network-alias teams.test -v "$W/teams.yaml:/t.yaml:ro" "$(img fluentBit)" --config=/t.yaml >/dev/null
+docker run -d --name "$NET-alertmanager" --network "$NET" --network-alias "catalyx-alertmanager.$NS.svc" -u 12345:0 --read-only \
+  --tmpfs /alertmanager:uid=12345 -v "$W/catalyx-alertmanager--alertmanager.yaml:/etc/alertmanager/alertmanager.yaml:ro" \
+  -v "$W/am-secrets:/etc/alertmanager-secrets:ro" "$(img alertmanager)" --config.file=/etc/alertmanager/alertmanager.yaml \
+  --storage.path=/alertmanager --cluster.listen-address= --log.format=json >/dev/null
 # Loki, as the chart configures it (its Service name as a network alias).
 docker run -d --name "$NET-loki" --network "$NET" --network-alias "catalyx-loki.$NS.svc" -u 12345:0 --read-only \
   --tmpfs /var/loki:uid=12345 --tmpfs /tmp:uid=12345 -v "$W/catalyx-loki--loki.yaml:/etc/loki/loki.yaml:ro" \
@@ -188,7 +207,7 @@ result "Grafana starts as an arbitrary UID with a read-only root" "$(curl -sf "$
 gq() { curl -s -u "admin:$GPW" "$G$1" "${@:2}"; }
 titles="$(gq '/api/search?type=dash-db' | jq -r '[.[] | select(.folderTitle=="Catalyx") | .title] | sort | join(", ")')"
 result "Grafana provisions the three dashboards in folder Catalyx" "$([ "$titles" = "Catalyx logs, Catalyx platform, Catalyx resources" ] && echo 1 || echo 0)" "$titles"
-result "Grafana provisions Prometheus and Loki" "$([ "$(gq /api/datasources | jq -r '[.[].uid] | sort | join(",")')" = "loki,prometheus" ] && echo 1 || echo 0)"
+result "Grafana provisions Prometheus, Loki and Alertmanager" "$([ "$(gq /api/datasources | jq -r '[.[].uid] | sort | join(",")')" = "alertmanager,loki,prometheus" ] && echo 1 || echo 0)"
 result "Grafana loads nothing from the internet (no plugin installs)" "$(grep -qi 'installing plugin\|plugin.*install.*http' <<<"$(docker logs "$NET-grafana" 2>&1)" && echo 0 || echo 1)"
 
 # Loki through Grafana: wait for the lines, then every Loki query of the dashboards.
@@ -222,6 +241,18 @@ result "a warning is severity 4 and Keycloak's events have their logger as MSGID
   "$(siem | grep -q "^<12>1 .* keycloak ai-platform-poc/catalyx-keycloak-0 org.keycloak.events - " && echo 1 || echo 0)"
 result "the SIEM gets the 7 Catalyx lines, not another team's or Istio's" \
   "$([ "$(siem | grep -c ' ai-platform-poc/')" = 7 ] && [ "$(siem | grep -c 'other-team\|istio')" = 0 ] && echo 1 || echo 0)" "$(siem | wc -l) lines"
+
+# An alert as Prometheus sends it; after the group wait (30 s) it goes out by e-mail and to Teams.
+alert='[{"labels":{"alertname":"BackupNotDone","namespace":"ai-platform-poc","cronjob":"catalyx-postgres-backup","severity":"critical"},"annotations":{"summary":"pipeline test alert"}}]'
+docker exec "$NET-alertmanager" wget -q -O- --header 'Content-Type: application/json' --post-data "$alert" http://127.0.0.1:9093/api/v2/alerts >/dev/null 2>&1 \
+  || result "Alertmanager takes an alert" 0 "$(docker logs "$NET-alertmanager" 2>&1 | tail -3)"
+mails() { docker exec "$NET-mail" wget -q -O- http://127.0.0.1:8025/api/v1/messages 2>/dev/null; }
+for _ in $(seq 1 45); do [ "$(mails | jq '.total // 0')" -ge 1 ] 2>/dev/null && docker logs "$NET-teams" 2>/dev/null | grep -q BackupNotDone && break; sleep 2; done
+result "Alertmanager e-mails the alert, signed in to the relay" \
+  "$(mails | jq -e '.messages[0] | (.To[0].Address == "ops@catalyx.test") and (.From.Address == "alerts@catalyx.test") and (.Subject | test("BackupNotDone"))' >/dev/null && echo 1 || echo 0)" \
+  "$(mails | jq -c '.messages[0] | {To, Subject}' 2>/dev/null) $(docker logs "$NET-alertmanager" 2>&1 | grep -i error | tail -2)"
+result "Alertmanager posts the alert to the Teams webhook" \
+  "$(docker logs "$NET-teams" 2>/dev/null | grep -q 'BackupNotDone' && echo 1 || echo 0)" "$(docker logs "$NET-alertmanager" 2>&1 | grep -i msteams | tail -2)"
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ] || { echo "--- fluent-bit"; docker logs "$NET-fluent-bit" 2>&1 | tail -15; echo "--- grafana errors"; docker logs "$NET-grafana" 2>&1 | grep -i '"level":"error"' | tail -5; echo "--- siem"; docker logs "$NET-siem" 2>&1 | tail -5; }

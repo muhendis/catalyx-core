@@ -98,7 +98,7 @@ lodd=""; for k in $lkinds; do [[ " $std " == *" $k "* ]] || lodd="$lodd $k"; don
 [ -z "$lodd" ] && ok "only standard kinds ($lkinds)" || bad "non-standard kinds:$lodd"
 if grep -Eq '^\s*(runAsUser|fsGroup):' <<<"$lrendered"; then bad "a fixed runAsUser/fsGroup is rendered by default"; else ok "no fixed UID/fsGroup by default"; fi
 
-echo "== chart catalyx-observability (Prometheus, Loki, Fluent Bit, Grafana; namespace ai-platform-poc-observability)"
+echo "== chart catalyx-observability (Prometheus, Alertmanager, Loki, Fluent Bit, Grafana; namespace ai-platform-poc-observability)"
 OCHART="$ROOT/charts/catalyx-observability"
 OSET=(--set hosts.grafana=grafana.example.com --set hosts.identity=id.example.com)
 oexpect_fail() {
@@ -131,6 +131,22 @@ if out="$(docker run --rm -v "$CHECK_DIR/rules:/r:ro" -w /r --entrypoint promtoo
   && tout="$(docker run --rm -v "$CHECK_DIR/rules:/r:ro" -w /r --entrypoint promtool "$pimg" test rules rules-test.yaml 2>&1)"; then
   ok "alert rules valid and unit-tested ($(grep -o '[0-9]* rules' <<<"$out"), $(grep -c '^  - name:' "$ROOT/tests/observability/rules-test.yaml") cases)"
 else bad "alert rules"; printf '%s\n' "$out" "${tout:-}" | tail -12; fi
+# Alertmanager's configuration, without and with e-mail and Teams, as Alertmanager reads it.
+amimg="$(awk '/^alertmanager:/{p=1} p && /image:/{print $2; exit}' "$OCHART/values.yaml")"
+amcfg() { helm template observability "$OCHART" -n ai-platform-poc-observability "${OSET[@]}" "$@" -s templates/alertmanager.yaml \
+  | python3 -c 'import sys,yaml; print([d for d in yaml.safe_load_all(sys.stdin) if d and d["kind"]=="ConfigMap"][0]["data"]["alertmanager.yaml"])'; }
+amcfg > "$CHECK_DIR/rules/am-off.yaml"
+amcfg --set alertmanager.email.to=ops@example.com --set alertmanager.email.from=alerts@example.com \
+  --set alertmanager.email.smarthost=smtp.example.com:587 --set alertmanager.email.username=alerts \
+  --set alertmanager.teams.enabled=true --set passwords.teamsWebhookUrl=https://example.com/hook > "$CHECK_DIR/rules/am-on.yaml"
+chmod a+r "$CHECK_DIR"/rules/am-*.yaml
+if out="$(docker run --rm -v "$CHECK_DIR/rules:/r:ro" --entrypoint amtool "$amimg" check-config /r/am-off.yaml /r/am-on.yaml 2>&1)" \
+  && [ "$(grep -c SUCCESS <<<"$out")" = 2 ]; then ok "Alertmanager config valid (no receiver; e-mail and Teams)"
+else bad "Alertmanager config"; printf '%s\n' "$out" | tail -6; fi
+oexpect_fail "e-mail alerts without a sender and relay" "${OSET[@]}" --set alertmanager.email.to=ops@example.com
+oexpect_fail "Teams alerts without a webhook" "${OSET[@]}" --set alertmanager.teams.enabled=true
+oexpect_fail "a Teams webhook that is not https" "${OSET[@]}" --set passwords.teamsWebhookUrl=http://example.com/hook
+oexpect_fail "a malformed alert address" "${OSET[@]}" --set alertmanager.email.to=not-an-address
 # Every Prometheus query of the dashboards parses (as recording rules, the variables filled in).
 jq -r '[.. | objects | select(.datasource?.uid=="prometheus" and has("expr")) | .expr] | .[]' "$OCHART"/files/dashboards/*.json \
   | sed 's/\$namespace/ai-platform-poc/g' \

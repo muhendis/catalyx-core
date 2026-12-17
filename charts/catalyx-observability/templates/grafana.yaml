@@ -61,6 +61,10 @@ data:
           url: "http://catalyx-prometheus.{{ .Release.Namespace }}.svc:9090", jsonData: { timeInterval: {{ .Values.prometheus.scrapeInterval | quote }} } }
       - { name: Loki, uid: loki, type: loki, access: proxy, editable: false,
           url: "http://catalyx-loki.{{ .Release.Namespace }}.svc:3100", jsonData: { maxLines: 1000 } }
+      # Prometheus's alerts, and silences made in Grafana → Alerting.
+      - { name: Alertmanager, uid: alertmanager, type: alertmanager, access: proxy, editable: false,
+          url: "http://catalyx-alertmanager.{{ .Release.Namespace }}.svc:9093",
+          jsonData: { implementation: prometheus, handleGrafanaManagedAlerts: false } }
   dashboards.yaml: |
     apiVersion: 1
     providers:

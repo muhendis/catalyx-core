@@ -91,6 +91,14 @@ subjects:
 {{- if not .Values.hosts.grafana -}}
 {{- fail "set the cluster's hostname: --set hosts.grafana=grafana-ai-platform-poc.<apps-domain>" -}}
 {{- end -}}
+{{- with .Values.alertmanager.email -}}
+{{- if and .to (not (and .from .smarthost)) -}}
+{{- fail "alertmanager.email.to needs alertmanager.email.from and alertmanager.email.smarthost" -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.alertmanager.teams.enabled (not .Values.passwords.existingSecret) (not .Values.passwords.teamsWebhookUrl) -}}
+{{- fail "alertmanager.teams.enabled needs passwords.teamsWebhookUrl (the channel's webhook)" -}}
+{{- end -}}
 {{- with .Values.passwords.existingSecret -}}
 {{- $s := lookup "v1" "Secret" $.Release.Namespace . -}}
 {{- if $s -}}

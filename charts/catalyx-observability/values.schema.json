@@ -23,7 +23,8 @@
     "nodeSelector",
     "tolerations",
     "daemonSetTolerations",
-    "commonLabels"
+    "commonLabels",
+    "alertmanager"
   ],
   "properties": {
     "hosts": {
@@ -129,7 +130,9 @@
       "required": [
         "existingSecret",
         "grafanaAdmin",
-        "ssoClientSecret"
+        "ssoClientSecret",
+        "smtpPassword",
+        "teamsWebhookUrl"
       ],
       "properties": {
         "existingSecret": {
@@ -142,6 +145,13 @@
         "ssoClientSecret": {
           "type": "string",
           "minLength": 12
+        },
+        "smtpPassword": {
+          "type": "string"
+        },
+        "teamsWebhookUrl": {
+          "type": "string",
+          "pattern": "^$|^https://"
         }
       }
     },
@@ -342,6 +352,100 @@
               "name": {
                 "type": "string"
               }
+            }
+          }
+        }
+      }
+    },
+    "alertmanager": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "image",
+        "email",
+        "teams",
+        "repeatInterval",
+        "resources",
+        "storage"
+      ],
+      "properties": {
+        "image": {
+          "type": "string",
+          "pattern": "^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+(:[A-Za-z0-9._-]+|@sha256:[a-f0-9]{64})$"
+        },
+        "email": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "to",
+            "from",
+            "smarthost",
+            "username",
+            "requireTls"
+          ],
+          "properties": {
+            "to": {
+              "type": "string",
+              "pattern": "^$|^[^@\\s,]+@[^@\\s,]+(\\s*,\\s*[^@\\s,]+@[^@\\s,]+)*$"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^$|^[^@\\s,]+@[^@\\s,]+$"
+            },
+            "smarthost": {
+              "type": "string",
+              "pattern": "^$|^[A-Za-z0-9.-]+:[0-9]+$"
+            },
+            "username": {
+              "type": "string"
+            },
+            "requireTls": {
+              "type": "boolean"
+            }
+          }
+        },
+        "teams": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        },
+        "repeatInterval": {
+          "type": "string",
+          "pattern": "^[0-9]+[mh]$"
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": {
+              "type": "object"
+            },
+            "limits": {
+              "type": "object"
+            }
+          }
+        },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "size",
+            "className"
+          ],
+          "properties": {
+            "size": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti)$"
+            },
+            "className": {
+              "type": "string"
             }
           }
         }

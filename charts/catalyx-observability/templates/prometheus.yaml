@@ -121,6 +121,9 @@ global:
     cluster: {{ .Values.prometheus.cluster | quote }}
 rule_files:
   - /etc/prometheus/rules.yaml
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ["catalyx-alertmanager.{{ .Release.Namespace }}.svc:9093"] }]
 scrape_configs:
   # Pods with the prometheus.io annotations (scrape, port, path) in the watched namespaces: Catalyx
   # (Keycloak, gateway, reconciler), this chart's own parts, Istio's proxies in Kubeflow, ...

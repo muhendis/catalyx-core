@@ -1,4 +1,4 @@
-# helm test: Prometheus, Loki and Grafana are ready; Prometheus scrapes kube-state-metrics and the
+# helm test: Prometheus, Alertmanager, Loki and Grafana are ready; Prometheus scrapes kube-state-metrics and the
 # kubelets; Loki has received logs from Fluent Bit.
 apiVersion: v1
 kind: Pod
@@ -26,6 +26,8 @@ spec:
           up() { wget -qO- --post-data "query=max(up{job=\"$1\"})" "$P/api/v1/query" | grep -q '"value":\[[0-9.]*,"1"\]'; }
           check "Prometheus ready" "wget -qO- $P/-/ready"
           check "Loki ready" "wget -qO- $L/ready"
+          check "Alertmanager ready" "wget -qO- http://catalyx-alertmanager:9093/-/ready"
+          check "Prometheus sends alerts to Alertmanager" "wget -qO- $P/api/v1/alertmanagers | grep -q catalyx-alertmanager"
           check "Grafana healthy" "wget -qO- $G/api/health"
           check "scrapes kube-state-metrics" "up kube-state-metrics"
           check "scrapes the kubelets (containers)" "up kubelet-cadvisor"

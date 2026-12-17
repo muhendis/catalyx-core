@@ -49,13 +49,15 @@ ingress:
     route.openshift.io/termination: edge   # OpenShift; other controllers ignore it
 
 # Passwords live only in a Secret. Production names its own Secret here (keys: grafana-admin-password,
-# sso-client-secret); otherwise the chart writes the static defaults below to catalyx-observability-secrets
-# (laptop/POC, like charts/catalyx).
+# sso-client-secret, and smtp-password / teams-webhook-url when alerts use them); otherwise the chart
+# writes the static defaults below to catalyx-observability-secrets (laptop/POC, like charts/catalyx).
 passwords:
   existingSecret: ""
   grafanaAdmin: Catalyx-Grafana-Admin-2026 # break-glass user "admin" of Grafana
   ssoClientSecret: Catalyx-Grafana-2026    # secret of Keycloak client grafana: the same value as
                                            # charts/catalyx passwords.grafanaClient
+  smtpPassword: ""                         # the mail relay's password, with alertmanager.email.username
+  teamsWebhookUrl: ""                      # the Teams channel's webhook (it is a secret: it lets anyone post)
 
 # Prometheus: one replica, its data on a PVC. Scrapes every 30 s.
 prometheus:
@@ -108,6 +110,27 @@ fluentBit:
   # Bit's YAML config, e.g. Splunk HEC or Kafka. With match "kube.*" they get what Loki gets: the line's
   # fields and the pod's metadata under "kubernetes". Empty = none.
   extraOutputs: []
+
+# Alertmanager: sends Prometheus's alerts (files/prometheus-rules.yaml) by e-mail and to a Microsoft Teams
+# channel. Neither set = the alerts are only shown (Grafana → Alerting), as before. Silences are made in
+# Grafana (data source Alertmanager) and kept on a small PVC.
+alertmanager:
+  image: quay.io/prometheus/alertmanager:v0.35.1   # docs/versions.md
+  email:
+    to: ""               # who gets the alerts, e.g. ai-platform-ops@example.com (several: comma-separated); "" = no e-mail
+    from: ""             # the sender, e.g. catalyx-alerts@example.com
+    smarthost: ""        # the company's mail relay, host:port, e.g. smtp.example.com:587
+    username: ""         # "" = the relay takes mail without a sign-in; else the password is passwords.smtpPassword
+    requireTls: true     # STARTTLS to the relay
+  teams:
+    enabled: false       # true = post to the Teams channel whose Workflows webhook is passwords.teamsWebhookUrl
+  repeatInterval: 4h     # a firing alert is sent again after this long
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+  storage:               # silences and what was sent; a PVC on the default StorageClass, set once at first install
+    size: 1Gi
+    className: ""
 
 # Grafana: dashboards and data sources come from this chart (Git), nothing is kept in Grafana itself.
 grafana:

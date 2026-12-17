@@ -1,5 +1,5 @@
-# Alerts of the Catalyx AI platform (D59). Shown in Grafana (Alerting) and Prometheus; there is no
-# Alertmanager yet, so nobody is paged.
+# Alerts of the Catalyx AI platform (D59). Shown in Grafana (Alerting); Alertmanager sends them by e-mail
+# and to Teams when those are set (alertmanager in values.yaml, D63). Unit tests: tests/observability/rules-test.yaml.
 groups:
   - name: catalyx-platform
     rules:

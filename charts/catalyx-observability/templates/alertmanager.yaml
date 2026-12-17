@@ -1,0 +1,113 @@
+{{- $config := include "obs.alertmanagerConfig" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalyx-alertmanager
+  labels: {{- include "obs.labels" . | nindent 4 }}
+data:
+  alertmanager.yaml: {{ $config | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalyx-alertmanager
+  labels: {{- include "obs.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "obs.select" "catalyx-alertmanager" | nindent 4 }}
+  ports:
+    - { name: http, port: 9093, targetPort: 9093 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: catalyx-alertmanager
+  labels: {{- include "obs.labels" . | nindent 4 }}
+spec:
+  serviceName: catalyx-alertmanager
+  replicas: 1   # one: several would need their gossip port and a peer list
+  persistentVolumeClaimRetentionPolicy: { whenDeleted: Retain, whenScaled: Retain }
+  selector:
+    matchLabels: {{- include "obs.select" "catalyx-alertmanager" | nindent 6 }}
+  template:
+    metadata: {{- include "obs.podMeta" (dict "root" $ "name" "catalyx-alertmanager" "port" 9093 "path" "/metrics" "annotations" (dict "checksum/config" ($config | sha256sum) "checksum/secret" (include (print $.Template.BasePath "/secrets.yaml") . | sha256sum))) | nindent 6 }}
+    spec:
+      {{- include "obs.podCommon" (dict "root" $) | nindent 6 }}
+      {{- include "obs.podSecurity" . | nindent 6 }}
+      containers:
+        - name: alertmanager
+          image: {{ .Values.alertmanager.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          {{- include "obs.containerSecurity" . | nindent 10 }}
+          args:
+            - --config.file=/etc/alertmanager/alertmanager.yaml
+            - --storage.path=/alertmanager
+            - --cluster.listen-address=     # a single replica: no gossip port
+            - --log.format=json
+          ports:
+            - { name: http, containerPort: 9093 }
+          readinessProbe:
+            httpGet: { path: /-/ready, port: 9093 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /-/healthy, port: 9093 }
+            periodSeconds: 30
+          resources: {{- toYaml .Values.alertmanager.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/alertmanager, readOnly: true }
+            - { name: secrets, mountPath: /etc/alertmanager-secrets, readOnly: true }
+            - { name: data, mountPath: /alertmanager }
+      volumes:
+        - name: config
+          configMap: { name: catalyx-alertmanager }
+        - name: secrets
+          secret:
+            secretName: {{ include "obs.secretName" . }}
+            items:
+              - { key: smtp-password, path: smtp-password }
+              - { key: teams-webhook-url, path: teams-webhook-url }
+            optional: true   # an existingSecret without these keys is fine while e-mail sign-in and Teams are off
+  volumeClaimTemplates:
+    - metadata:
+        name: data   # volumeClaimTemplates cannot change after install: size/className are set once
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.alertmanager.storage.className }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.alertmanager.storage.size }}
+{{- define "obs.alertmanagerConfig" -}}
+{{- $am := .Values.alertmanager -}}
+{{- $mail := $am.email -}}
+global:
+  resolve_timeout: 5m
+  {{- if $mail.to }}
+  smtp_smarthost: {{ $mail.smarthost | quote }}
+  smtp_from: {{ $mail.from | quote }}
+  smtp_require_tls: {{ $mail.requireTls }}
+  {{- if $mail.username }}
+  smtp_auth_username: {{ $mail.username | quote }}
+  smtp_auth_password_file: /etc/alertmanager-secrets/smtp-password
+  {{- end }}
+  {{- end }}
+route:
+  receiver: catalyx
+  group_by: [alertname, namespace]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: {{ $am.repeatInterval }}
+receivers:
+  # Sends to what is set below; with neither, nothing is sent and the alerts are still in Grafana.
+  - name: catalyx
+    {{- if $mail.to }}
+    email_configs:
+      - to: {{ $mail.to | quote }}
+        send_resolved: true
+    {{- end }}
+    {{- if $am.teams.enabled }}
+    msteamsv2_configs:
+      - webhook_url_file: /etc/alertmanager-secrets/teams-webhook-url
+        send_resolved: true
+    {{- end }}
+{{- end }}
