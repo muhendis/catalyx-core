@@ -65,6 +65,22 @@ postgres:
     size: 5Gi
     className: ""
 
+# Nightly pg_dump (custom format) of LiteLLM's PostgreSQL (keys, teams, budgets, spend, models) to its own
+# PVC catalyx-litellm-postgres-backup, kept on uninstall. The PostgreSQL pod mounts it at /backup (that binds
+# it, and restores run there), so the job runs on its node: ReadWriteOnce works on any storage. Copy the
+# dumps off the cluster with your usual backup tooling; restore: docs/litellm.md. The observability chart
+# alerts when a run does not succeed (BackupNotDone).
+backup:
+  enabled: true
+  schedule: "30 2 * * *"     # cron, cluster time zone; half an hour after Catalyx's own backup
+  keepDays: 7
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  storage:                   # set once at first install
+    size: 5Gi
+    className: ""            # "" = the cluster's default StorageClass
+
 # NetworkPolicies (D65): every pod refuses incoming connections by default; LiteLLM's port is open (the
 # router reaches it), Postgres accepts LiteLLM only. false: none (the cluster's own rules apply).
 networkPolicy:

@@ -59,6 +59,7 @@ pod $CORE backup     app.kubernetes.io/name=catalyx-postgres-backup
 pod $CORE intruder   app.kubernetes.io/name=catalyx-new        8080
 pod $LLM  litellm    app.kubernetes.io/name=catalyx-litellm    4000
 pod $LLM  litellmdb  app.kubernetes.io/name=catalyx-litellm-postgres 5432
+pod $LLM  litellmbackup app.kubernetes.io/name=catalyx-litellm-postgres-backup
 pod $OBS  grafana    app.kubernetes.io/name=catalyx-grafana    3000
 pod $OBS  prometheus app.kubernetes.io/name=catalyx-prometheus 9090
 pod $OBS  loki       app.kubernetes.io/name=catalyx-loki       3100
@@ -119,6 +120,7 @@ expect deny  $OUT $CORE/intruder 8080
 expect deny  $CORE/web $CORE/intruder 8080
 echo "== LiteLLM"
 expect allow $LLM/litellm $LLM/litellmdb 5432
+expect allow $LLM/litellmbackup $LLM/litellmdb 5432
 expect deny  $OUT $LLM/litellmdb 5432
 expect deny  $CORE/api $LLM/litellmdb 5432
 echo "== observability: only its own namespace, Grafana open"

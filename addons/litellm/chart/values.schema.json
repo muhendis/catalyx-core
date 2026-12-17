@@ -206,6 +206,37 @@
         "storage"
       ]
     },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "schedule",
+        "keepDays",
+        "resources",
+        "storage"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "schedule": {
+          "type": "string",
+          "pattern": "^(@(hourly|daily|weekly|monthly)|(\\S+\\s+){4}\\S+)$"
+        },
+        "keepDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "storage": {
+          "$ref": "#/definitions/storage"
+        }
+      }
+    },
     "networkPolicy": {
       "type": "object",
       "additionalProperties": false,

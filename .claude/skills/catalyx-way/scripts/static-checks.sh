@@ -97,6 +97,13 @@ lkinds="$(printf '%s\n' "$lrendered" | awk '/^kind:/{print $2}' | sort -u | tr '
 lodd=""; for k in $lkinds; do [[ " $std " == *" $k "* ]] || lodd="$lodd $k"; done
 [ -z "$lodd" ] && ok "only standard kinds ($lkinds)" || bad "non-standard kinds:$lodd"
 if grep -Eq '^\s*(runAsUser|fsGroup):' <<<"$lrendered"; then bad "a fixed runAsUser/fsGroup is rendered by default"; else ok "no fixed UID/fsGroup by default"; fi
+# Nightly backup of its database: a CronJob next to the PostgreSQL pod, a PVC kept on uninstall.
+if grep -q 'name: catalyx-litellm-postgres-backup' <<<"$lrendered" && grep -q 'helm.sh/resource-policy: keep' <<<"$lrendered" \
+  && grep -q 'mountPath: /backup' <<<"$lrendered"; then ok "backup on by default (CronJob, kept PVC, mounted by PostgreSQL)"
+else bad "backup on by default"; fi
+lnobackup="$(helm template litellm "$LCHART" -n ai-platform-poc-litellm "${LSET[@]}" --set backup.enabled=false 2>&1)"
+if grep -q 'postgres-backup\|/backup' <<<"$lnobackup"; then bad "backup objects rendered with backup.enabled=false"; else ok "no backup objects with backup.enabled=false"; fi
+lexpect_fail "a malformed backup schedule" "${LSET[@]}" --set backup.schedule=nightly
 
 echo "== chart catalyx-observability (Prometheus, Alertmanager, Loki, Fluent Bit, Grafana; namespace ai-platform-poc-observability)"
 OCHART="$ROOT/addons/observability/chart"

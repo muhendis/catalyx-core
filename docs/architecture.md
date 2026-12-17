@@ -482,7 +482,9 @@ flowchart LR
     cfg["ConfigMap catalyx-litellm-config<br/>config.yaml"]
     sec["Secret catalyx-litellm-secrets"]
     db[("PostgreSQL · catalyx-litellm-postgres :5432<br/>keys, teams, budgets, models, spend")]
+    bk["CronJob catalyx-litellm-postgres-backup<br/>nightly pg_dump → PVC"]
     ing --> proxy
+    bk --> db
     proxy --> db
     cfg -.-> proxy
     sec -.-> proxy
@@ -495,7 +497,7 @@ flowchart LR
 | | |
 | --- | --- |
 | Solves | One OpenAI-compatible API for every model; a key per program with its models, budget and limits; spend per key, team and model; an admin UI for all of it |
-| Runs as | Namespace `ai-platform-poc-litellm`. Deployment + Service `catalyx-litellm` (port 4000, image `ghcr.io/berriai/litellm`, one replica); StatefulSet + Service `catalyx-litellm-postgres` with PVC `data-catalyx-litellm-postgres-0`; ConfigMap `catalyx-litellm-config` (LiteLLM's `config.yaml`); Secret `catalyx-litellm-secrets`; Ingress `catalyx-litellm`; NetworkPolicy `catalyx-litellm-postgres`; Pod `catalyx-litellm-test` for `helm test` |
+| Runs as | Namespace `ai-platform-poc-litellm`. Deployment + Service `catalyx-litellm` (port 4000, image `ghcr.io/berriai/litellm`, one replica); StatefulSet + Service `catalyx-litellm-postgres` with PVC `data-catalyx-litellm-postgres-0`; CronJob `catalyx-litellm-postgres-backup` (nightly `pg_dump`) with PVC `catalyx-litellm-postgres-backup`, mounted by PostgreSQL at `/backup` and kept on uninstall; ConfigMap `catalyx-litellm-config` (LiteLLM's `config.yaml`); Secret `catalyx-litellm-secrets`; Ingress `catalyx-litellm`; NetworkPolicies `catalyx-default-deny`, `catalyx-litellm`, `catalyx-litellm-postgres` (D65); Pod `catalyx-litellm-test` for `helm test` |
 | Why this way | Our own small chart with the Catalyx conventions (D51): one static values file and a schema, standard objects only, no fixed UID, an Ingress, `helm test`. LiteLLM's upstream chart runs its database migrations as a pre-install hook, before its database exists, and is built for scaling out. One replica because the proxy migrates its database when it starts. Models are kept in its database (`store_model_in_db`), so adding one (`/model/new` or the UI) needs no redeploy. Health: `/health/liveliness` (liveness, and a startup check that waits for the first migration) and `/health/readiness` |
 | On OpenShift | Nothing different: the image runs as the assigned user ID, the router makes the Ingress an edge Route |
 

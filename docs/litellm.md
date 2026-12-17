@@ -15,10 +15,12 @@ fixed UID, so namespace-admin is enough on OpenShift (D51).
 | --- | --- |
 | Deployment `catalyx-litellm` | The LiteLLM proxy, image `ghcr.io/berriai/litellm` (port 4000): API at `/v1`, management routes, admin UI at `/ui`. One replica: it applies its database migrations when it starts |
 | StatefulSet `catalyx-litellm-postgres` | Its own PostgreSQL (keys, teams, budgets, spend, models). PVC `data-catalyx-litellm-postgres-0` on the default StorageClass, kept on uninstall |
+| CronJob `catalyx-litellm-postgres-backup` | Nightly `pg_dump` of the database (`backup.schedule`, 02:30 UTC by default), runs next to the PostgreSQL pod; dumps older than `backup.keepDays` (7) are deleted |
+| PVC `catalyx-litellm-postgres-backup` | The dumps (`backup.storage.size`, 5Gi), on the default StorageClass, mounted by PostgreSQL at `/backup`, kept on uninstall |
 | Secret `catalyx-litellm-secrets` | `master-key` (admin key, starts with `sk-`), `ui-password` (admin UI, user `admin`), `database-password`, `sso-client-secret` (Keycloak client `litellm`) |
 | ConfigMap `catalyx-litellm-config` | LiteLLM's `config.yaml` from `litellm.config` in values |
 | Ingress `catalyx-litellm` | `https://<hosts.litellm>/`; on OpenShift the router makes it an edge Route |
-| NetworkPolicies `catalyx-default-deny`, `catalyx-litellm`, `catalyx-litellm-postgres` | Nothing comes in unless listed (D65): LiteLLM's port 4000 from anywhere (the router), PostgreSQL from LiteLLM only |
+| NetworkPolicies `catalyx-default-deny`, `catalyx-litellm`, `catalyx-litellm-postgres` | Nothing comes in unless listed (D65): LiteLLM's port 4000 from anywhere (the router), PostgreSQL from LiteLLM and the backup job only |
 
 ## Install on OpenShift
 
@@ -97,10 +99,41 @@ The chart writes the static defaults from `values.yaml` to `catalyx-litellm-secr
 PostgreSQL creates its data directory, so set it before the first install; changing it later needs
 `ALTER USER litellm PASSWORD ...` in PostgreSQL too.
 
+## Backup and restore
+
+The CronJob `catalyx-litellm-postgres-backup` writes `/backup/litellm-<UTC time>.dump` every night
+(`pg_dump --format=custom`) to the PVC `catalyx-litellm-postgres-backup` and deletes dumps older than
+`backup.keepDays`. Observability's alert `BackupNotDone` fires when a run has not succeeded an hour after
+it started, or when no run started an hour past its time (`docs/observability.md`). The dumps stay in the
+cluster: copy them off it for disaster recovery, as for the core backup (`docs/operations.md`).
+
+```bash
+NS=ai-platform-poc-litellm
+# Run a backup now, then list the dumps
+oc -n $NS create job --from=cronjob/catalyx-litellm-postgres-backup litellm-backup-manual
+oc -n $NS exec catalyx-litellm-postgres-0 -- ls -l /backup
+# Copy one off the cluster
+oc -n $NS exec catalyx-litellm-postgres-0 -- cat /backup/<file>.dump > <file>.dump
+```
+
+Restore replaces the database with the dump: keys, teams, budgets and models made after it are gone.
+Stop LiteLLM first so nothing writes during the restore:
+
+```bash
+NS=ai-platform-poc-litellm
+oc -n $NS scale deploy/catalyx-litellm --replicas=0
+oc -n $NS exec catalyx-litellm-postgres-0 -- pg_restore -U litellm -d litellm --clean --if-exists --no-owner /backup/<file>.dump
+oc -n $NS scale deploy/catalyx-litellm --replicas=1
+```
+
+Delete the manual job when it is done (the CronJob's own jobs are cleaned up by Kubernetes):
+
+```bash
+oc -n ai-platform-poc-litellm delete job litellm-backup-manual
+```
+
 ## Not yet
 
-- **Backup:** there is no backup job for LiteLLM's PostgreSQL yet. Its data is keys, budgets and spend
-  logs; take a `pg_dump` by hand until a backup job is added (as `core/chart` has).
 - **More replicas:** one replica, because the proxy migrates its database when it starts. Scaling out
   needs LiteLLM's separate migration Job (its upstream chart has one) and Redis for shared limits.
 
@@ -108,5 +141,16 @@ PostgreSQL creates its data directory, so set it before the first install; chang
 
 ```bash
 helm uninstall litellm -n ai-platform-poc-litellm
-oc -n ai-platform-poc-litellm delete pvc data-catalyx-litellm-postgres-0   # only to drop the data
+```
+
+The uninstall keeps both PVCs: `data-catalyx-litellm-postgres-0` (the database) and
+`catalyx-litellm-postgres-backup` (the dumps). Installing again uses them. To drop the data too, delete them,
+one at a time:
+
+```bash
+oc -n ai-platform-poc-litellm delete pvc data-catalyx-litellm-postgres-0
+```
+
+```bash
+oc -n ai-platform-poc-litellm delete pvc catalyx-litellm-postgres-backup
 ```

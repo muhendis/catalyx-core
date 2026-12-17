@@ -14,7 +14,9 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
       `helm test catalyx`. It brings the default-deny NetworkPolicies (D65): afterwards sign in once to
       Catalyx, LiteLLM's `/ui` and Kubeflow (Keycloak still reachable from `ai-platform-poc-litellm`,
       `oauth2-proxy` and `istio-system`), and `oc -n ai-platform-poc get pods` shows every pod ready.
-- [ ] LiteLLM upgrade (`addons/litellm/install.sh`, the same NetworkPolicies); a model call still answers.
+- [ ] LiteLLM upgrade (`addons/litellm/install.sh`, the same NetworkPolicies, and the new nightly backup:
+      PostgreSQL restarts once to mount `/backup`); a model call still answers; run the backup once by hand
+      and list it ([litellm.md](litellm.md#backup-and-restore)).
 - [ ] Before the observability install: the cluster pulls its images from `quay.io`, `docker.io` and
       `registry.k8s.io` ([versions.md](versions.md)), or mirrors of them are set in its values.
 - [ ] Install `addons/observability/chart` (namespace `ai-platform-poc-observability`); `helm test observability`

@@ -1,0 +1,85 @@
+{{- if .Values.backup.enabled -}}
+# Nightly logical backup (pg_dump -Fc) of LiteLLM's PostgreSQL to PVC catalyx-litellm-postgres-backup.
+# The PostgreSQL pod mounts the same PVC (it binds it at install and restores run there), so the job runs
+# on the PostgreSQL node: ReadWriteOnce works on any storage. Restore: docs/litellm.md.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: catalyx-litellm-postgres-backup
+  labels: {{- include "litellm.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep    # backups outlive helm uninstall
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.backup.storage.className }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests: { storage: {{ .Values.backup.storage.size }} }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: catalyx-litellm-postgres-backup
+  labels: {{- include "litellm.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            {{- include "litellm.select" "catalyx-litellm-postgres-backup" | nindent 12 }}
+            app.kubernetes.io/part-of: catalyx
+        spec:
+          restartPolicy: Never
+          {{- include "litellm.podCommon" . | nindent 10 }}
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels: {{- include "litellm.select" "catalyx-litellm-postgres" | nindent 22 }}
+                  topologyKey: kubernetes.io/hostname
+          # Same rule as the PostgreSQL pod: the official image, no fixed UID.
+          {{- with .Values.podSecurityContext }}
+          securityContext: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: backup
+              image: {{ .Values.postgres.image }}
+              imagePullPolicy: {{ .Values.imagePullPolicy }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: [ALL] }
+              env:
+                - { name: PGHOST, value: catalyx-litellm-postgres }
+                - { name: PGUSER, value: litellm }
+                - { name: PGDATABASE, value: litellm }
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: {{ include "litellm.secretName" . }}, key: database-password } }
+                - { name: KEEP_DAYS, value: {{ .Values.backup.keepDays | quote }} }
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  set -euo pipefail
+                  # A new pod can start before the CNI allows its traffic (NetworkPolicy): wait.
+                  for i in $(seq 1 30); do pg_isready -q && break; sleep 2; done
+                  pg_isready
+                  f="/backup/litellm-$(date -u +%Y%m%dT%H%M%SZ).dump"
+                  trap 'rm -f "$f.part"' EXIT
+                  pg_dump --format=custom --no-owner --file="$f.part"
+                  mv "$f.part" "$f"
+                  echo "wrote $f ($(du -h "$f" | cut -f1))"
+                  find /backup -name "litellm-*.dump" -mtime +"$KEEP_DAYS" -print -delete
+              resources: {{- toYaml .Values.backup.resources | nindent 16 }}
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+          volumes:
+            - name: backup
+              persistentVolumeClaim: { claimName: catalyx-litellm-postgres-backup }
+{{- end }}

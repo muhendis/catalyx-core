@@ -84,7 +84,8 @@ CronJob `catalyx-postgres-backup` runs `pg_dump --format=custom` every night (`b
 into PVC `catalyx-postgres-backup` and deletes dumps older than `backup.keepDays`. The PVC is
 kept on `helm uninstall`. The Postgres pod mounts the same PVC at `/backup`, which binds it at
 install time and lets you restore from there; the backup job runs on the Postgres node, so a
-ReadWriteOnce volume works on any storage. Copy dumps off the cluster with your backup tooling.
+ReadWriteOnce volume works on any storage. Copy dumps off the cluster with your backup tooling. LiteLLM's database has its own nightly backup in its
+namespace, the same way ([litellm.md](litellm.md#backup-and-restore)).
 
 ```bash
 NS=ai-platform-poc

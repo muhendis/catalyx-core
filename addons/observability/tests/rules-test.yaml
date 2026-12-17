@@ -12,6 +12,20 @@ tests:
       - { series: 'kube_cronjob_spec_suspend{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '0+0x300' }
     alert_rule_test:
       - { eval_time: 4h, alertname: BackupNotDone, exp_alerts: [] }
+  - name: LiteLLM's backup is watched the same way, in its own namespace
+    interval: 1m
+    input_series:
+      - { series: 'kube_cronjob_status_last_schedule_time{namespace="ai-platform-poc-litellm",cronjob="catalyx-litellm-postgres-backup"}', values: '95400+0x300' }
+      - { series: 'kube_cronjob_status_last_successful_time{namespace="ai-platform-poc-litellm",cronjob="catalyx-litellm-postgres-backup"}', values: '9000+0x300' }
+      - { series: 'kube_cronjob_next_schedule_time{namespace="ai-platform-poc-litellm",cronjob="catalyx-litellm-postgres-backup"}', values: '181800+0x300' }
+      - { series: 'kube_cronjob_spec_suspend{namespace="ai-platform-poc-litellm",cronjob="catalyx-litellm-postgres-backup"}', values: '0+0x300' }
+      - { series: 'kube_cronjob_status_last_schedule_time{namespace="ai-platform-poc",cronjob="other-job"}', values: '93600+0x300' }
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: BackupNotDone
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: ai-platform-poc-litellm, cronjob: catalyx-litellm-postgres-backup }
+            exp_annotations: { summary: "the PostgreSQL backup catalyx-litellm-postgres-backup in ai-platform-poc-litellm did not succeed: oc get jobs -n ai-platform-poc-litellm; docs/operations.md (Catalyx), docs/litellm.md (LiteLLM)" }
   - name: a run that failed raises it after an hour
     interval: 1m
     input_series:
@@ -25,7 +39,7 @@ tests:
         alertname: BackupNotDone
         exp_alerts:
           - exp_labels: { severity: critical, namespace: ai-platform-poc, cronjob: catalyx-postgres-backup }
-            exp_annotations: { summary: "the PostgreSQL backup in ai-platform-poc did not succeed: oc get jobs -n ai-platform-poc; docs/operations.md" }
+            exp_annotations: { summary: "the PostgreSQL backup catalyx-postgres-backup in ai-platform-poc did not succeed: oc get jobs -n ai-platform-poc; docs/operations.md (Catalyx), docs/litellm.md (LiteLLM)" }
   - name: a backup that never succeeded raises it
     interval: 1m
     input_series:
@@ -37,7 +51,7 @@ tests:
         alertname: BackupNotDone
         exp_alerts:
           - exp_labels: { severity: critical, namespace: ai-platform-poc, cronjob: catalyx-postgres-backup }
-            exp_annotations: { summary: "the PostgreSQL backup in ai-platform-poc did not succeed: oc get jobs -n ai-platform-poc; docs/operations.md" }
+            exp_annotations: { summary: "the PostgreSQL backup catalyx-postgres-backup in ai-platform-poc did not succeed: oc get jobs -n ai-platform-poc; docs/operations.md (Catalyx), docs/litellm.md (LiteLLM)" }
   - name: a run that never started raises it, unless the CronJob is suspended
     interval: 1m
     input_series:
@@ -55,7 +69,7 @@ tests:
         alertname: BackupNotDone
         exp_alerts:
           - exp_labels: { severity: critical, namespace: ai-platform-poc, cronjob: catalyx-postgres-backup }
-            exp_annotations: { summary: "the PostgreSQL backup in ai-platform-poc did not succeed: oc get jobs -n ai-platform-poc; docs/operations.md" }
+            exp_annotations: { summary: "the PostgreSQL backup catalyx-postgres-backup in ai-platform-poc did not succeed: oc get jobs -n ai-platform-poc; docs/operations.md (Catalyx), docs/litellm.md (LiteLLM)" }
   - name: API server errors raise an alert only when they are many and frequent
     interval: 1m
     input_series:

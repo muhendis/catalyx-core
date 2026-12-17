@@ -55,6 +55,14 @@ spec:
           resources: {{- toYaml .Values.postgres.resources | nindent 12 }}
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
+            {{- if .Values.backup.enabled }}
+            - { name: backup, mountPath: /backup }   # binds the backup PVC; restores run from here
+            {{- end }}
+      {{- if .Values.backup.enabled }}
+      volumes:
+        - name: backup
+          persistentVolumeClaim: { claimName: catalyx-litellm-postgres-backup }
+      {{- end }}
   volumeClaimTemplates:
     - metadata:
         name: data   # volumeClaimTemplates cannot change after install: size/className are set once
