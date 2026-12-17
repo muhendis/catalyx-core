@@ -1,8 +1,12 @@
-# Workspaces: notebooks from Catalyx, for people and teams (design)
+# Workspaces: notebooks from Catalyx, for people and teams
 
-**Status: proposed, not approved, nothing built.** Once the owner approves it, the decisions in the
-[last section](#decisions-to-approve) become D57 in [decisions.md](decisions.md), and this page becomes
-the reference for the build.
+**Status (2026-12-17): approved (D57), phase 1 built, not yet run on a cluster.** The API and reconciler
+(`api/src/workspaces/`), the chart (`workspaces.enabled`, off by default), the rights and admission
+policies (`platform/kubeflow/catalyx-workspaces.yaml`) and the screens (Workspaces, Console →
+Workspaces) are in Git and pass the static checks: 28 API tests (with PostgreSQL), 47 policy cases in a
+Kubernetes 1.31 API server, and a browser walk of both screens against sample answers. Phase 1 is done
+when `tests/acceptance/workspaces.sh` passes on the test cluster. Where the build differs from the
+first design, this page says so ("as built").
 
 People open JupyterLab and VS Code notebooks from the Catalyx app, alone or with their team. Catalyx
 admins set the limits in the admin console. Kubeflow keeps doing what it already does well: the
@@ -156,7 +160,7 @@ puts them back if someone changes them:
 
 | Object | Where | Why |
 | --- | --- | --- |
-| `Profile` (owner = the person, or the team's first lead), with `resourceQuotaSpec` from the plan | Cluster | Kubeflow makes the namespace, the owner's roles, `default-editor` and `default-viewer`, and its Istio policy |
+| `Profile` (owner = the person; for a team, a placeholder user `catalyx-team-<team>` that no one signs in as, so every member's access comes from the bindings below; an adopted profile keeps its owner), with `resourceQuotaSpec` from the plan | Cluster | Kubeflow makes the namespace, the owner's roles, `default-editor` and `default-viewer`, and its Istio policy |
 | RoleBinding + AuthorizationPolicy per member, in the format Kubeflow's KFAM writes (`kubeflow-admin` / `kubeflow-edit` / `kubeflow-view`) | Workspace | Members see the workspace in the Kubeflow dashboard, and may open its notebooks |
 | NetworkAttachmentDefinition `istio-cni` | Workspace | The cluster's Istio CNI runs through Multus (D54) |
 | RoleBinding `catalyx-scc-nonroot-v2` for `default-editor`, `default` | Workspace | Notebook images run as user 1000; model servers with fixed UIDs (D52) |
@@ -172,6 +176,12 @@ apply to every workspace:
 - **ValidatingAdmissionPolicy `catalyx-notebooks`**: on `Notebook`s in namespaces labelled
   `catalyx.io/workspace`. The image must be in the allowed list (a ConfigMap the reconciler keeps from the
   console), the resources must stay within the plan's sizes, GPUs only where the namespace label allows them.
+  *As built:* the reconciler writes the allowed images and the per-notebook ceiling as annotations on the
+  namespace (`catalyx.io/images`, `catalyx.io/max-cpu`, `max-memory`, `max-gpu`; the ceiling is the
+  highest of the plan, the workspace's exception and any person's exception). The policy checks every
+  container's image, its CPU and memory requests against the ceiling and its limits against 1.2 times
+  it (Kubeflow's own limit factor), and its GPUs. Starting and stopping change only annotations, so they
+  are never refused. A namespace without the annotations yet refuses notebooks ("not ready").
 - **ValidatingAdmissionPolicy `catalyx-workspaces-scope`**: the reconciler's account may only make
   Profiles named `ai-platform-poc-u-*` / `ai-platform-poc-ws-*` (and the adopted `ai-platform-poc-kubeflow`),
   and may only write in those namespaces. Its ClusterRole is broad by kind; this narrows it by name.
@@ -252,7 +262,10 @@ flowchart LR
   admin's start page. Each item shows the owner, the reason, since when it has waited, its volumes and
   their sizes, when it was last used, and whether an off-cluster backup exists. The metric
   `catalyx_workspaces_awaiting_deletion` lets the platform's alerting tell admins as well. The docs give an
-  example alert for items that have waited more than 30 days.
+  example alert for items that have waited more than 30 days ([operations.md](operations.md)). *As
+  built:* the count is on the console's Workspaces menu item and in a banner on that screen; each item
+  shows the reason, who asked and when, the note, and the volumes with their sizes. Last use and backup
+  state are not shown yet.
 - **Approval.** Only a Catalyx admin can delete. The admin types the workspace's name to confirm and gives
   a reason, which goes to the audit trail. A team lead can only *ask* to delete their team's workspace or a
   former member's home, and the request joins the same list. An optional console setting, *four eyes*
@@ -260,7 +273,12 @@ flowchart LR
 - **Keep.** An admin can keep an item with a note, for example "legal hold" or "handed over to Ayşe". It
   leaves the list and stays archived until an admin deletes it.
 - **Before deleting**, the admin can let a team lead copy what the team needs into `team-shared`: the
-  archived home can be mounted read-only in a lead's notebook.
+  archived home can be mounted read-only in a lead's notebook. *Not built yet* (later phase).
+- **What an approved deletion does** (the reconciler, within one loop): a workspace: its notebooks are
+  stopped, its Profile is deleted (Kubeflow deletes the namespace with everything in it, volumes
+  included), then its Keycloak group `/teams/<team>` and its row are removed, and the name is free again.
+  A home volume: the notebooks that mount it are stopped, the PVC is deleted, and the member's row goes.
+  If the person came back meanwhile, the request is cancelled instead.
 
 ## Data model (database `catalyx`)
 
@@ -283,7 +301,8 @@ stored once and never recomputed, so a renamed user keeps their namespace.
 ## API (v1)
 
 Every path is under `/api/v1`. Errors carry `"source":"catalyx-api"` and a machine code, for example
-`{"error":"limit","code":"notebooks_per_person","limit":2}` with status 409.
+`{"error":"limit","code":"notebooks_per_person","message":"…"}` with status 409. Kubernetes' own refusals
+come back the same way: `code` `quota` (the ResourceQuota) or `policy` (the admission policy).
 
 | Who | Method and path | What |
 | --- | --- | --- |
@@ -317,16 +336,16 @@ options). The same quotas and admission policy apply there.
 
 | Area | How |
 | --- | --- |
-| Least privilege | The API manages only Notebooks, only in workspace namespaces. The reconciler is narrowed by the scope admission policy, holds `bind` only on `kubeflow-admin/edit/view`, `catalyx-notebooks` and `system:openshift:scc:nonroot-v2`, and is not reachable from the network. In Keycloak, the API changes membership only under `/teams` (fine-grained admin permissions v2), not `manage-users` |
+| Least privilege | The API manages only Notebooks, only in workspace namespaces, and reads Notebooks everywhere (the admin list). The reconciler is narrowed by the scope admission policy, holds `bind` only on `kubeflow-admin/edit/view`, `catalyx-notebooks` and `system:openshift:scc:nonroot-v2`, cannot read Secrets, create namespaces or delete notebooks, and is not reachable from the network. *As built,* in Keycloak the API and reconciler use the `catalyx-api` service account, which already holds `manage-users` (D44, D48); the code changes membership only under `/teams`. Narrowing it to `/teams` with Keycloak's fine-grained admin permissions v2 is a later step |
 | High availability | Built for it, started small. The API is stateless; the reconciler uses leader election on a Kubernetes Lease; per-person limits are race-free across replicas through a PostgreSQL advisory lock. So more replicas are a `values.yaml` change (`api.replicas`, `workspaces.replicas`, both 1 to start, with small requests). With 2 or more, the chart's PodDisruptionBudget rule (one for every component with more than one replica) covers both, and a standby reconciler takes over within seconds. While there is 1 replica, a reconciler restart only delays changes; running notebooks are not affected |
-| Self-healing | The reconciler is level-based and idempotent: every loop compares each workspace with its desired state and repairs drift. It watches Profiles, Namespaces and Notebooks, and also runs every 30 s |
-| Data | The `catalyx` database is a separate database with its own user in the same PostgreSQL. The nightly backup dumps both databases. With `externalDatabase`, the company's DBA provides it. Volumes survive pods, notebooks and restarts. Against deletion and disk loss they are protected in two steps: a nightly VolumeSnapshot of every `catalyx.io/backup` volume, kept 7 days, when the StorageClass has a snapshot class (a snapshot on LVMS is on the same node, so it guards against mistakes, not disk loss); and an off-cluster backup with OpenShift's OADP (Velero, the same on any Kubernetes) to an S3 outside the cluster, selecting the same label. OADP is the platform team's, so Catalyx only labels the volumes. Until OADP is in place, the screen says volumes are not backed up off the cluster. SeaweedFS backup is phase 3 |
+| Self-healing | The reconciler is level-based and idempotent: every loop compares each workspace with its desired state and repairs drift. *As built* it runs every `workspaces.reconcileSeconds` (30 s); watches are a later optimisation |
+| Data | The `catalyx` database is a separate database with its own user in the same PostgreSQL. The nightly backup dumps both databases. With `externalDatabase`, the company's DBA provides it. Volumes survive pods, notebooks and restarts. Against deletion and disk loss they are to be protected in two steps (*as built,* phase 1 only labels them `catalyx.io/backup=true`; neither step is set up yet): a nightly VolumeSnapshot of every `catalyx.io/backup` volume, kept 7 days, when the StorageClass has a snapshot class (a snapshot on LVMS is on the same node, so it guards against mistakes, not disk loss); and an off-cluster backup with OpenShift's OADP (Velero, the same on any Kubernetes) to an S3 outside the cluster, selecting the same label. OADP is the platform team's, so Catalyx only labels the volumes. Until OADP is in place, the screen says volumes are not backed up off the cluster. SeaweedFS backup is phase 3 |
 | Disaster recovery | Everything the reconciler makes comes from the database and Keycloak. On a new cluster, restoring the database and Keycloak rebuilds every workspace; the volumes come back from the OADP backup, or empty without it |
 | Schema changes | Migrations run at start under a lock, expand-then-contract, so one version back stays compatible and a rollback is the previous image |
-| Audit | Every change in the console and every notebook action goes to `audit`, kept 1 year by default. Membership changes are also in Keycloak's admin events (90 days) |
-| Observability | Metrics on port 8081: reconcile runs, errors, drift repaired, workspaces by state, quota used per workspace, notebooks by state, limit rejections by code. Example alert rules are in the docs (the chart ships no monitoring CRDs) |
-| Idle notebooks | Kubeflow's culling is turned on, cluster-wide (`ENABLE_CULLING=true`, `CULL_IDLE_TIME` from the console's default, 8 h to start). Whether it measures VS Code activity correctly is checked in phase 1, before it is relied on |
-| Supply chain | Images are pinned by digest in the console; the admission policy refuses anything else |
+| Audit | Every change in the console and every notebook action goes to `audit` (who, what, target, details). It is not trimmed yet; a retention job is a later step. Membership changes are also in Keycloak's admin events (90 days) |
+| Observability | The reconciler's metrics on port 8081 (`/metrics`): `catalyx_workspaces_reconcile_runs_total`, `…_reconcile_errors_total`, `catalyx_workspaces_last_success_timestamp_seconds`, `…_leader`, `…_objects_repaired_total`, `…_awaiting_deletion`, `catalyx_workspaces{state}`. Quota use per workspace and limit rejections are later. Example alert rules are in [operations.md](operations.md) (the chart ships no monitoring CRDs) |
+| Idle notebooks | *Changed from the first design:* culling stays **off**. Kubeflow's culler learns about activity only from Jupyter's `/api/kernels`; VS Code (code-server) has no such endpoint, so the culler would stop VS Code notebooks while people work in them (checked in Kubeflow 1.10's `culling_controller.go`). People stop their notebooks themselves, the running limit per person caps what idles, and admins see every notebook in the console. Revisit with a test on the cluster, or a culler that understands code-server |
+| Supply chain | Only images on the console's list run in a workspace; the admission policy refuses any other. The console takes a tag or a digest and recommends a digest; the three starting images use Kubeflow's `v1.10.0` tags |
 | Kubeflow upgrades | Only `kubeflow.org/v1` objects and KFAM's binding format are used, both stable since 1.x. An upgrade is tested against the reconciler's acceptance tests first |
 | Feature switch | `workspaces.enabled` in `values.yaml` (off by default): off means no reconciler, no API endpoints, no screen. Turning it off leaves the workspaces running |
 
@@ -338,9 +357,9 @@ options). The same quotas and admission policy apply there.
 | 2 | LiteLLM teams from the same plan (budget, TPM/RPM, models); models published per team | A team's LiteLLM key stops at its budget; a model belongs to exactly one team |
 | 3 | Usage and cost per workspace; GPU request and approval; GPU queue (Kueue) and sharing (MIG or time-slicing); SeaweedFS backup | Agreed then |
 
-## Decisions to approve
+## Decisions (approved 2026-12-17, D57)
 
-Each has a recommendation. A "yes" accepts all of them.
+The owner accepted all of them; 10 changed after the check it called for.
 
 1. **People and teams.** A personal workspace per person, made on first use. Team workspaces bound to
    Keycloak groups `/teams/<team>`. **Yes.**
@@ -359,7 +378,9 @@ Each has a recommendation. A "yes" accepts all of them.
    `home-<user>` (in the personal workspace, and one per member in each team) and `team-shared`. Nightly
    snapshots where the StorageClass supports them; off-cluster backup through OADP when the platform team
    sets it up. A ReadWriteMany class for `team-shared` on clusters with more than one node. **Yes.**
-10. **Idle notebooks stop after 8 hours** (Kubeflow culling on, cluster-wide), once checked with VS Code. **Yes.**
+10. ~~**Idle notebooks stop after 8 hours** (Kubeflow culling on, cluster-wide), once checked with VS Code.~~
+    Checked: Kubeflow's culler would stop VS Code notebooks in use, so culling stays off (see
+    [Production readiness](#production-readiness)).
 11. **Kubeflow's own pages stay open**, under the same limits. **Yes.**
 12. **Start small.** Low plan values, 1 replica each, GPUs only on the *Team GPU* plan. Growing is a
     setting, not a redesign. **Yes.**
@@ -379,13 +400,22 @@ Checked in the Kubeflow 1.10.2 manifests in `platform/upstream`:
 
 Checked in the chart: PostgreSQL has one database (`keycloak`), and the backup dumps only that one.
 
-To check at the start of phase 1:
+Checked in phase 1:
 
-- Keycloak 26.8's fine-grained admin permissions v2 on groups (manage membership under `/teams` only).
-- KFAM's exact RoleBinding and AuthorizationPolicy format, so the Kubeflow dashboard lists Catalyx-made
-  members.
-- Culling with VS Code (code-server).
+- KFAM's binding format (Kubeflow v1.10.0 `bindings.go`): RoleBinding and AuthorizationPolicy named
+  `user-<email, non-alphanumerics as ->-clusterrole-<role>`, annotations `user` and `role`, the
+  AuthorizationPolicy admitting Kubeflow's gateway and `ml-pipeline-ui` when `kubeflow-userid` is the
+  email. The reconciler writes exactly that.
+- Culling with VS Code: it would stop them in use; culling stays off.
+- Volume permissions: the notebook controller gives a notebook's pod `fsGroup: 100` when its pod spec has
+  no `securityContext` (`ADD_FSGROUP`, on by default; `notebook_controller.go`). Catalyx's notebooks set
+  none, and OpenShift's `nonroot-v2` allows any fsGroup, so `jovyan` can write to the volumes.
+- Fine-grained admin permissions v2: not used in phase 1 (see Least privilege).
+
+Still to check on the cluster:
+
 - What one profile's two Pipelines Deployments request, to size personal workspaces.
 - Whether `lvms-vg1` allows volume expansion and has a VolumeSnapshotClass (it needs a thin pool), and
   whether OADP is available to the platform team.
-- That Kubeflow's notebook pods (`fsGroup: 100`) can write to a shared volume made by the reconciler.
+- That a file written in `team-shared` by one member is writable by another (same `fsGroup: 100`), on
+  `lvms-vg1`.

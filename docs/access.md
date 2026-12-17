@@ -73,6 +73,17 @@ Login events (`CLIENT_LOGIN`, `CLIENT_LOGIN_ERROR`, also 90 days) record every J
 access token's included (that is its *last used*), and every refused attempt, such as a wrong secret. The gateway logs every call with the caller's client and user ID
 (`kubectl logs deploy/catalyx-gateway`).
 
+## Workspace teams
+
+Team workspaces (D57) take their members from Keycloak groups, not roles: `/teams/<team>/lead`,
+`/teams/<team>/member` and `/teams/<team>/viewer` (Kubeflow's `kubeflow-admin`, `kubeflow-edit` and
+`kubeflow-view` in the team's namespace). An admin makes a team in Console → Workspaces with its first
+lead; leads add and remove members in the app (Workspaces → Members), and an admin can do the same in
+Keycloak's console. Changes reach Kubeflow within one reconcile run (30 s). A member needs an email in
+Keycloak: Kubeflow knows people by it. Everyone with `catalyx-developer` gets a personal workspace on
+their first visit. A person disabled or deleted in Keycloak loses access at once; their data waits for an
+admin ([workspaces.md](workspaces.md#nothing-is-deleted-without-an-admin)).
+
 ## Apps that sign in with Keycloak
 
 Kubeflow and LiteLLM (D50) use the same realm `catalyx`, so people sign in once. Their Keycloak clients are

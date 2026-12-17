@@ -167,7 +167,8 @@ metrics:
 
 # Passwords. Production: create a Secret yourself (Vault, External Secrets, ...) and name it in
 # existingSecret; it must hold database-password, keycloak-admin-password,
-# keycloak-bootstrap-password, api-client-secret and, with testUsers, test-password. Without existingSecret the
+# keycloak-bootstrap-password, api-client-secret, with testUsers test-password and, with workspaces,
+# catalyx-database-password. Without existingSecret the
 # chart writes the static defaults below to Secret catalyx-secrets (laptop, POC).
 # Postgres and Keycloak take a password at first install; to change one later: docs/operations.md.
 passwords:

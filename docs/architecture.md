@@ -297,6 +297,17 @@ Endpoints today:
 | `DELETE /api/credentials/<name>` | `catalyx-developer` (its owner) or `catalyx-admin` | Deletes a revoked or expired one, 5 minutes after its last JWT expired |
 | `POST /v3/discovery:routes`, `/v3/discovery:clusters` (port 8082) | none, gateway pods only | Envoy's routes and service clusters (REST xDS): `gateway.services` plus the approved app services, the access tokens' limits and the revoked or ended ones |
 | `GET /healthz`, `GET /readyz` (port 8081) | none | Liveness; readiness (ready once the keys are loaded) |
+| `/api/v1/workspaces…`, `/api/v1/images` | `catalyx-developer` | With `workspaces.enabled` (D57): the caller's workspaces, notebooks, limits, members, deletion requests ([workspaces.md](workspaces.md#api-v1)) |
+| `/api/v1/admin/…` | `catalyx-admin` | Plans, images, exceptions, settings, teams, every notebook, the Awaiting deletion list, the audit trail |
+
+### Workspaces: `catalyx-workspaces`
+
+| | |
+| --- | --- |
+| Solves | Notebooks for people and teams on Kubeflow, within limits the admin console sets (D57, [workspaces.md](workspaces.md)) |
+| Runs as | With `workspaces.enabled`: Deployment `catalyx-workspaces` (the API image, `catalyx-api workspaces`; no Service, no Ingress; health and metrics on port 8081), ServiceAccounts `catalyx-workspaces` and `catalyx-api` (the API pods then mount a token), Role and RoleBinding `catalyx-workspaces-lease` (its Lease), hook Job `catalyx-workspaces-database` (makes the database `catalyx` and its user, not a superuser, in the in-chart PostgreSQL); Secret key `catalyx-database-password` |
+| Why this way | The API keeps few rights: it may manage Notebooks only in workspace namespaces, through a RoleBinding the reconciler makes in each. The reconciler holds the rest (Profiles, member bindings, Istio and network policies, volumes), and an admission policy keeps it inside workspace namespaces. Every loop (30 s) it makes each workspace's objects from the database and Keycloak with server-side apply, and repairs drift. One replica works, the others stand by (Lease). Notebooks are listed from Kubernetes, never copied into the database. Its cluster rights and the admission policies are not in this chart, which stays namespace-scoped: they come with Kubeflow (`platform/kubeflow/catalyx-workspaces.yaml`) |
+| On OpenShift | Nothing different; notebooks run under `nonroot-v2` in their workspace (the image's user 1000, `fsGroup: 100` from Kubeflow's notebook controller) |
 
 ### API gateway: `catalyx-gateway`
 
@@ -344,7 +355,7 @@ What the realm `catalyx` contains:
 
 | | |
 | --- | --- |
-| Solves | Keeps Keycloak's data: realm, users, sessions |
+| Solves | Keeps Keycloak's data: realm, users, sessions; with workspaces, also Catalyx's own database `catalyx` (plans, workspaces, exceptions, deletions, audit) |
 | Runs as | StatefulSet (1 pod) + Service; its disk comes from a PVC template (`data-catalyx-postgres-0`); ConfigMap `catalyx-database`; NetworkPolicy `catalyx-postgres` |
 | Why this way | A StatefulSet gives the database a stable name and its own disk that survives restarts. The PVC is kept when the StatefulSet is deleted, scaled down or uninstalled. The official `postgres` image: Bitnami's images became paid in 2025, and CloudNativePG needs an operator (cluster-admin). The pod sets no user ID: on Kubernetes the image starts as root and switches to its own `postgres` user; on OpenShift it runs as the assigned one. Only Keycloak and the backup job may connect (NetworkPolicy). A company PostgreSQL can replace it: `postgres.enabled: false` + `externalDatabase` |
 | On OpenShift | Runs under the restricted SCC with the assigned user ID; the disk comes from the cluster's default StorageClass |
@@ -355,7 +366,7 @@ What the realm `catalyx` contains:
 | --- | --- |
 | Solves | Recovering from lost data or a bad change |
 | Runs as | CronJob (02:00 every night) + PVC `catalyx-postgres-backup` |
-| Why this way | `pg_dump` in custom format: portable across clusters and PostgreSQL versions, and restorable in part. Dumps older than 7 days are deleted. The PostgreSQL pod mounts the backup disk too: that makes the disk bind at install time (many StorageClasses wait for the first pod, which would leave `helm --wait` hanging) and lets a restore run right there. The job runs on the database's node, so a ReadWriteOnce disk works on any storage. It waits until the database is reachable, because new pods can start before their network policy is in place. Copying the dumps off the cluster is the platform backup tool's job |
+| Why this way | `pg_dump` in custom format, one file per database (`keycloak`, and `catalyx` with workspaces): portable across clusters and PostgreSQL versions, and restorable in part. Dumps older than 7 days are deleted. The PostgreSQL pod mounts the backup disk too: that makes the disk bind at install time (many StorageClasses wait for the first pod, which would leave `helm --wait` hanging) and lets a restore run right there. The job runs on the database's node, so a ReadWriteOnce disk works on any storage. It waits until the database is reachable, because new pods can start before their network policy is in place. Copying the dumps off the cluster is the platform backup tool's job |
 | On OpenShift | Nothing different |
 
 ### Settings and passwords
@@ -550,7 +561,7 @@ NetworkPolicy does). Notebooks, other namespaces and the outside cannot call a m
 
 | Who | May |
 | --- | --- |
-| A Catalyx account | Sign in. Without a profile they see none: profiles are not made at sign-in (registration flow off) |
+| A Catalyx account | Sign in. Without a profile they see none: profiles are not made at sign-in (registration flow off). With Catalyx workspaces, everyone with `catalyx-developer` gets their own on their first visit to Workspaces, and teams come from Keycloak groups `/teams/<team>/{lead,member,viewer}` (D57) |
 | The profile's owner (`admin1@catalyx.test` on the test cluster) | Everything in the profile; add and remove contributors in *Manage Contributors* by Catalyx email |
 | A contributor | Make, open and stop notebooks; run pipelines in the profile |
 | A cluster admin | Install and remove Kubeflow; make more profiles (one per team when that matters) |
@@ -576,7 +587,8 @@ Counted from the rendered install (`scripts/install-kubeflow.sh render`):
   (its own S3 user), but the store has no second replica and no backup yet; grow the PVC before large
   runs. Kubeflow's NetworkPolicies let profile namespaces reach only its S3 port, and only pods in
   `kubeflow` reach MySQL.
-- **Notebooks run until someone stops them** (idle culling is off), GPUs included.
+- **Notebooks run until someone stops them** (idle culling is off: Kubeflow's culler would stop VS Code
+  notebooks in use, D57), GPUs included. With Catalyx workspaces, the running limit per person caps it.
 - **Sign-out** ends the Kubeflow session only; the Keycloak session stays.
 - **Models are reached only through LiteLLM**, inside the cluster; there is no public address per model, and Catalyx has no screens for them yet.
 - **No removal script yet.** Install, check and removal by hand: [kubeflow.md](kubeflow.md).
@@ -590,11 +602,11 @@ checks and `helm test`. Kubeflow cannot (it brings CRDs, cluster roles and webho
 
 | Rule | Why |
 | --- | --- |
-| Only namespace-scoped objects; no CRDs, no cluster roles | Namespace-admin rights are enough to install, as on the OpenShift project |
+| Only namespace-scoped objects; no CRDs, no cluster roles | Namespace-admin rights are enough to install, as on the OpenShift project. The workspaces' cluster rights come with Kubeflow, which a cluster admin installs |
 | Only standard Kubernetes objects (Ingress, Deployment, StatefulSet, CronJob, Service, ConfigMap, Secret, PVC, NetworkPolicy, PodDisruptionBudget) | No vendor lock-in; every cluster understands them |
 | One `values.yaml` for every cluster; only the addresses and the image registry come from the install command; no auto-detection | The same tested settings everywhere; nothing differs by accident |
 | No pod sets a fixed user ID. The web, API, Keycloak and job pods also run non-root, without privilege escalation, with all Linux capabilities dropped and the default seccomp profile. PostgreSQL and its backup job use the official image unchanged and set no user: on Kubernetes they start as root; PostgreSQL then switches to its own `postgres` user, and the backup job has all capabilities dropped | OpenShift's default `restricted-v2` SCC accepts the same spec it runs on Kubernetes (there every pod gets an assigned non-root user ID); a fixed UID would be rejected |
-| No pod mounts a service account token | No pod talks to the Kubernetes API, so none gets credentials for it |
+| No pod mounts a service account token, except the API and the reconciler with `workspaces.enabled` | Only they talk to the Kubernetes API (D57), each with its own ServiceAccount and only the rights it uses |
 | Fixed names `catalyx-*`, one install per namespace | Scripts, tests and the realm can rely on them |
 | Data only on PVCs from the cluster's default StorageClass; no hostPath, no node directories | Runs the same on a laptop and in a data center; the PVCs survive uninstall |
 | Settings in ConfigMaps, passwords in Secrets, checksums on pods | Same images everywhere; changes roll out by themselves |
@@ -616,12 +628,15 @@ are [in its section](#litellm-the-model-gateway), Kubeflow's [in its own](#kubef
 | Deployment, Service | `catalyx-hello` | Sample app hello (with `gateway.hello.enabled`) |
 | Deployment, Service | `catalyx-keycloak`, `catalyx-keycloak-management` | Keycloak |
 | Job (after install/upgrade) | `catalyx-keycloak-admin` | Keycloak: permanent admin; clients `kubeflow` and `litellm` |
+| Deployment, ServiceAccount, Role, RoleBinding | `catalyx-workspaces`, `catalyx-workspaces-lease` | Workspaces reconciler (with `workspaces.enabled`) |
+| ServiceAccount | `catalyx-api` | The API's identity for Notebooks (with `workspaces.enabled`) |
+| Job (after install/upgrade) | `catalyx-workspaces-database` | The database `catalyx` and its user (with `workspaces.enabled` and the in-chart PostgreSQL) |
 | StatefulSet, Service, PVC | `catalyx-postgres`, `data-catalyx-postgres-0` | PostgreSQL (PVC kept on uninstall) |
-| NetworkPolicy | `catalyx-postgres`, `catalyx-api`, `catalyx-hello` | With `networkPolicy.enabled`: only Keycloak and the backup job reach PostgreSQL; only gateway pods reach the API's port 8082 and hello |
+| NetworkPolicy | `catalyx-postgres`, `catalyx-api`, `catalyx-hello` | With `networkPolicy.enabled`: only Keycloak, the backup job and (with workspaces) the API, the reconciler and its database Job reach PostgreSQL; only gateway pods reach the API's port 8082 and hello |
 | CronJob, PVC | `catalyx-postgres-backup` | Backup (PVC kept on uninstall) |
 | Secret | `catalyx-secrets` | Passwords (not with `passwords.existingSecret`) |
 | ConfigMap | `catalyx-database`, `catalyx-keycloak-config`, `catalyx-keycloak-realm`, `catalyx-api-config`, `catalyx-web-config`, `catalyx-info` | Settings |
-| PodDisruptionBudget | `catalyx-api`, `catalyx-web`, `catalyx-gateway`, `catalyx-keycloak` | Only for components with more than one replica |
+| PodDisruptionBudget | `catalyx-api`, `catalyx-web`, `catalyx-gateway`, `catalyx-keycloak`, `catalyx-workspaces` | Only for components with more than one replica |
 | Pod (`helm test` only) | `catalyx-smoke-test` | Install check |
 
 ## Platform pieces outside the charts

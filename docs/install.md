@@ -197,6 +197,7 @@ install starts.
 | Images | `imagePullPolicy`, `imagePullSecrets` |
 | Labels | `commonLabels`, `podAnnotations` |
 | Test users | `testUsers` (off by default) |
+| Workspaces | `workspaces.enabled` (off by default; needs `hosts.kubeflow`, the API and Kubeflow with `platform/kubeflow/catalyx-workspaces.yaml`), `workspaces.replicas`, `reconcileSeconds`, `adopt`, `database`, `resources` ([workspaces.md](workspaces.md)) |
 | Metrics | `metrics.enabled` |
 | Name shown in the admin console | `environment` (empty: the app address) |
 
@@ -212,5 +213,8 @@ install starts.
 - [ ] The addresses are covered by the ingress controller's certificate, or by `ingress.tlsSecret`.
 - [ ] Backups are copied off the cluster, or a company PostgreSQL with its own backups (`externalDatabase`).
 - [ ] Access tokens and published services reviewed: who owns what (the app lists every token for admins).
+- [ ] With workspaces: plans sized in Console → Workspaces before people start, the Awaiting deletion
+      alert in your monitoring ([operations.md](operations.md#workspaces)), and the workspace volumes
+      (`catalyx.io/backup=true`) in the platform's backups.
 - [ ] `replicas` and `resources` sized for the expected load. Keycloak with two or more replicas forms a
       cluster by itself.

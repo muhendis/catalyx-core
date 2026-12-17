@@ -99,20 +99,60 @@ kubectl -n $NS exec catalyx-postgres-0 -- pg_restore -U keycloak -d keycloak --c
 kubectl -n $NS scale deploy/catalyx-keycloak --replicas=<keycloak.replicas>
 ```
 
+With workspaces on, the job also dumps the `catalyx` database, to `catalyx-<time>.dump` beside
+`keycloak-<time>.dump`. Restore it the same way, with the API and the reconciler stopped:
+
+```bash
+kubectl -n $NS scale deploy/catalyx-api deploy/catalyx-workspaces --replicas=0
+kubectl -n $NS exec catalyx-postgres-0 -- pg_restore -U keycloak -d catalyx --clean --if-exists --no-owner --role=catalyx /backup/catalyx-<time>.dump
+kubectl -n $NS scale deploy/catalyx-api --replicas=<api.replicas>
+kubectl -n $NS scale deploy/catalyx-workspaces --replicas=<workspaces.replicas>
+```
+
+The reconciler then makes every workspace's Kubernetes objects again from the database and Keycloak. The
+notebooks' volumes are not in these dumps: they are PVCs labelled `catalyx.io/backup=true` in the workspace
+namespaces, for the platform's volume backups (OADP/Velero).
+
 With `externalDatabase` there is no backup job: use the managed service's backups (snapshots, PITR).
 
 ## External database
 
 Set `postgres.enabled: false` and `externalDatabase` (host, port, database, user, `sslMode`,
 default `require`). The database and user must exist; the password is `database-password` in
-the passwords Secret. No Postgres pod, PVC, NetworkPolicy or backup job is created.
+the passwords Secret. No Postgres pod, PVC, NetworkPolicy or backup job is created. With workspaces,
+the DBA also makes the database `workspaces.database.name` owned by `workspaces.database.user` on the
+same server (password: `catalyx-database-password`); Catalyx makes its tables itself.
 
 ## Metrics
 
 Keycloak serves Prometheus metrics on its management port: Service `catalyx-keycloak-management`,
 port `management` (9000), path `/metrics` (cluster-internal, never routed). The API gateway serves Envoy's
 metrics at `/stats/prometheus` on port 8081 of each pod (requests, status codes, rate-limited and
-authorization counts per route). Point your Prometheus at them; the chart ships no ServiceMonitor.
+authorization counts per route). The workspaces reconciler serves its own at `/metrics` on port 8081 of
+`catalyx-workspaces` pods (below). Point your Prometheus at them; the chart ships no ServiceMonitor.
+
+## Workspaces
+
+With `workspaces.enabled` (D57, [workspaces.md](workspaces.md)):
+
+- **Health.** `catalyx-workspaces` answers `/healthz` and `/readyz` (the database) on port 8081. One
+  replica is the leader (Lease `catalyx-workspaces`); `catalyx_workspaces_leader` is 1 there. A
+  workspace it cannot finish is shown as *Needs attention* in Console → Workspaces, with the reason.
+- **Metrics.** `catalyx_workspaces_reconcile_runs_total`, `catalyx_workspaces_reconcile_errors_total`,
+  `catalyx_workspaces_last_success_timestamp_seconds`, `catalyx_workspaces_objects_repaired_total`,
+  `catalyx_workspaces_awaiting_deletion`, `catalyx_workspaces{state="ready|creating|failed|archived|…"}`.
+- **Alerts** worth having (Prometheus rule expressions):
+
+  ```text
+  time() - catalyx_workspaces_last_success_timestamp_seconds > 600   # the reconciler stopped working
+  catalyx_workspaces{state="failed"} > 0                             # a workspace needs attention
+  catalyx_workspaces_awaiting_deletion > 0                           # for 30d: decide, or keep with a note
+  ```
+
+- **Nothing is deleted on its own.** Leavers and archived teams wait in Console → Workspaces → Awaiting
+  deletion; only an admin deletes (typing the name and a reason). The audit tab lists every decision.
+- **Turning it off** (`workspaces.enabled: false`) removes the reconciler and the screens; the workspaces,
+  notebooks and volumes stay as they are in Kubernetes.
 
 ## Configuration
 

@@ -68,6 +68,13 @@ helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
 `hosts.kubeflow` and `hosts.litellm` make Keycloak clients for Kubeflow and LiteLLM (sign-in with the
 Catalyx accounts); leave them out if neither is installed. LiteLLM: [litellm.md](litellm.md).
 
+**Workspaces** (notebooks from Catalyx, D57): after Kubeflow is installed ([kubeflow.md](kubeflow.md); its
+apply also installs the rights and admission policies the workspaces need), add
+`--set workspaces.enabled=true` to the command above for a first trial. The chart then adds the
+reconciler `catalyx-workspaces`, the ServiceAccounts `catalyx-api` and `catalyx-workspaces`, and a hook Job
+that makes the database `catalyx`. Once it is accepted on the cluster, the switch moves into
+`values.yaml`, like every other setting. Check it with `tests/acceptance/workspaces.sh`.
+
 `imageRegistry` is OpenShift's internal registry and this project. `testUsers=true` only on a test project (the
 automated tests need it). Without built images, replace the `imageRegistry` line with
 `--set api.enabled=false --set web.enabled=false` to install only Keycloak and PostgreSQL.

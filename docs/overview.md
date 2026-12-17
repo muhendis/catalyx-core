@@ -1,6 +1,6 @@
 # Overview
 
-What Catalyx Core is, what it does today, and what comes next. Status as of 2026-12-16.
+What Catalyx Core is, what it does today, and what comes next. Status as of 2026-12-17.
 
 ## What it is
 
@@ -42,12 +42,13 @@ changes that wait for approval. The sidebar is the same for every user: **New ta
 Admins also get a **Console** button at the top right. It switches to the **admin console**, a separate area
 with its own sidebar (a red *Admin console* badge marks it): **Platform overview**, **Platform agents**,
 **Software layer**, **Hardware layer**, **Connected systems** and *Users and roles* (Keycloak's admin
-console). *Exit console* returns to the screen the admin left.
+console). *Exit console* returns to the screen the admin left. With workspaces on, the console also has
+**Workspaces**.
 
 | Who | Live screens (wired to the API) | Preview screens (sample data) |
 | --- | --- | --- |
-| Developer (`catalyx-developer`) | Their roles in the user menu (the API checks them on every call); **Access tokens**: make one for a program to call chosen apps through the gateway, with an end date and a limit of requests a minute (client ID, secret shown once, token URL), see when each last got a token, give it a new secret, revoke it; **Playground**: call an app through the gateway (the sample app hello at first) with their own token or an access token's client ID and secret, see the answer and copy the same call as curl | Home, **Chats**, **Approvals** (their prod changes waiting), **Workspaces**, **Deploys** (models, apps, agents, MCP servers; filters; endpoints and MCP tools per deploy) |
-| Catalyx admin (group `catalyx-admins`) | Everything a developer has, and every access token with its owner; in the admin console **Platform overview** (environment, the API's version and commit, API and Keycloak health, an *Access management* card for Keycloak's console) and **Connected systems** | Everything a developer has, approving prod changes in **Approvals**; in the admin console **Platform agents**, **Software layer**, **Hardware layer** |
+| Developer (`catalyx-developer`) | Their roles in the user menu (the API checks them on every call); **Workspaces** (with workspaces on, D57): their own workspace and their teams', JupyterLab and VS Code notebooks within their plan (make, open in Kubeflow, stop, start, delete; files stay in their home volume), their limits and use; team leads manage members; **Access tokens**: make one for a program to call chosen apps through the gateway, with an end date and a limit of requests a minute (client ID, secret shown once, token URL), see when each last got a token, give it a new secret, revoke it; **Playground**: call an app through the gateway (the sample app hello at first) with their own token or an access token's client ID and secret, see the answer and copy the same call as curl | Home, **Chats**, **Approvals** (their prod changes waiting), **Deploys** (models, apps, agents, MCP servers; filters; endpoints and MCP tools per deploy) |
+| Catalyx admin (group `catalyx-admins`) | Everything a developer has, and every access token with its owner; in the admin console **Platform overview** (environment, the API's version and commit, API and Keycloak health, an *Access management* card for Keycloak's console), **Workspaces** (teams, plans, exceptions, images, settings, every notebook, the *Awaiting deletion* list with a count on the menu, the audit trail) and **Connected systems** | Everything a developer has, approving prod changes in **Approvals**; in the admin console **Platform agents**, **Software layer**, **Hardware layer** |
 | Someone without a role | A "No access" page that says which role to ask for, and no menu | — |
 
 The **user card** at the bottom of the sidebar opens the user menu: name, email and roles,
@@ -79,6 +80,7 @@ stone and charcoal tones. It works on small screens.
 | Production basics | Passwords from your own Secret, settings checked before install, network policies (the database; the API's gateway port and hello only from the gateway), more replicas with disruption budgets, Keycloak and gateway metrics |
 | Tests | Install smoke test, API, gateway, identity and browser tests ([development.md](development.md#tests)) |
 | LiteLLM | Installed by its own chart; admin UI sign-in with Keycloak for `catalyx-admins` only; keys and models through its API or UI ([litellm.md](litellm.md)) |
+| Workspaces | Built 2026-12-17, off by default, not yet run on a cluster: notebooks for people and teams from Catalyx, limits from the console enforced by Kubernetes too, volumes per person and team, deletion only with an admin's approval ([workspaces.md](workspaces.md)) |
 | Kubeflow | Installed by its script: notebooks, Pipelines, KServe models (reached only through LiteLLM), dashboard, Keycloak sign-in, on the cluster's own Istio without changing it; an example model without a GPU or the internet ([kubeflow.md](kubeflow.md)) |
 
 ## Where it runs

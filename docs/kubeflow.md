@@ -29,6 +29,7 @@ New objects:
 | Cluster | 25 CRDs (notebooks, profiles, pod defaults, Pipelines, Argo Workflows, Metacontroller, KServe; only KServe's `clusterstoragecontainers` may exist before, and is then shared), 46 ClusterRoles and 19 bindings (no aggregation into the built-in admin, edit and view roles), 9 webhooks (only on Kubeflow's own namespaces, KServe's own objects and model pods), 11 KServe model servers (`ClusterServingRuntime`s), PriorityClass `workflow-controller`, namespaces `kubeflow` and `oauth2-proxy` |
 | `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and SeaweedFS as the artifact store, 2 PVCs on the default StorageClass, Secrets `mysql-secret` and `mlpipeline-minio-artifact`), profile controller, KServe and its models page, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 21 accounts whose pods run as fixed non-root UIDs (Pipelines, SeaweedFS, Metacontroller, the gateway, the models page) or get Istio's proxy, which runs as UID 1337 (the dashboard, notebook and profile controllers, Argo, KServe's local model controller) |
 | `oauth2-proxy` | oauth2-proxy (2 replicas), Secret `catalyx-kubeflow-oidc`, Ingress `catalyx-kubeflow` |
+| Cluster, for Catalyx workspaces (D57) | `catalyx-workspaces.yaml`: ClusterRoles `catalyx-workspaces` (the reconciler: profiles, the namespaces' labels, volumes, bindings, Istio and network policies in workspace namespaces), `catalyx-notebooks` (bound per workspace for the API) and `catalyx-api-read` (the API reads notebooks), two bindings, and ValidatingAdmissionPolicies `catalyx-workspaces-scope` (the reconciler changes only `ai-platform-poc-u-*`, `ai-platform-poc-ws-*` and `ai-platform-poc-kubeflow`) and `catalyx-notebooks` (images and sizes in workspace namespaces). Unused until Catalyx's `workspaces.enabled` |
 | `ai-platform-poc-kubeflow` | The profile: where notebooks, pipeline runs and models live. Owner: one Catalyx user. Also `istio-cni`, `nonroot-v2` for `default-editor` (notebooks run as the image's user 1000) and `default` (model servers with a fixed UID), and `catalyx-models-from-litellm` (only LiteLLM reaches models) |
 
 Every object carries `app.kubernetes.io/part-of: catalyx-kubeflow`. How a request passes the six checks,
@@ -167,6 +168,10 @@ oc -n ai-platform-poc-kubeflow get notebooks,pods,pvc   # the pod Running 2/2, i
 ```
 
 *Connect* opens it. Stop it when done: idle notebooks are not stopped by themselves.
+
+With Catalyx workspaces on (D57), people make notebooks in Catalyx instead (Workspaces), each in their
+own workspace or their team's, and this profile becomes the team `poc`, with its owner as lead. Kubeflow's
+page keeps working there, under the same limits.
 
 ### 12. Serve a first model and give it to LiteLLM
 
