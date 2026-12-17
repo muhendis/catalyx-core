@@ -143,18 +143,20 @@ done < <(objects "$RENDERED" | awk '$2=="-"{print $1, $3}')
 # Ours from an earlier install that the manifests no longer have (MinIO before D55, say): apply never
 # removes an object, so they would stay. Looked for among the kinds the manifests use, in kubeflow,
 # oauth2-proxy and cluster-wide: our label and no owner (an object a controller made from one of ours
-# has an ownerReference). The Secrets and the profile that apply writes itself are not in the manifests
-# and are kept.
+# has an ownerReference). The Secrets that apply writes itself are not in the manifests and are kept, and
+# so is the namespace of every Profile, whoever made it (an old profile of ours included): deleting it would
+# delete every notebook, volume and model in it. Those are deleted by hand, with the Profile.
 log "ours from an earlier install, no longer in the manifests (apply removes them)"
+profiles="$("$K" get profiles.kubeflow.org -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}' 2>/dev/null || true)"
 stale="$(
   awk '/^apiVersion:/{g=$2; sub(/\/?[^\/]*$/, "", g)} /^kind:/{print tolower($2) (g ? "." g : "")}' "$RENDERED" | sort -u |
   while read -r t; do
     "$K" get "$t" -A -l "$LABEL" -o jsonpath='{range .items[*]}{.kind}{"\t"}{.metadata.namespace}{"\t"}{.metadata.name}{"\t"}{.apiVersion}{"\t"}{.metadata.ownerReferences[0].kind}{"\n"}{end}' </dev/null 2>/dev/null || true
-  done | awk -F'\t' -v profile="$PROFILE" 'NR == FNR { split($0, o, " "); want[o[1] " " o[2] " " o[3]] = 1; next }
+  done | awk -F'\t' -v profiles=" $PROFILE $profiles " 'NR == FNR { split($0, o, " "); want[o[1] " " o[2] " " o[3]] = 1; next }
     $5 != "" { next }
     { ns = ($2 == "" ? "-" : $2) }
     ns != "-" && ns != "kubeflow" && ns != "oauth2-proxy" { next }
-    $1 == "Namespace" && $3 == profile { next }
+    $1 == "Namespace" && index(profiles, " " $3 " ") { next }
     $1 == "Secret" && ($3 == "catalyx-kubeflow-oidc" || $3 == "mysql-secret" || $3 == "mlpipeline-minio-artifact") { next }
     !(($1 " " ns " " $3) in want) { g = $4; sub(/\/?[^\/]*$/, "", g); print ns, tolower($1) (g ? "." g : "") "/" $3 }' <(objects "$RENDERED") -
 )"
