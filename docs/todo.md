@@ -57,6 +57,11 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 
 ## Code that comes next
 
+- Namespaces (D64): move oauth2-proxy into `kubeflow` (the overlay, then one `install-kubeflow.sh apply` and
+  removing the old namespace); after workspaces run, move the example model into a workspace and drop the
+  shared profile `ai-platform-poc-kubeflow`. Then 4 fixed namespaces: `ai-platform-poc`,
+  `ai-platform-poc-litellm`, `ai-platform-poc-observability`, `kubeflow`.
+
 - GPU and model (vLLM, KServe) metrics on the dashboards.
 - LiteLLM's metrics: in the open-source image (checked on v1.113.5), but its `/metrics` needs a LiteLLM key
   and sits on the public port, and it labels by caller IP. Needs a key for Prometheus only, copied to the

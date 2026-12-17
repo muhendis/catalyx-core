@@ -63,6 +63,9 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
   so OpenShift restricted-v2 and plain Kubernetes accept the same spec. Postgres has no securityContext on
   purpose (official image adapts). `podSecurityContext` (e.g. `fsGroup`) is only for Kubernetes storage that
   needs it; never on OpenShift. Do not add a subchart that pins UIDs (why keycloakx was dropped: D15).
+- **Namespaces (D64): core, one per add-on, one per workspace.** Catalyx is the core (`ai-platform-poc`);
+  each add-on (LiteLLM, observability, Kubeflow in `kubeflow`) keeps its own namespace and chart/script so it
+  upgrades alone; never merge an add-on into the core to save a namespace.
 - **Fixed resource names `catalyx-*`**, one install per namespace. Scripts, tests and the realm rely on them.
 - **Passwords only in a Secret.** Production names its own Secret in `passwords.existingSecret`; otherwise the
   chart writes the static defaults from `values.yaml` to `catalyx-secrets` (owner's choice 2026-12-14, laptop/POC).
