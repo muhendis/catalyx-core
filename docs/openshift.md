@@ -9,9 +9,9 @@ this order; each needs only the ones above it. What runs where, and which namesp
 | # | Part | Namespace | How | Rights |
 | --- | --- | --- | --- | --- |
 | 1 | Catalyx Core | `ai-platform-poc` | This page: build the images, then `helm upgrade --install catalyx` with `hosts.kubeflow`, `hosts.litellm`, `hosts.grafana` (the add-ons' Keycloak clients) | Namespace admin |
-| 2 | LiteLLM | `ai-platform-poc-litellm` | `scripts/install-litellm.sh` ([litellm.md](litellm.md)) | Namespace admin |
+| 2 | LiteLLM | `ai-platform-poc-litellm` | `addons/litellm/install.sh` ([litellm.md](litellm.md)) | Namespace admin |
 | 3 | Observability | `ai-platform-poc-observability` | `helm upgrade --install observability` ([observability.md](observability.md)) | Cluster admin |
-| 4 | Kubeflow, and the model-serving namespace | `kubeflow`, `oauth2-proxy`, `ai-platform-poc-models` | `scripts/install-kubeflow.sh plan`, then `apply` ([kubeflow.md](kubeflow.md)) | Cluster admin |
+| 4 | Kubeflow, and the model-serving namespace | `kubeflow`, `oauth2-proxy`, `ai-platform-poc-models` | `addons/kubeflow/install.sh plan`, then `apply` ([kubeflow.md](kubeflow.md)) | Cluster admin |
 | 5 | Workspaces | `ai-platform-poc-u-*`, `ai-platform-poc-ws-*` (made by Catalyx) | Step 1 again with `--set workspaces.enabled=true` ([below](#3-install), [workspaces.md](workspaces.md)) | Namespace admin (the cluster rights came with step 4) |
 | 6 | Models | `ai-platform-poc-models` | An `InferenceService`, then registered in LiteLLM ([kubeflow.md](kubeflow.md#12-serve-a-first-model-and-give-it-to-litellm)) | Contributor of the profile |
 
@@ -26,7 +26,7 @@ router certificate (D32). Namespace-admin is enough: no CRDs, no cluster objects
 install guide is [install.md](install.md).
 
 The API and web images are built **inside OpenShift** from the same Dockerfiles as on the laptop
-(`scripts/build-openshift.sh`, D35). Keycloak and PostgreSQL use their official public images.
+(`core/scripts/build-openshift.sh`, D35). Keycloak and PostgreSQL use their official public images.
 
 ### 1. Log in
 
@@ -42,16 +42,16 @@ On a machine that also runs a local cluster, give OpenShift its own file (`KUBEC
 ### 2. Build the API and web images on OpenShift
 
 ```bash
-scripts/build-openshift.sh
+core/scripts/build-openshift.sh
 ```
 
-It does on OpenShift what `scripts/build.sh` does on the laptop:
+It does on OpenShift what `core/scripts/build.sh` does on the laptop:
 
 | Step | How |
 | --- | --- |
 | Checks | Stops if `KUBECONFIG` is not an OpenShift cluster, if you may not create builds in the namespace, or if `api/` or `web/` has uncommitted changes |
 | Build objects | Creates or updates, per image, an ImageStream and a BuildConfig `catalyx-api` / `catalyx-web` (Docker strategy, binary source) |
-| Source | `git archive` of the committed `api/` and `web/` folders is uploaded, so each image matches a commit exactly |
+| Source | `git archive` of the committed `core/api/` and `core/web/` folders is uploaded, so each image matches a commit exactly |
 | Build | OpenShift builds the image with the repository's Dockerfile and the same build args (`APP_VERSION`, `GIT_COMMIT`); the log streams to your terminal |
 | Result | The image goes to OpenShift's internal registry, tagged `latest` and with the commit: `image-registry.openshift-image-registry.svc:5000/ai-platform-poc/catalyx-api:<commit>`. `values.yaml` gets `catalyx-api:<commit>`, the same line the laptop's build writes |
 
@@ -75,7 +75,7 @@ See the builds: `oc get builds`, `oc logs -f build/<name>`, `oc get istag`.
 ### 3. Install
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
+helm upgrade --install catalyx core/chart -n ai-platform-poc \
   --set hosts.app=catalyx-ai-platform-poc.$APPS \
   --set hosts.identity=id-ai-platform-poc.$APPS \
   --set hosts.kubeflow=kubeflow-ai-platform-poc.$APPS \
@@ -95,7 +95,7 @@ apply also installs the rights and admission policies the workspaces need), add
 `--set workspaces.enabled=true` to the command above for a first trial. The chart then adds the
 reconciler `catalyx-workspaces`, the ServiceAccounts `catalyx-api` and `catalyx-workspaces`, and a hook Job
 that makes the database `catalyx`. Once it is accepted on the cluster, the switch moves into
-`values.yaml`, like every other setting. Check it with `tests/acceptance/workspaces.sh`.
+`values.yaml`, like every other setting. Check it with `core/tests/acceptance/workspaces.sh`.
 
 `imageRegistry` is OpenShift's internal registry and this project. `testUsers=true` only on a test project (the
 automated tests need it). Without built images, replace the `imageRegistry` line with
@@ -105,10 +105,10 @@ automated tests need it). Without built images, replace the `imageRegistry` line
 
 ```bash
 helm test catalyx -n ai-platform-poc
-tests/acceptance/identity.sh        # CA_CERT=<file> if the router certificate is not publicly trusted
-tests/acceptance/api.sh             # every 401 must come from the API
-tests/acceptance/gateway.sh         # the gateway, hello, access tokens (waits up to 5 min for the owner check)
-tests/e2e/run.sh                    # browser tests
+core/tests/acceptance/identity.sh        # CA_CERT=<file> if the router certificate is not publicly trusted
+core/tests/acceptance/api.sh             # every 401 must come from the API
+core/tests/acceptance/gateway.sh         # the gateway, hello, access tokens (waits up to 5 min for the owner check)
+core/tests/e2e/run.sh                    # browser tests
 oc get routes                       # one edge Route per Ingress path, http redirected
 oc get pod -o custom-columns=NAME:.metadata.name,SCC:.metadata.annotations.openshift\.io/scc   # restricted-v2
 ```
@@ -127,15 +127,27 @@ The router's certificate: if it comes from a company CA that machines do not tru
 
 Two changes reach a running platform with the next upgrade. Nothing is deleted without being asked.
 
-1. **NetworkPolicies (D65).** The next `helm upgrade` of Catalyx, `scripts/install-litellm.sh` and the
+1. **NetworkPolicies (D65).** The next `helm upgrade` of Catalyx, `addons/litellm/install.sh` and the
    observability chart adds `catalyx-default-deny` and the rules beside it in their namespaces. Then the
    checks of step 4 above, and a model call through LiteLLM.
-2. **Models move to `ai-platform-poc-models` (D64).** `scripts/install-kubeflow.sh plan`, then `apply`: it
+2. **Models move to `ai-platform-poc-models` (D64).** `addons/kubeflow/install.sh plan`, then `apply`: it
    makes the new namespace, lists the old profile `ai-platform-poc-kubeflow` with what is still in it,
    and deletes it only when you type its name. Move the models first:
    [kubeflow.md](kubeflow.md#move-from-ai-platform-poc-kubeflow-installs-before-d64).
 3. `workspaces.adopt` no longer exists: an install command or values file that sets it is refused by the
    schema; leave it out.
+4. **The repository's folders changed (D66).** After `git pull` the commands use the new paths:
+   `core/chart`, `core/scripts/build-openshift.sh`, `addons/litellm/install.sh`,
+   `addons/observability/chart`, `addons/kubeflow/install.sh`. A clone that ran Kubeflow's install keeps
+   the old untracked `platform/` folder (the fetched manifests and `cluster.env`); move the manifests so
+   they are not fetched again, then remove what is left:
+
+   ```bash
+   mv platform/upstream addons/kubeflow/upstream
+   ```
+   ```bash
+   rm -r platform
+   ```
 
 ## Laptop and OpenShift share one values.yaml
 
@@ -147,5 +159,5 @@ OpenShift (D36). Build the commit on each cluster you install it on.
 The two builds come from the same commit and Dockerfiles but are separate builds. When there are several
 production clusters (test, then prod), use one registry that every cluster can reach (Docker Hub or the company
 registry, D11), so prod runs exactly the image that was tested: build once with
-`REGISTRY=<registry>/<account> scripts/build.sh`, add a pull secret to `imagePullSecrets`, and install every
+`REGISTRY=<registry>/<account> core/scripts/build.sh`, add a pull secret to `imagePullSecrets`, and install every
 cluster with `--set imageRegistry=<registry>/<account>`.

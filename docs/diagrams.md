@@ -196,8 +196,8 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-  commit["A commit in Git"] --> laptop["Laptop: scripts/build.sh<br/>Docker → localhost:5000"]
-  commit --> ocp["OpenShift: scripts/build-openshift.sh<br/>BuildConfig → internal registry"]
+  commit["A commit in Git"] --> laptop["Laptop: core/scripts/build.sh<br/>Docker → localhost:5000"]
+  commit --> ocp["OpenShift: core/scripts/build-openshift.sh<br/>BuildConfig → internal registry"]
   laptop --> tag["values.yaml: catalyx-api and catalyx-web<br/>tagged with the commit"]
   ocp --> tag
   tag --> helm["helm upgrade --install<br/>the same chart and values.yaml<br/>+ addresses and imageRegistry"]
@@ -267,7 +267,7 @@ flowchart TB
 sequenceDiagram
   autonumber
   participant O as Operator
-  participant H as Helm (charts/catalyx)
+  participant H as Helm (core/chart)
   participant J as Job catalyx-keycloak-admin
   participant K as Keycloak (realm catalyx)
 
@@ -424,13 +424,13 @@ sequenceDiagram
 flowchart TD
   s0["0. git clone catalyx-core"] --> s1["1. oc login, KUBECONFIG, APPS = apps domain"]
   s1 --> s2["2. Projects ai-platform-poc and ai-platform-poc-litellm"]
-  s2 --> s3["3. Images: scripts/build-openshift.sh<br/>(BuildConfig → internal registry, tag = commit)"]
+  s2 --> s3["3. Images: core/scripts/build-openshift.sh<br/>(BuildConfig → internal registry, tag = commit)"]
   s3 --> s4["4. helm upgrade --install catalyx<br/>hosts app, identity, kubeflow, litellm + imageRegistry<br/>→ helm test"]
-  s4 --> s5["5. scripts/install-litellm.sh litellm-… id-…<br/>→ helm test"]
-  s4 --> s6["6. scripts/kubeflow-preflight.sh<br/>read-only, 0 BLOCK"]
-  s6 --> s7a["7a. scripts/install-kubeflow.sh plan<br/>read-only"]
-  s7a --> s7b["7b. scripts/install-kubeflow.sh apply<br/>pasted alone, yes typed by hand, 10-30 min"]
-  s7b --> s7c["7c. Example model: oc apply -f<br/>platform/kubeflow/examples/sklearn-iris.yaml"]
+  s4 --> s5["5. addons/litellm/install.sh litellm-… id-…<br/>→ helm test"]
+  s4 --> s6["6. addons/kubeflow/preflight.sh<br/>read-only, 0 BLOCK"]
+  s6 --> s7a["7a. addons/kubeflow/install.sh plan<br/>read-only"]
+  s7a --> s7b["7b. addons/kubeflow/install.sh apply<br/>pasted alone, yes typed by hand, 10-30 min"]
+  s7b --> s7c["7c. Example model: oc apply -f<br/>addons/kubeflow/examples/sklearn-iris.yaml"]
   s5 --> s8["8. Browser: Catalyx, LiteLLM /ui, Kubeflow<br/>all with the Catalyx account"]
   s7c --> s8
 ```
@@ -446,9 +446,9 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  start["install-kubeflow.sh plan|apply host identity owner"] --> fetch["Upstream manifests v1.10.2<br/>→ platform/upstream (git, exact tag)"]
+  start["addons/kubeflow/install.sh plan|apply host identity owner"] --> fetch["Upstream manifests v1.10.2<br/>→ addons/kubeflow/upstream (git, exact tag)"]
   fetch --> env["cluster.env: KUBEFLOW_HOST, IDENTITY_HOST"]
-  env --> build["kustomize platform/kubeflow<br/>→ platform/kubeflow-rendered.yaml (304 objects)"]
+  env --> build["kustomize addons/kubeflow/overlay<br/>→ addons/kubeflow/rendered.yaml (304 objects)"]
   build --> checks{"Cluster admin? istiod? cert-manager?<br/>Catalyx Secret has kubeflow-client-secret?<br/>Pipelines Secrets without Kubeflow's public defaults?"}
   checks -- "no" --> stop1["Stop: says what is missing"]
   checks -- "yes" --> list["List objects per kind and namespace<br/>Cluster-wide objects that exist and are not ours<br/>(KServe's shared two: SHARED, used as they are)<br/>Ours that this version no longer has: REMOVE"]

@@ -48,7 +48,7 @@ claims that were not true) are why this section exists.
   password (sudo, cluster), use it only for that command; never write it to a file, a commit or memory.
 - Destructive or outward-facing steps (deleting a PVC or namespace, dropping a realm, force-push, anything
   on a shared cluster): stop and ask first, naming the action and the target.
-- Tool traps seen here: there is no local Rust toolchain and no `web/node_modules`. Build in containers
+- Tool traps seen here: there is no local Rust toolchain and no `core/web/node_modules`. Build in containers
   (`scripts/static-checks.sh` does). Do not run `npx tsc` in `web/`: without node_modules it downloads an
   unrelated `tsc` package.
 
@@ -58,9 +58,9 @@ claims that were not true) are why this section exists.
 
 A new value is four edits, or it is not finished:
 
-1. `charts/catalyx/values.yaml`: the key with a safe default and a comment that says what it does and when
+1. `core/chart/values.yaml`: the key with a safe default and a comment that says what it does and when
    to change it.
-2. `charts/catalyx/values.schema.json`: the key with a type and, for strings, a pattern
+2. `core/chart/values.schema.json`: the key with a type and, for strings, a pattern
    (`additionalProperties: false` stays, so typos fail at install).
 3. The template that uses it. Shared things go through the helpers: `include "catalyx.secretName"`,
    `include "catalyx.db"`, the `catalyx.validate` checks. Config reaches pods as a ConfigMap read with
@@ -76,7 +76,7 @@ the backup PVC is bound by the Postgres pod; the API health port 8081 is not in 
 
 A client role of `catalyx-api` in `files/realm-catalyx.json`, **and** in the live realm. The import skips
 existing realms, so either change it in Keycloak or say that it has to be changed there. Then
-`user.require(ROLE_…)` in Rust, the role name in `web/src/auth.ts` if the UI shows it, `docs/access.md`, and
+`user.require(ROLE_…)` in Rust, the role name in `core/web/src/auth.ts` if the UI shows it, `docs/access.md`, and
 an acceptance test that proves 200 with the role and 403 without.
 
 ### The API (Rust)
@@ -88,11 +88,11 @@ through `scripts/static-checks.sh --api` or the container command in `CLAUDE.md`
 ### A service behind the API gateway
 
 Developers publish services from the app (D42): the API keeps each one as Keycloak client `svc-<name>` (role
-`invoke`, attributes `catalyx.gateway.*`) and serves Envoy its routes over REST xDS (`api/src/gateway.rs`, port
+`invoke`, attributes `catalyx.gateway.*`) and serves Envoy its routes over REST xDS (`core/api/src/gateway.rs`, port
 8082). Platform services can instead be an entry in `gateway.services` plus a Keycloak client named after the
 audience with the role `invoke`, in Git and in the live realm. `templates/_gateway.tpl` renders Envoy's fixed
 part; `scripts/static-checks.sh` has Envoy validate it as an arbitrary UID. The gateway's own answers carry
-`"source":"catalyx-gateway"`; `tests/acceptance/gateway.sh` proves 404/401/403/200/429 through the ingress and the
+`"source":"catalyx-gateway"`; `core/tests/acceptance/gateway.sh` proves 404/401/403/200/429 through the ingress and the
 publish → approve → call → remove flow. Keycloak changes the API needs (scopes, realm-management roles) go into
 the realm JSON and the live realm; test a fresh import in a throwaway local Keycloak container. How-to for others: `docs/gateway.md`.
 
@@ -102,7 +102,7 @@ the realm JSON and the live realm; test a fresh import in a throwaway local Keyc
   night, never pure white or black), the landing page always dark and one screen. Nothing from the internet:
   the font is bundled, icons are inline SVG, no external images, never redraw the Vodafone logo (D37).
 - Keep every `data-testid`; the e2e tests find elements by them. New screens get one.
-- A screen without a backend is a **preview** (D38): sample data in `web/src/preview/data.ts`, `PreviewNote`
+- A screen without a backend is a **preview** (D38): sample data in `core/web/src/preview/data.ts`, `PreviewNote`
   on the screen, actions as `PreviewButton` (it responds with a note that nothing changed), the view not in
   `LIVE` in `App.tsx`. Sample rows must never pass for real deployments.
 - React gotcha that broke navigation once: an effect must not return a value
@@ -135,12 +135,12 @@ Nothing is "done" until it has gone through this loop. Report the numbers, not "
 1. **Static checks, no cluster changes:** `bash .claude/skills/catalyx-way/scripts/static-checks.sh`
    (helm lint, render, schema negatives, web type-check and build in a container; add `--api` for the Rust
    build). Fix everything before going on.
-2. **Commit the code first.** `scripts/build.sh` tags images with the commit; uncommitted `api/` or `web/`
+2. **Commit the code first.** `core/scripts/build.sh` tags images with the commit; uncommitted `api/` or `web/`
    changes give a `-dirty-` tag. One concern per commit, a message that says why. End every message with
    the `Co-Authored-By` line the harness gives.
 3. **On K3s** (only if K3s is running, `kubectl get nodes`; start it with `sudo systemctl start k3s`, which
    needs the owner): `make build`, `make deploy`, `helm test catalyx -n ai-platform-poc`, `make test`,
-   `make e2e`. Read failures from `tests/e2e/test-results/*/error-context.md`.
+   `make e2e`. Read failures from `core/tests/e2e/test-results/*/error-context.md`.
 4. **For UI changes, use it like the owner will:**
    `bash .claude/skills/catalyx-way/scripts/ui-walk.sh <out-dir>`. It signs in as `both1`, opens every
    sidebar screen from every other one, clicks every preview action, fails on any console or page error,
@@ -148,7 +148,7 @@ Nothing is "done" until it has gone through this loop. Report the numbers, not "
    contrast in both themes, nothing cut off on 390 px. Tests passing is not the same as looking right.
    When a screen is added, add its `[nav-testid, screen-testid]` pair in `ui-walk.spec.ts`: to `APP` (the
    sidebar everyone sees) or `CONSOLE` (the admin console).
-5. **Pin the images:** `make build` rewrote the two `image:` lines in `charts/catalyx/values.yaml`. Commit
+5. **Pin the images:** `make build` rewrote the two `image:` lines in `core/chart/values.yaml`. Commit
    that alone as `Images: catalyx-api/web at <commit>` and push (`git push`; the remote is private GitHub).
 
 If a step fails, fix the cause, commit, and run the loop again from the step that matters. Say in the report

@@ -25,18 +25,18 @@ flowchart LR
   program([Program])
   router["OpenShift router :443<br/>edge TLS, wildcard certificate"]
 
-  subgraph core["ai-platform-poc · Catalyx Core (charts/catalyx)"]
+  subgraph core["ai-platform-poc · Catalyx Core (core/chart)"]
     app["Web UI · API · API gateway<br/>catalyx-web, -api, -gateway"]
     kc["Keycloak · realm catalyx<br/>catalyx-keycloak"]
     pg[("PostgreSQL")]
   end
 
-  subgraph llm["ai-platform-poc-litellm (charts/catalyx-litellm)"]
+  subgraph llm["ai-platform-poc-litellm (addons/litellm/chart)"]
     litellm["LiteLLM · catalyx-litellm :4000<br/>/v1 API, /ui admin UI"]
     lpg[("PostgreSQL")]
   end
 
-  subgraph kfall["Kubeflow (platform/kubeflow)"]
+  subgraph kfall["Kubeflow (addons/kubeflow/overlay)"]
     proxy["oauth2-proxy<br/>ns oauth2-proxy"]
     kgw["kubeflow-ingressgateway<br/>ns kubeflow"]
     kfapps["Dashboard, Notebooks UI,<br/>Pipelines, controllers<br/>ns kubeflow"]
@@ -44,7 +44,7 @@ flowchart LR
     mdl["Models (KServe)<br/>ns ai-platform-poc-models"]
   end
 
-  subgraph obs["ai-platform-poc-observability (charts/catalyx-observability)"]
+  subgraph obs["ai-platform-poc-observability (addons/observability/chart)"]
     grafana["Grafana · catalyx-grafana"]
     store[("Prometheus · Alertmanager · Loki")]
     collect["Fluent Bit, node-exporter<br/>on every node"]
@@ -85,12 +85,12 @@ its namespace. Fewer namespaces never come from merging an add-on into the core.
 
 | Layer | Namespace | What runs there | Installed and upgraded by | Rights needed |
 | --- | --- | --- | --- | --- |
-| Core | `ai-platform-poc` | Web UI `catalyx-web`, API `catalyx-api`, API gateway `catalyx-gateway` (Envoy 1.40.2), sample app `catalyx-hello`, workspaces reconciler `catalyx-workspaces` (with `workspaces.enabled`), Keycloak 26.8.2 `catalyx-keycloak`, PostgreSQL 17.12 `catalyx-postgres` (Keycloak's database and `catalyx`), backup CronJob, Keycloak admin Job | `helm upgrade --install catalyx charts/catalyx` ([install.md](install.md)) | Namespace admin |
-| Add-on | `ai-platform-poc-litellm` | LiteLLM v1.113.5 `catalyx-litellm` (model API `/v1`, admin UI `/ui`) and its own PostgreSQL 17.12 | `scripts/install-litellm.sh` (`charts/catalyx-litellm`, [litellm.md](litellm.md)) | Namespace admin |
-| Add-on | `ai-platform-poc-observability` | Prometheus v3.17.0, Alertmanager v0.35.1, Loki 3.7.11, Grafana 13.4.0, kube-state-metrics v2.21.0; Fluent Bit 5.2.2 and node-exporter v1.13.1 on every node | `helm upgrade --install observability charts/catalyx-observability` ([observability.md](observability.md)) | Cluster admin: cluster roles to read pods and nodes; on OpenShift the `privileged` SCC for the two node readers |
-| Add-on | `kubeflow` | Kubeflow 1.10.2's core, 24 workloads: dashboard, notebook controller and page, profile controller and KFAM, pod defaults webhook, Pipelines 2.5.0 (API, UI, persistence agent, scheduler, cache, metadata, Argo's workflow controller, Metacontroller, MySQL, SeaweedFS 3.85), KServe 0.15.0 (controller, local model controller, models page), Kubeflow's own Istio gateway | `scripts/install-kubeflow.sh` (upstream manifests + `platform/kubeflow`, [kubeflow.md](kubeflow.md)) | Cluster admin: CRDs, cluster roles, webhooks |
+| Core | `ai-platform-poc` | Web UI `catalyx-web`, API `catalyx-api`, API gateway `catalyx-gateway` (Envoy 1.40.2), sample app `catalyx-hello`, workspaces reconciler `catalyx-workspaces` (with `workspaces.enabled`), Keycloak 26.8.2 `catalyx-keycloak`, PostgreSQL 17.12 `catalyx-postgres` (Keycloak's database and `catalyx`), backup CronJob, Keycloak admin Job | `helm upgrade --install catalyx core/chart` ([install.md](install.md)) | Namespace admin |
+| Add-on | `ai-platform-poc-litellm` | LiteLLM v1.113.5 `catalyx-litellm` (model API `/v1`, admin UI `/ui`) and its own PostgreSQL 17.12 | `addons/litellm/install.sh` (`addons/litellm/chart`, [litellm.md](litellm.md)) | Namespace admin |
+| Add-on | `ai-platform-poc-observability` | Prometheus v3.17.0, Alertmanager v0.35.1, Loki 3.7.11, Grafana 13.4.0, kube-state-metrics v2.21.0; Fluent Bit 5.2.2 and node-exporter v1.13.1 on every node | `helm upgrade --install observability addons/observability/chart` ([observability.md](observability.md)) | Cluster admin: cluster roles to read pods and nodes; on OpenShift the `privileged` SCC for the two node readers |
+| Add-on | `kubeflow` | Kubeflow 1.10.2's core, 24 workloads: dashboard, notebook controller and page, profile controller and KFAM, pod defaults webhook, Pipelines 2.5.0 (API, UI, persistence agent, scheduler, cache, metadata, Argo's workflow controller, Metacontroller, MySQL, SeaweedFS 3.85), KServe 0.15.0 (controller, local model controller, models page), Kubeflow's own Istio gateway | `addons/kubeflow/install.sh` (upstream manifests + `addons/kubeflow/overlay`, [kubeflow.md](kubeflow.md)) | Cluster admin: CRDs, cluster roles, webhooks |
 | Add-on | `oauth2-proxy` | Kubeflow's sign-in: oauth2-proxy v7.7.1 (2 replicas) and the Ingress `catalyx-kubeflow` | the same script | the same |
-| Model serving | `ai-platform-poc-models` | KServe models (`InferenceService`s) and nothing else: a quota refuses notebooks and pipeline runs, and only LiteLLM may connect to a model | the same script (the Profile and `platform/kubeflow/models-namespace.yaml`); the profile's contributors add models | the same; then contributor of the profile |
+| Model serving | `ai-platform-poc-models` | KServe models (`InferenceService`s) and nothing else: a quota refuses notebooks and pipeline runs, and only LiteLLM may connect to a model | the same script (the Profile and `addons/kubeflow/models-namespace.yaml`); the profile's contributors add models | the same; then contributor of the profile |
 | Workspaces | `ai-platform-poc-u-<person>`, `ai-platform-poc-ws-<team>` | Notebooks (JupyterLab, VS Code), pipeline runs, a team's own models; volumes `home-<user>` and `team-shared` | The Catalyx reconciler, from its database and Keycloak (D57, `workspaces.enabled`) | Its cluster role, held to these names by `catalyx-workspaces-scope` |
 | The cluster's own | `istio-system`, `cert-manager`, `openshift-*` | Istio 1.19, cert-manager, the router | Already there; nothing of ours is added or changed (D54) | — |
 
@@ -136,9 +136,9 @@ checks hold them equal):
 
 | Name | Also written in |
 | --- | --- |
-| The core namespace `ai-platform-poc` (Keycloak `catalyx-keycloak.ai-platform-poc.svc`) | `charts/catalyx-litellm` and `charts/catalyx-observability` `keycloak.internalUrl`; `platform/kubeflow/istio-auth.yaml` and `oauth2_proxy.cfg`; `platform/kubeflow/catalyx-workspaces.yaml` (the two accounts, the workspace name prefixes); the observability chart's `namespaces` and `prometheus.cluster` |
-| The LiteLLM namespace `ai-platform-poc-litellm` | `charts/catalyx` `workspaces.litellmNamespace`; `platform/kubeflow/models-namespace.yaml` |
-| The models namespace `ai-platform-poc-models` | `scripts/install-kubeflow.sh` `PROFILE`; `examples/sklearn-iris.yaml`; LiteLLM's model addresses (`api_base`) |
+| The core namespace `ai-platform-poc` (Keycloak `catalyx-keycloak.ai-platform-poc.svc`) | `addons/litellm/chart` and `addons/observability/chart` `keycloak.internalUrl`; `addons/kubeflow/overlay/istio-auth.yaml` and `oauth2_proxy.cfg`; `addons/kubeflow/overlay/catalyx-workspaces.yaml` (the two accounts, the workspace name prefixes); the observability chart's `namespaces` and `prometheus.cluster` |
+| The LiteLLM namespace `ai-platform-poc-litellm` | `core/chart` `workspaces.litellmNamespace`; `addons/kubeflow/models-namespace.yaml` |
+| The models namespace `ai-platform-poc-models` | `addons/kubeflow/install.sh` `PROFILE`; `examples/sklearn-iris.yaml`; LiteLLM's model addresses (`api_base`) |
 
 ### Install order
 
@@ -146,7 +146,7 @@ Each step needs only the ones before it; each is upgraded later on its own.
 
 1. **The cluster's own:** the router with its wildcard certificate and a default StorageClass; for Kubeflow
    also Istio and cert-manager (they are there on the test cluster).
-2. **Core:** `charts/catalyx`, with `hosts.litellm`, `hosts.kubeflow` and `hosts.grafana`, so that the
+2. **Core:** `core/chart`, with `hosts.litellm`, `hosts.kubeflow` and `hosts.grafana`, so that the
    admin Job makes the Keycloak clients the add-ons sign in with.
 3. **Add-ons, in any order:** LiteLLM, observability, Kubeflow (which also makes `ai-platform-poc-models`).
 4. **Workspaces:** `workspaces.enabled=true` on the core, once Kubeflow and `catalyx-workspaces.yaml` are in.
@@ -392,7 +392,7 @@ Endpoints today:
 | --- | --- |
 | Solves | Notebooks for people and teams on Kubeflow, within limits the admin console sets (D57, [workspaces.md](workspaces.md)) |
 | Runs as | With `workspaces.enabled`: Deployment `catalyx-workspaces` (the API image, `catalyx-api workspaces`; no Service, no Ingress; health and metrics on port 8081), ServiceAccounts `catalyx-workspaces` and `catalyx-api` (the API pods then mount a token), Role and RoleBinding `catalyx-workspaces-lease` (its Lease), hook Job `catalyx-workspaces-database` (makes the database `catalyx` and its user, not a superuser, in the in-chart PostgreSQL); Secret key `catalyx-database-password` |
-| Why this way | The API keeps few rights: it may manage Notebooks only in workspace namespaces, through a RoleBinding the reconciler makes in each. The reconciler holds the rest (Profiles, member bindings, Istio and network policies, volumes), and an admission policy keeps it inside workspace namespaces. Every loop (30 s) it makes each workspace's objects from the database and Keycloak with server-side apply, and repairs drift. One replica works, the others stand by (Lease). Notebooks are listed from Kubernetes, never copied into the database. Its cluster rights and the admission policies are not in this chart, which stays namespace-scoped: they come with Kubeflow (`platform/kubeflow/catalyx-workspaces.yaml`) |
+| Why this way | The API keeps few rights: it may manage Notebooks only in workspace namespaces, through a RoleBinding the reconciler makes in each. The reconciler holds the rest (Profiles, member bindings, Istio and network policies, volumes), and an admission policy keeps it inside workspace namespaces. Every loop (30 s) it makes each workspace's objects from the database and Keycloak with server-side apply, and repairs drift. One replica works, the others stand by (Lease). Notebooks are listed from Kubernetes, never copied into the database. Its cluster rights and the admission policies are not in this chart, which stays namespace-scoped: they come with Kubeflow (`addons/kubeflow/overlay/catalyx-workspaces.yaml`) |
 | On OpenShift | Nothing different; notebooks run under `nonroot-v2` in their workspace (the image's user 1000, `fsGroup: 100` from Kubeflow's notebook controller) |
 
 ### API gateway: `catalyx-gateway`
@@ -419,7 +419,7 @@ Endpoints today:
 | --- | --- |
 | Solves | Sign-in, users, roles and tokens (OpenID Connect) |
 | Runs as | Deployment + Service (8080); Service `catalyx-keycloak-management` (9000: health, `/metrics`); ConfigMaps `catalyx-keycloak-config` and `catalyx-keycloak-realm`; Job `catalyx-keycloak-admin` (after every install and upgrade: the permanent admin, and the clients `kubeflow` and `litellm`) |
-| Why this way | The official image (`quay.io/keycloak/keycloak`). Keycloak publishes no Helm chart (only an operator, which needs cluster-admin), and the community chart fixes user IDs that OpenShift rejects. Its hostname is fixed to the identity address, so the token issuer never changes. It speaks plain HTTP inside the cluster and trusts the ingress's `X-Forwarded-*` headers. The realm comes from Git ([`files/realm-catalyx.json`](../charts/catalyx/files/realm-catalyx.json)) and is imported on the first start only. Keycloak starts with a temporary admin; after every install or upgrade the Job creates the permanent admin `catalyx-kc-admin` and deletes the temporary one, as Keycloak recommends. Upgrades replace pods all at once (`Recreate`) so that only one Keycloak version changes the database schema; with two or more replicas the pods form a cluster through the database |
+| Why this way | The official image (`quay.io/keycloak/keycloak`). Keycloak publishes no Helm chart (only an operator, which needs cluster-admin), and the community chart fixes user IDs that OpenShift rejects. Its hostname is fixed to the identity address, so the token issuer never changes. It speaks plain HTTP inside the cluster and trusts the ingress's `X-Forwarded-*` headers. The realm comes from Git ([`files/realm-catalyx.json`](../core/chart/files/realm-catalyx.json)) and is imported on the first start only. Keycloak starts with a temporary admin; after every install or upgrade the Job creates the permanent admin `catalyx-kc-admin` and deletes the temporary one, as Keycloak recommends. Upgrades replace pods all at once (`Recreate`) so that only one Keycloak version changes the database schema; with two or more replicas the pods form a cluster through the database |
 | On OpenShift | Nothing different: no fixed user ID, the router provides TLS |
 
 What the realm `catalyx` contains:
@@ -476,7 +476,7 @@ flowchart LR
   program([Program]) -- "Bearer sk-… key<br/>/v1/chat/completions" --> ing
   admin([Catalyx admin]) -- "/ui, Login with SSO" --> ing
 
-  subgraph ns["Namespace ai-platform-poc-litellm (charts/catalyx-litellm)"]
+  subgraph ns["Namespace ai-platform-poc-litellm (addons/litellm/chart)"]
     ing["Ingress catalyx-litellm<br/>edge Route"]
     proxy["LiteLLM proxy · catalyx-litellm :4000<br/>/v1 API · management routes · /ui"]
     cfg["ConfigMap catalyx-litellm-config<br/>config.yaml"]
@@ -545,7 +545,7 @@ Details: [litellm.md](litellm.md).
 Kubeflow gives the platform its workspaces: JupyterLab and VS Code notebooks with the cluster's GPUs, and
 Pipelines for repeatable training and data jobs, and serves models with KServe (D50, D56).
 It is installed from Kubeflow's own manifests, version 1.10.2 (the release for Kubernetes 1.31-1.33), with
-our overlay `platform/kubeflow/` on top, by `scripts/install-kubeflow.sh` (D52). Unlike the two charts it
+our overlay `addons/kubeflow/overlay/` on top, by `addons/kubeflow/install.sh` (D52). Unlike the two charts it
 needs a cluster admin: Kubeflow brings CRDs, cluster roles and webhooks.
 
 | | |
@@ -637,7 +637,7 @@ Metadata.
 4. Programs call LiteLLM with their LiteLLM key; LiteLLM calls the model inside the cluster.
 
 A model can also be a container of one's own (`spec.predictor.containers`): the example
-`platform/kubeflow/examples/sklearn-iris.yaml` trains a small scikit-learn model when its pod starts and
+`addons/kubeflow/examples/sklearn-iris.yaml` trains a small scikit-learn model when its pod starts and
 serves it with KServe's scikit-learn server, so it needs neither a GPU nor the internet.
 
 Only LiteLLM reaches a model's pods: NetworkPolicy `catalyx-models-from-litellm` admits connections from
@@ -658,7 +658,7 @@ Members of one profile can open each other's notebooks: Kubeflow separates by na
 
 ### Kubeflow's objects
 
-Counted from the rendered install (`scripts/install-kubeflow.sh render`):
+Counted from the rendered install (`addons/kubeflow/install.sh render`):
 
 | Where | Objects |
 | --- | --- |
@@ -666,7 +666,7 @@ Counted from the rendered install (`scripts/install-kubeflow.sh render`):
 | `kubeflow` | 23 Deployments, 1 StatefulSet, 20 Services, 26 ServiceAccounts, 14 Roles, 15 RoleBindings (one of them `catalyx-scc-nonroot-v2`), 18 ConfigMaps, 1 Secret (KServe's webhook certificate, filled by cert-manager), 2 PVCs, 24 NetworkPolicies, Istio: 1 Gateway, 6 VirtualServices, 8 DestinationRules, 13 AuthorizationPolicies, 1 RequestAuthentication; cert-manager: 3 Issuers, 3 Certificates (the webhooks' TLS); 1 DecoratorController, 1 LimitRange (default requests), NetworkAttachmentDefinition `istio-cni` |
 | `oauth2-proxy` | Deployment, Service, ServiceAccount, 3 ConfigMaps, Ingress `catalyx-kubeflow`, LimitRange; Secret `catalyx-kubeflow-oidc` (written by the install script, not in the manifests) |
 | Secrets the install script writes | `catalyx-kubeflow-oidc` in `oauth2-proxy` (Keycloak client secret, cookie secret); `mysql-secret` (Pipelines' MySQL, user `root`) and `mlpipeline-minio-artifact` (Pipelines' artifact store) in `kubeflow`. Random on the first install, kept on every rerun, never in Git: Kubeflow's own ones hold public defaults (MySQL `root` without a password, `minio`/`minio123`) and are left out of the manifests |
-| `ai-platform-poc-models` | Profile `ai-platform-poc-models` (the profile controller makes the namespace, its roles and Istio policies); the install script adds [`models-namespace.yaml`](../platform/kubeflow/models-namespace.yaml): NetworkAttachmentDefinition `istio-cni`, RoleBinding `catalyx-scc-nonroot-v2` for `default` (model pods), ResourceQuota `catalyx-serving-only` (no notebooks, no Argo workflows), AuthorizationPolicy and NetworkPolicy `catalyx-models-from-litellm` |
+| `ai-platform-poc-models` | Profile `ai-platform-poc-models` (the profile controller makes the namespace, its roles and Istio policies); the install script adds [`models-namespace.yaml`](../addons/kubeflow/models-namespace.yaml): NetworkAttachmentDefinition `istio-cni`, RoleBinding `catalyx-scc-nonroot-v2` for `default` (model pods), ResourceQuota `catalyx-serving-only` (no notebooks, no Argo workflows), AuthorizationPolicy and NetworkPolicy `catalyx-models-from-litellm` |
 | Shared, not changed | CRD `clusterstoragecontainers.serving.kserve.io` and ClusterStorageContainer `default`: when another KServe install already has them (on the test cluster the Helm release `llmisvc-crd` in `kserve`), the install script uses them as they are and leaves them out of its apply (D56) |
 
 ### Limits today
@@ -683,7 +683,7 @@ Counted from the rendered install (`scripts/install-kubeflow.sh render`):
 
 ## Observability: metrics and logs
 
-The platform brings its own monitoring, in one chart, `charts/catalyx-observability`, in namespace
+The platform brings its own monitoring, in one chart, `addons/observability/chart`, in namespace
 `ai-platform-poc-observability` (D59). It uses nothing the cluster ships (no operators, no CRDs, not
 OpenShift's monitoring or logging) and changes none of it.
 
@@ -721,7 +721,7 @@ flowchart LR
   Kubeflow, oauth2-proxy). Logs come from the containers' log files on each node, read by Fluent Bit, with
   the pod's namespace, app and container as Loki labels; the JSON lines of D58 become fields. Metrics come
   from the kubelets (containers' CPU and memory, volumes' fill), kube-state-metrics, node-exporter and every
-  pod with the `prometheus.io/scrape` annotations (charts/catalyx sets them on Keycloak, the gateway and the
+  pod with the `prometheus.io/scrape` annotations (core/chart sets them on Keycloak, the gateway and the
   reconciler).
 - **Who sees it:** only Grafana has an address; Keycloak client `grafana` (kept by the Catalyx admin Job when
   `hosts.grafana` is set) lets `catalyx-admins` in. Loki and Prometheus answer their own namespace only.
@@ -755,7 +755,7 @@ files (hostPath), so a cluster admin installs it (D59).
 | Readiness and liveness checks on every long-running pod; Keycloak also has a startup check | Traffic goes only to pods that are ready; stuck pods restart; a slow Keycloak start is not mistaken for a hang |
 | With `replicas` > 1: a PodDisruptionBudget and spreading over nodes | Node maintenance never takes a component fully down |
 | `values.schema.json` checks every setting; `helm test` checks the running install | Mistakes stop before anything changes; a finished install proves itself |
-| Logs are JSON lines on stdout, one object per line, from every component (API, reconciler, hello, Envoy, nginx, Keycloak, LiteLLM); the app's charts write no files and run no log shipper or sidecar ([operations.md](operations.md#logs), D58) | Any collector reads them as it reads any pod, with fields instead of text to parse: ours (`charts/catalyx-observability`, D59) or a company one |
+| Logs are JSON lines on stdout, one object per line, from every component (API, reconciler, hello, Envoy, nginx, Keycloak, LiteLLM); the app's charts write no files and run no log shipper or sidecar ([operations.md](operations.md#logs), D58) | Any collector reads them as it reads any pod, with fields instead of text to parse: ours (`addons/observability/chart`, D59) or a company one |
 | Metrics on annotated pod ports (`prometheus.io/scrape`, `port`, `path`), never in a Service or a route | Any Prometheus finds them without CRDs (no ServiceMonitor); health and metrics ports stay inside |
 
 ## All objects at a glance
@@ -789,9 +789,9 @@ Some things belong to the cluster, not the application, and are deliberately not
 
 | Piece | K3s on the dev laptop | OpenShift |
 | --- | --- | --- |
-| Ingress controller | Traefik from its official chart, installed by [`scripts/infra-k3s.sh`](../scripts/infra-k3s.sh) as the default IngressClass, HTTP → HTTPS | The OpenShift router |
+| Ingress controller | Traefik from its official chart, installed by [`dev/infra-k3s.sh`](../dev/infra-k3s.sh) as the default IngressClass, HTTP → HTTPS | The OpenShift router |
 | TLS certificate | Wildcard `*.<laptop-ip>.sslip.io` from a local CA (Secret `catalyx-ingress-tls`, with the CA in key `ca.crt`, which the app offers at `/ca.crt`), Traefik's default certificate | The router's wildcard certificate |
-| Image registry and builds | Dev registry container `catalyx-registry` on `127.0.0.1:5000`; `scripts/build.sh` builds with Docker | The internal registry; `scripts/build-openshift.sh` builds with OpenShift Builds (ImageStream + BuildConfig per image) |
+| Image registry and builds | Dev registry container `catalyx-registry` on `127.0.0.1:5000`; `core/scripts/build.sh` builds with Docker | The internal registry; `core/scripts/build-openshift.sh` builds with OpenShift Builds (ImageStream + BuildConfig per image) |
 | Off-cluster backup copies | Not set up | The platform's backup tool |
 | Istio (Kubeflow only) | Not used | The cluster's own upstream Istio 1.19.4 (IstioOperator, `istio-system`, CNI through Multus). Kubeflow adds its own gateway in `kubeflow` and changes nothing in `istio-system` or the mesh configuration (D54) |
 | cert-manager (Kubeflow only) | Not used | The cluster's own, in `cert-manager`: it issues the certificates of Kubeflow's two webhooks |

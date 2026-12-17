@@ -1,0 +1,9 @@
+# The cluster's Istio runs its CNI plugin through Multus (IstioOperator profile openshift, D54): a pod
+# with an Istio sidecar asks for the network "istio-cni", which must exist in the pod's namespace (the
+# cluster has it only in default). Kubeflow's namespace has sidecars; the profile namespace gets the same
+# object from addons/kubeflow/install.sh. It has no config: Multus uses the plugin Istio installed.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: istio-cni
+  namespace: kubeflow

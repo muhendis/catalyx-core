@@ -2,7 +2,7 @@
 
 The Catalyx AI platform brings its own monitoring (D59): **Prometheus** keeps the metrics, **Fluent Bit**
 collects the logs and can forward them to the company's SIEM, **Loki** keeps the logs, and **Grafana** shows
-both, with sign-in through the Catalyx Keycloak. One Helm chart, `charts/catalyx-observability`, in its own
+both, with sign-in through the Catalyx Keycloak. One Helm chart, `addons/observability/chart`, in its own
 namespace `ai-platform-poc-observability`.
 
 It uses nothing the cluster may or may not have (no operators, no CRDs, not OpenShift's monitoring or
@@ -31,7 +31,7 @@ neither scraped nor collected. Istio's proxy logs are left out (`logs.excludePat
 | How full each volume is (Postgres, homes, team volumes, Loki, Prometheus) | The kubelets (`kubelet_volume_stats_*`) |
 | Pods, restarts, deployments, jobs, PVCs | kube-state-metrics |
 | Nodes | node-exporter |
-| The API and hello (requests by route and status, durations, D62), Keycloak, the API gateway (Envoy), the workspaces reconciler, Loki, Grafana, Fluent Bit, Prometheus, Istio's proxies in Kubeflow | Pods with the annotations `prometheus.io/scrape`, `port`, `path` (charts/catalyx sets them) |
+| The API and hello (requests by route and status, durations, D62), Keycloak, the API gateway (Envoy), the workspaces reconciler, Loki, Grafana, Fluent Bit, Prometheus, Istio's proxies in Kubeflow | Pods with the annotations `prometheus.io/scrape`, `port`, `path` (core/chart sets them) |
 
 | Logs | Fields |
 | --- | --- |
@@ -53,7 +53,7 @@ APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
 2. Install:
 
    ```bash
-   helm upgrade --install observability charts/catalyx-observability -n ai-platform-poc-observability \
+   helm upgrade --install observability addons/observability/chart -n ai-platform-poc-observability \
      --create-namespace --set hosts.grafana=grafana-ai-platform-poc.$APPS \
      --set hosts.identity=id-ai-platform-poc.$APPS --wait --timeout 10m
    ```
@@ -67,12 +67,12 @@ APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
    user `admin`, password `grafana-admin-password` in Secret `catalyx-observability-secrets`.
 
 The passwords (`grafana-admin-password`, `sso-client-secret`) are static defaults in values.yaml for the POC,
-like charts/catalyx; production names its own Secret in `passwords.existingSecret`. `sso-client-secret` must
-equal charts/catalyx `passwords.grafanaClient`.
+like core/chart; production names its own Secret in `passwords.existingSecret`. `sso-client-secret` must
+equal core/chart `passwords.grafanaClient`.
 
 ## Use it
 
-Dashboards (folder *Catalyx*; they come from `charts/catalyx-observability/files/dashboards`, a change made in
+Dashboards (folder *Catalyx*; they come from `addons/observability/chart/files/dashboards`, a change made in
 Grafana is not kept):
 
 | Dashboard | Shows |
@@ -99,13 +99,13 @@ fire, and once more when they are resolved:
 
 ```bash
 # e-mail through the company's mail relay
-helm upgrade observability charts/catalyx-observability -n ai-platform-poc-observability --reuse-values \
+helm upgrade observability addons/observability/chart -n ai-platform-poc-observability --reuse-values \
   --set alertmanager.email.to=ai-platform-ops@example.com --set alertmanager.email.from=catalyx-alerts@example.com \
   --set alertmanager.email.smarthost=smtp.example.com:587
 # add --set alertmanager.email.username=<user> --set passwords.smtpPassword=<password> if the relay wants a sign-in
 
 # a Teams channel: its Workflows webhook ("Post to a channel when a webhook request is received")
-helm upgrade observability charts/catalyx-observability -n ai-platform-poc-observability --reuse-values \
+helm upgrade observability addons/observability/chart -n ai-platform-poc-observability --reuse-values \
   --set alertmanager.teams.enabled=true --set passwords.teamsWebhookUrl='https://...'
 ```
 
@@ -120,7 +120,7 @@ port 6514), the one form every SIEM receives (QRadar, Splunk, ArcSight, Microsof
 ...) (D60). Off until a host is set:
 
 ```bash
-helm upgrade observability charts/catalyx-observability -n ai-platform-poc-observability --reuse-values \
+helm upgrade observability addons/observability/chart -n ai-platform-poc-observability --reuse-values \
   --set fluentBit.siem.host=siem.example.com
 ```
 
@@ -128,7 +128,7 @@ If the SIEM's certificate comes from a company CA, put that CA in a Secret first
 
 ```bash
 oc create secret generic catalyx-siem-ca -n ai-platform-poc-observability --from-file=ca.crt=company-ca.pem
-helm upgrade observability charts/catalyx-observability -n ai-platform-poc-observability --reuse-values \
+helm upgrade observability addons/observability/chart -n ai-platform-poc-observability --reuse-values \
   --set fluentBit.siem.host=siem.example.com --set fluentBit.siem.caSecret=catalyx-siem-ca
 ```
 
@@ -168,7 +168,7 @@ Another product's own protocol (Splunk HEC, Kafka, HTTP): add it as a Fluent Bit
   OpenShift's `privileged` SCC; nothing else in the chart does (static checks hold that).
 - **Least rights.** Prometheus: list pods and nodes, read the kubelets' metrics. Fluent Bit: read pods and
   namespaces. kube-state-metrics: list the kinds it reports. No secrets, no logs through the API, no node
-  proxy (`tests/observability/pipeline.sh` checks each).
+  proxy (`addons/observability/tests/pipeline.sh` checks each).
 - **Logs and metrics stay inside.** Loki, Prometheus, Alertmanager and kube-state-metrics have no address
   and answer this namespace only (NetworkPolicies `catalyx-default-deny`, `catalyx-same-namespace`, D65). Grafana is the only way in, and only for `catalyx-admins`.
 - **Nothing from the internet.** Grafana installs no plugins and checks no updates; Loki sends no usage reports.
@@ -187,7 +187,7 @@ Another product's own protocol (Splunk HEC, Kafka, HTTP): add it as a Fluent Bit
 
 ## How it was tested
 
-`tests/observability/pipeline.sh` (run by `static-checks.sh`), without a cluster: a Kubernetes 1.31 API server,
+`addons/observability/tests/pipeline.sh` (run by `static-checks.sh`), without a cluster: a Kubernetes 1.31 API server,
 Loki, Fluent Bit and Grafana in local containers, with the chart's rendered objects and configs. Kubernetes
 accepts all 33 objects; each account has the rights it needs and no more (15 checks); Grafana starts as an
 arbitrary UID with a read-only root file system and provisions both data sources and the three dashboards;
@@ -199,7 +199,7 @@ right header and the line as written, and nothing of the other namespace or Isti
 arbitrary UID, e-mails an alert through a test relay that wants a sign-in (Mailpit) and posts it to a test
 Teams webhook, the password and webhook read from its Secret files (19 checks in all). Its configuration
 passes `amtool check-config` with no receiver and with both. The alert rules are
-unit-tested with `promtool test rules` (`tests/observability/rules-test.yaml`: the backup alert fires
+unit-tested with `promtool test rules` (`addons/observability/tests/rules-test.yaml`: the backup alert fires
 for a failed, never successful or missed run, not for a good or suspended one; the API alert for many
 server errors, not for a few or at a quiet hour), and every Prometheus query of the dashboards is parsed
 by promtool. Prometheus's

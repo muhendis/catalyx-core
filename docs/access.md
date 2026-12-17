@@ -127,7 +127,7 @@ A new permission is a new client role of `catalyx-api`, plus a check in the API.
 
 ### 2. Add the role to the realm file
 
-In [`charts/catalyx/files/realm-catalyx.json`](../charts/catalyx/files/realm-catalyx.json), under
+In [`core/chart/files/realm-catalyx.json`](../core/chart/files/realm-catalyx.json), under
 `roles.client.catalyx-api`:
 
 ```json
@@ -148,14 +148,14 @@ Also, only if they apply:
 
 ### 3. Check the role in the API
 
-In [`api/src/auth.rs`](../api/src/auth.rs), next to the other roles:
+In [`core/api/src/auth.rs`](../core/api/src/auth.rs), next to the other roles:
 
 ```rust
 /// Permission to upload datasets. Granted per user in Keycloak by a Catalyx admin.
 pub const ROLE_DATASET_UPLOAD: &str = "catalyx-dataset-upload";
 ```
 
-In [`api/src/main.rs`](../api/src/main.rs), the route and the handler. The first line of the handler is the
+In [`core/api/src/main.rs`](../core/api/src/main.rs), the route and the handler. The first line of the handler is the
 check: `AuthUser` validates the token, `require` returns `403` without the role.
 
 ```rust
@@ -172,13 +172,13 @@ is open to anyone.
 
 ### 4. Show it in the web UI (optional)
 
-The web UI reads the roles from the token with `rolesFromToken` in [`web/src/auth.ts`](../web/src/auth.ts)
-and decides what to show, as [`web/src/App.tsx`](../web/src/App.tsx) does for the panels. This is display
+The web UI reads the roles from the token with `rolesFromToken` in [`core/web/src/auth.ts`](../core/web/src/auth.ts)
+and decides what to show, as [`core/web/src/App.tsx`](../core/web/src/App.tsx) does for the panels. This is display
 only: the API's check is the security.
 
 ### 5. Test it
 
-In [`tests/acceptance/api.sh`](../tests/acceptance/api.sh), follow the `catalyx-model-host` tests: a user
+In [`core/tests/acceptance/api.sh`](../core/tests/acceptance/api.sh), follow the `catalyx-model-host` tests: a user
 without the role gets `403`; an admin grants it through Keycloak's admin API; a new token gets `200`; the
 admin revokes it; a new token gets `403` again. See [development.md](development.md#tests).
 
@@ -223,7 +223,7 @@ Until an admin grants it, the new endpoint answers `403` to everyone, which is t
 
 ## Changing the realm on a live install
 
-Everything in [`realm-catalyx.json`](../charts/catalyx/files/realm-catalyx.json) is imported only on
+Everything in [`realm-catalyx.json`](../core/chart/files/realm-catalyx.json) is imported only on
 Keycloak's first start, when the realm does not exist yet. On a running install, a change to the file does
 nothing by itself. Apply the same change to the running realm as the super admin, in the console or with
 `kcadm.sh` as in [step 6](#6-create-the-role-in-every-running-keycloak). Keep the file and the running realms

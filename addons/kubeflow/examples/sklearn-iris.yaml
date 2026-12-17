@@ -1,0 +1,38 @@
+# A first model without a GPU and without the internet: an iris classifier (scikit-learn). The pod trains
+# it when it starts, from the iris data that ships with scikit-learn, and serves it with KServe's own
+# scikit-learn server (the image of KServe's kserve-sklearnserver runtime). Nothing is downloaded but the
+# image. Standard mode (D56): KServe makes a Deployment and the Service sklearn-iris-predictor; only
+# LiteLLM's namespace may connect to it (catalyx-models-from-litellm). docs/kubeflow.md, step 13.
+#
+#   oc apply -f addons/kubeflow/examples/sklearn-iris.yaml
+#   oc -n ai-platform-poc-models delete inferenceservice sklearn-iris      # when done
+#
+# A real model is not trained at start: it is stored once (S3, a PVC, or a registry) and given as
+# spec.predictor.model.storageUri with modelFormat sklearn.
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: sklearn-iris
+  namespace: ai-platform-poc-models
+spec:
+  predictor:
+    containers:
+      - name: kserve-container
+        image: docker.io/kserve/sklearnserver:v0.15.0
+        command: [sh, -c]
+        args:
+          - |
+            set -e
+            python -c '
+            import joblib, os
+            from sklearn import datasets, svm
+            X, y = datasets.load_iris(return_X_y=True)
+            os.makedirs("/tmp/model", exist_ok=True)
+            joblib.dump(svm.SVC(gamma="scale").fit(X, y), "/tmp/model/model.joblib")
+            print("trained")'
+            exec python -m sklearnserver --model_dir /tmp/model --model_name sklearn-iris
+        ports:
+          - { containerPort: 8080, protocol: TCP }
+        resources:
+          requests: { cpu: 100m, memory: 256Mi }
+          limits: { cpu: "1", memory: 1Gi }

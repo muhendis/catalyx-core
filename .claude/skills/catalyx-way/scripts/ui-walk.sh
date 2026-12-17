@@ -10,8 +10,8 @@ ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 OUT="${1:-/tmp/catalyx-ui-walk}"
 mkdir -p "$OUT"
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
-. "$ROOT/tests/lib.sh"
-PW_VERSION="$(jq -r '.devDependencies["@playwright/test"]' "$ROOT/tests/e2e/package.json")"
+. "$ROOT/core/tests/lib.sh"
+PW_VERSION="$(jq -r '.devDependencies["@playwright/test"]' "$ROOT/core/tests/e2e/package.json")"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cp "$HERE/ui-walk.spec.ts" "$WORK/"
@@ -21,7 +21,7 @@ export default defineConfig({ testDir: ".", timeout: 120_000, workers: 1, report
 CFG
 docker run --rm --network host --ipc host -u "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
   -e APP_URL -e CATALYX_TEST_PASSWORD -e OUT=/out \
-  -v "$WORK:/walk" -v "$ROOT/tests/e2e/package.json:/walk/package.json:ro" -v "$OUT:/out" -w /walk \
+  -v "$WORK:/walk" -v "$ROOT/core/tests/e2e/package.json:/walk/package.json:ro" -v "$OUT:/out" -w /walk \
   "mcr.microsoft.com/playwright:v$PW_VERSION-noble" \
   bash -c 'npm install --no-audit --no-fund --silent --no-save --prefix /tmp/pw @playwright/test@'"$PW_VERSION"' >/dev/null && ln -s /tmp/pw/node_modules node_modules && npx playwright test'
 echo "Screenshots: $OUT"

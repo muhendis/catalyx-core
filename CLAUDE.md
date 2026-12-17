@@ -9,26 +9,30 @@ agreed with the owner, including the ones that look odd.
 
 ## Layout
 
+One folder per layer, and per add-on one folder that holds everything it needs (D66): an add-on is
+installed, upgraded and removed from its folder alone, in its own namespace (D64).
+
 | Path | What |
 |---|---|
-| `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes, `src/gateway.rs` published services + Envoy xDS, `src/keycloak.rs` admin API client (D42), `src/credentials.rs` access tokens (client credentials, D48), `src/bin/catalyx-hello.rs` the sample app hello (D44), `src/workspaces/` workspaces (D57: `api.rs` endpoints, `reconcile.rs` the reconciler `catalyx-api workspaces`, `store.rs` database `catalyx` via sqlx, `objects.rs` the Kubernetes objects), `src/kube.rs` in-cluster Kubernetes client, `src/logging.rs` JSON logs, request ids and the per-request line (D58), `migrations/` the `catalyx` schema |
-| `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` landing page + app shell + panels, `src/ui.tsx` shared UI parts, `src/account.tsx` user menu + Connected systems (D39, D40), `src/credentials.tsx` Access tokens, `src/playground.tsx` Playground with curl (D44), `src/workspaces.tsx` Workspaces, `src/console-workspaces.tsx` Console → Workspaces (D57), `src/preview/` preview screens with sample data (D38), `src/theme.ts` day/night, `src/icons.tsx` SVG icons, `src/styles.css` Vodafone palette |
-| `charts/catalyx/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm), `templates/_gateway.tpl` (Envoy config from `gateway.services`, D41) |
-| `charts/catalyx-litellm/` | LiteLLM, the model gateway (D50, D51): own chart and values file, own PostgreSQL, namespace `ai-platform-poc-litellm`; `scripts/install-litellm.sh <host> <identity host>` installs it (`docs/litellm.md`); admin UI sign-in with Keycloak, group `catalyx-admins` only (D53) |
-| `charts/catalyx-observability/` | The platform's monitoring (D59): Prometheus, Alertmanager (e-mail, Teams, D63), Loki, Fluent Bit (logs; to the SIEM as syslog RFC 5424 over TLS, `fluentBit.siem`, D60), Grafana (Keycloak client `grafana`, `catalyx-admins` only), kube-state-metrics, node-exporter (port 9110); own values file, namespace `ai-platform-poc-observability`, installed by a cluster admin; dashboards in `files/dashboards`, alert rules in `files/prometheus-rules.yaml` (`docs/observability.md`) |
-| `platform/kubeflow/` | Kubeflow 1.10.2 overlay on the upstream manifests (D50, D52): the parts we use, OpenShift SCC (`nonroot-v2` for every account with fixed-UID pods or Istio's proxy, UID 1337 on the cluster's Istio; `static-checks.sh` checks it), no role aggregation, workers only, default requests, one label, SeaweedFS instead of MinIO (D55), oauth2-proxy in front of its own Istio gateway on the cluster's Istio, Keycloak sign-in (D53, D54; hosts from the untracked `cluster.env`), KServe 0.15 in Standard mode, models only through LiteLLM (D56); `catalyx-workspaces.yaml` the workspaces' cluster rights and admission policies (D57); `models-namespace.yaml` the model-serving namespace's objects (D64); `examples/sklearn-iris.yaml` a first model without a GPU; `scripts/kubeflow-preflight.sh` checks a cluster read-only, `scripts/install-kubeflow.sh plan|apply` installs it (`docs/kubeflow.md`) first |
-| `scripts/infra-k3s.sh` | K3s platform only: Traefik (default IngressClass, HTTP→HTTPS) + wildcard TLS as its default certificate |
-| `scripts/build.sh` | Build + push api/web as `<REGISTRY>/catalyx-<app>:<commit>`, write `catalyx-<app>:<commit>` into `values.yaml` |
-| `scripts/build-openshift.sh` | Same on OpenShift: ImageStream + BuildConfig per image, source = `git archive` of the commit, tagged with the commit in the internal registry, same `values.yaml` line (D35, D36) |
-| `scripts/registry-local.sh` | Dev registry on 127.0.0.1:5000 |
-| `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/gateway.sh`, `acceptance/identity.sh`, `acceptance/workspaces.sh` (needs `workspaces.enabled` + Kubeflow), `policies/workspaces.sh` (the workspaces' rights and admission policies in a throwaway API server, no cluster), `policies/network.sh` (every NetworkPolicy contract, enforced by K3s in a container, D65), `observability/pipeline.sh` (the observability chart's objects and rights, Fluent Bit → Loki → Grafana in containers, no cluster), `e2e/` (Playwright in a container) |
+| `core/` | Catalyx Core, namespace `ai-platform-poc`: `api/`, `web/`, `chart/`, `scripts/`, `tests/` below |
+| `core/api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes, `src/gateway.rs` published services + Envoy xDS, `src/keycloak.rs` admin API client (D42), `src/credentials.rs` access tokens (client credentials, D48), `src/bin/catalyx-hello.rs` the sample app hello (D44), `src/workspaces/` workspaces (D57: `api.rs` endpoints, `reconcile.rs` the reconciler `catalyx-api workspaces`, `store.rs` database `catalyx` via sqlx, `objects.rs` the Kubernetes objects), `src/kube.rs` in-cluster Kubernetes client, `src/logging.rs` JSON logs, request ids and the per-request line (D58), `migrations/` the `catalyx` schema |
+| `core/web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` landing page + app shell + panels, `src/ui.tsx` shared UI parts, `src/account.tsx` user menu + Connected systems (D39, D40), `src/credentials.tsx` Access tokens, `src/playground.tsx` Playground with curl (D44), `src/workspaces.tsx` Workspaces, `src/console-workspaces.tsx` Console → Workspaces (D57), `src/preview/` preview screens with sample data (D38), `src/theme.ts` day/night, `src/icons.tsx` SVG icons, `src/styles.css` Vodafone palette |
+| `core/chart/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm), `templates/_gateway.tpl` (Envoy config from `gateway.services`, D41) |
+| `core/scripts/` | `build.sh`: build + push api/web as `<REGISTRY>/catalyx-<app>:<commit>`, write `catalyx-<app>:<commit>` into `values.yaml`; `build-openshift.sh`: the same on OpenShift (ImageStream + BuildConfig per image, source = `git archive` of the commit, D35, D36) |
+| `core/tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `gateway.sh`, `identity.sh`, `workspaces.sh` (needs `workspaces.enabled` + Kubeflow); `e2e/` (Playwright in a container) |
+| `addons/` | One folder per add-on, each with its own namespace and install |
+| `addons/litellm/` | LiteLLM, the model gateway (D50, D51): `chart/` with its own values file, own PostgreSQL, namespace `ai-platform-poc-litellm`; `install.sh <host> <identity host>` installs it (`docs/litellm.md`); admin UI sign-in with Keycloak, group `catalyx-admins` only (D53) |
+| `addons/observability/` | The platform's monitoring (D59): Prometheus, Alertmanager (e-mail, Teams, D63), Loki, Fluent Bit (logs; to the SIEM as syslog RFC 5424 over TLS, `fluentBit.siem`, D60), Grafana (Keycloak client `grafana`, `catalyx-admins` only), kube-state-metrics, node-exporter (port 9110); `chart/` with its own values file, namespace `ai-platform-poc-observability`, installed by a cluster admin; dashboards in `files/dashboards`, alert rules in `files/prometheus-rules.yaml`; `tests/pipeline.sh` (its objects and rights, Fluent Bit → Loki → Grafana, Alertmanager in containers, no cluster), `tests/rules-test.yaml` (alert rule unit tests) (`docs/observability.md`) |
+| `addons/kubeflow/` | Kubeflow 1.10.2 (`kubeflow`, `oauth2-proxy`, `ai-platform-poc-models`): `overlay/`, the overlay on the upstream manifests (D50, D52): the parts we use, OpenShift SCC (`nonroot-v2` for every account with fixed-UID pods or Istio's proxy, UID 1337 on the cluster's Istio; `static-checks.sh` checks it), no role aggregation, workers only, default requests, one label, SeaweedFS instead of MinIO (D55), oauth2-proxy in front of its own Istio gateway on the cluster's Istio, Keycloak sign-in (D53, D54; hosts from the untracked `cluster.env`), KServe 0.15 in Standard mode, models only through LiteLLM (D56); `catalyx-workspaces.yaml` the workspaces' cluster rights and admission policies (D57) (in `overlay/`); `models-namespace.yaml` the model-serving namespace's objects (D64); `examples/sklearn-iris.yaml` a first model without a GPU; `preflight.sh` checks a cluster read-only, `install.sh plan|apply` installs it (`docs/kubeflow.md`); `tests/policies.sh` the workspaces' rights, admission policies and the serving-only quota in a throwaway API server; `upstream/` and `rendered.yaml` are written by `install.sh`, not in Git |
+| `tests/` | Tests across namespaces: `network-policies.sh` (every NetworkPolicy contract, enforced by K3s in a container, D65) |
+| `dev/` | Dev laptop only (K3s): `infra-k3s.sh` (Traefik, default IngressClass, HTTP→HTTPS, wildcard TLS as its default certificate), `registry-local.sh` (registry on 127.0.0.1:5000); the `Makefile` drives them |
 | `.claude/skills/catalyx-way/` | The way of working: decide like prod, no surprises, prove it (static checks → K3s loop → UI walk → image commit). `scripts/static-checks.sh` (read-only chart/web/API checks), `scripts/ui-walk.sh` (every screen transition and preview action, screenshots) |
 | `docs/` | `README.md` (index), `overview.md` (what it does today), `architecture.md` (design, objects), `install.md`, `openshift.md`, `access.md` (roles: grant, add a new one), `gateway.md` (publish a service, give access), `operations.md` (passwords, backup/restore, external DB, logs, metrics), `observability.md` (monitoring, D59), `development.md` (build, tests), `decisions.md` (why), `versions.md` (pins), `todo.md` (open work: cluster steps, decisions waiting; keep it current) |
 
 ## Install
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
+helm upgrade --install catalyx core/chart -n ai-platform-poc \
   --set hosts.app=catalyx.<domain> --set hosts.identity=id.<domain> --set imageRegistry=<registry>
 ```
 
@@ -41,8 +45,8 @@ image refs at install time; `catalyx.validate` fails without hostnames, or witho
 After install: `helm test catalyx -n ai-platform-poc` (in-cluster smoke: issuer, API 401, web config).
 
 Compile without a local Rust toolchain (there is none here):
-`docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v <cache>:/cargo -v $PWD/api:/src -w /src rust:1-slim-trixie cargo build`.
-Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app=a.example.com --set hosts.identity=b.example.com --set imageRegistry=localhost:5000/catalyx-core`.
+`docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v <cache>:/cargo -v $PWD/core/api:/src -w /src rust:1-slim-trixie cargo build`.
+Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.app=a.example.com --set hosts.identity=b.example.com --set imageRegistry=localhost:5000/catalyx-core`.
 
 ## Invariants — keep these true
 
@@ -71,7 +75,7 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
 - **Default-deny NetworkPolicies (D65)** in our three charts (`networkPolicy.enabled`): a new pod or port is
   closed until a policy opens it, and a new cross-namespace connection is a new row in the contracts table.
   Names that cross namespaces are written out (no computed prefix); `static-checks.sh` holds them equal and
-  `tests/policies/network.sh` proves the contracts in a throwaway K3s.
+  `tests/network-policies.sh` proves the contracts in a throwaway K3s.
 - **Fixed resource names `catalyx-*`**, one install per namespace. Scripts, tests and the realm rely on them.
 - **Passwords only in a Secret.** Production names its own Secret in `passwords.existingSecret`; otherwise the
   chart writes the static defaults from `values.yaml` to `catalyx-secrets` (owner's choice 2026-12-14, laptop/POC).
@@ -83,7 +87,7 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
 - **Exposure = standard Kubernetes Ingress, the same everywhere** (`templates/ingress.yaml`): the cluster's default
   IngressClass serves it; on OpenShift the router turns it into an edge Route (`tls: [{}]` + annotation
   `route.openshift.io/termination: edge`, ignored elsewhere). No HTTPRoute/Route/vendor CRDs (D32).
-- **The ingress controller and its default TLS certificate are platform, not app** (K3s: `scripts/infra-k3s.sh`;
+- **The ingress controller and its default TLS certificate are platform, not app** (K3s: `dev/infra-k3s.sh`;
   OpenShift: the router). `ingress.tlsSecret` only when a cluster has no default certificate.
 - **Token and role checks live in Rust, everywhere.** The API validates signature/iss/aud/exp and enforces roles.
   The chart uses only standard Kubernetes objects; no vendor CRDs (D30, D32).
@@ -119,7 +123,7 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
   Kubernetes API, each with its own ServiceAccount: the API (manages Notebooks only, only in workspace
   namespaces, via the RoleBinding `catalyx-api-notebooks` the reconciler makes there) and the reconciler
   `catalyx-workspaces` (Profiles, member bindings in KFAM's format, policies, volumes; leader by Lease). Their
-  cluster rights and the admission policies live in `platform/kubeflow/catalyx-workspaces.yaml`, never in the
+  cluster rights and the admission policies live in `addons/kubeflow/overlay/catalyx-workspaces.yaml`, never in the
   chart (it stays namespace-scoped); a pod gets a token only through `catalyx.podSecurityWith` with `token`.
   Kubernetes holds the runtime truth (notebooks are listed, never stored); the database `catalyx` holds plans,
   exceptions, deletions and the audit. Volumes `home-<user>` / `team-shared` are never deleted with a notebook,
@@ -128,16 +132,16 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
   `catalyx-hello`, published as `hello`; `catalyx-developer` is a composite that includes `svc-hello` `invoke`.
 - **The app offers its private CA** (D45): `ingress.caSecret` key `ca.crt` (only that key, optional) → `/ca.crt`.
 - **Logs = JSON lines on stdout (D58)**, from every component; the app's charts run no shipper or sidecar,
-  `charts/catalyx-observability` collects them (D59). The API logs one line per request (`catalyx::http`) and every change people make
+  `addons/observability/chart` collects them (D59). The API logs one line per request (`catalyx::http`) and every change people make
   (`catalyx::audit`), answers with `x-request-id`; never tokens, secrets, passwords, query strings or bodies.
   Keycloak logs sign-ins and admin changes with the changed object (D61). What is recorded where:
   `docs/operations.md#what-is-recorded-and-where`.
   Levels: `api.logLevel`, `workspaces.logLevel`, `gateway.logLevel`, `keycloak.logLevel`.
-- **Observability = our own stack, no operators or CRDs (D59)**: `charts/catalyx-observability` (Prometheus,
+- **Observability = our own stack, no operators or CRDs (D59)**: `addons/observability/chart` (Prometheus,
   Loki, Fluent Bit, Grafana) relies on nothing the cluster ships and changes none of it. Pods offer metrics
   with the annotations `prometheus.io/scrape|port|path` (`include "catalyx.scrape"`), never a ServiceMonitor.
   Only Fluent Bit and node-exporter touch the node (privileged SCC on OpenShift); static checks hold that.
-  `hosts.grafana` in charts/catalyx → Keycloak client `grafana` (Secret key `grafana-client-secret`, equal to
+  `hosts.grafana` in core/chart → Keycloak client `grafana` (Secret key `grafana-client-secret`, equal to
   the observability chart's `sso-client-secret`).
 - **Rust error bodies carry `"source":"catalyx-api"`**; tests use it to tell a Rust 401/403 from the ingress controller's.
 

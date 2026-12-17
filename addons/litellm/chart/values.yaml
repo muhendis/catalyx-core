@@ -1,0 +1,79 @@
+# LiteLLM for the Catalyx AI platform: the one values file for every cluster.
+# Every key is checked by values.schema.json. Only the cluster's hostname comes from the
+# install command (addons/litellm/install.sh runs it):
+#
+#   helm upgrade --install litellm addons/litellm/chart -n ai-platform-poc-litellm \
+#     --set hosts.litellm=litellm-ai-platform-poc.<apps-domain>
+#   helm test litellm -n ai-platform-poc-litellm
+
+# This cluster's public DNS names; set them at install (addons/litellm/install.sh does).
+hosts:
+  litellm: ""                # LiteLLM: API at /v1, admin UI at /ui
+  # The Catalyx Keycloak (core/chart hosts.identity). When set, the admin UI signs in with
+  # Keycloak (client litellm, kept by core/chart when its hosts.litellm is set) and only members
+  # of catalyx-admins get in, as LiteLLM admins. LiteLLM's sign-in is free for up to 5 users: other
+  # users are refused before LiteLLM creates them. "" = master key and admin/ui-password only.
+  identity: ""
+
+# Catalyx's Keycloak inside the cluster: LiteLLM redeems the sign-in code and reads the user there,
+# not through the public address (no router certificate to trust). The browser uses hosts.identity.
+keycloak:
+  internalUrl: http://catalyx-keycloak.ai-platform-poc.svc.cluster.local:8080
+  realm: catalyx
+  adminGroup: catalyx-admins   # Keycloak group whose members may sign in, as LiteLLM proxy admins
+
+# Standard Kubernetes Ingress, as in core/chart: on OpenShift the router makes it an edge Route.
+ingress:
+  className: ""              # "" = the cluster's default IngressClass
+  tlsSecret: ""              # "" = the controller's default certificate (wildcard, router cert)
+  annotations:
+    route.openshift.io/termination: edge   # OpenShift; other controllers ignore it
+
+# Passwords live only in a Secret. Production names its own Secret here (keys: master-key,
+# ui-password, database-password, sso-client-secret); otherwise the chart writes the static defaults below to
+# catalyx-litellm-secrets (laptop/POC, like core/chart).
+passwords:
+  existingSecret: ""
+  masterKey: sk-catalyx-litellm-poc        # LiteLLM's admin key; must start with "sk-"
+  uiPassword: catalyx-litellm-poc          # admin UI login, user "admin"
+  database: catalyx-litellm-db-poc         # PostgreSQL user litellm; set once at first install
+  ssoClientSecret: Catalyx-LiteLLM-2026    # secret of Keycloak client litellm: the same value as
+                                           # core/chart passwords.litellmClient
+
+litellm:
+  image: ghcr.io/berriai/litellm:v1.113.5  # docs/versions.md
+  # One replica: the proxy applies its database migrations when it starts, and two starting
+  # together would contend for them. More replicas need LiteLLM's migration Job first.
+  replicas: 1
+  resources:
+    requests: { cpu: 250m, memory: 1Gi }
+    limits: { memory: 2Gi }
+  # LiteLLM's config.yaml. Models are added at run time (admin UI or API) and kept in the
+  # database (store_model_in_db), so serving a new model needs no redeploy.
+  config:
+    general_settings:
+      store_model_in_db: true
+    litellm_settings: {}
+    model_list: []
+
+postgres:
+  image: docker.io/library/postgres:17.12   # the same image as core/chart
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  storage:                   # a PVC on the default StorageClass, set once at first install
+    size: 5Gi
+    className: ""
+
+# NetworkPolicies (D65): every pod refuses incoming connections by default; LiteLLM's port is open (the
+# router reaches it), Postgres accepts LiteLLM only. false: none (the cluster's own rules apply).
+networkPolicy:
+  enabled: true
+
+imagePullPolicy: IfNotPresent
+imagePullSecrets: []
+# Pod securityContext additions (e.g. fsGroup on Kubernetes storage that needs it); never on OpenShift.
+podSecurityContext: {}
+nodeSelector: {}
+tolerations: []
+commonLabels: {}

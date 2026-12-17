@@ -50,7 +50,7 @@ tells the gateway's own answers apart from the service's (the Catalyx API marks 
 
 The gateway forwards the caller's token. A service should still check it (signature, issuer, its own
 audience, expiry) and its own finer permissions: the gateway decides *who may call the service*, the service
-decides *what the caller may do in it*. Rust services use the same checks as the Catalyx API (`api/src/auth.rs`).
+decides *what the caller may do in it*. Rust services use the same checks as the Catalyx API (`core/api/src/auth.rs`).
 
 ## Publish a service
 
@@ -250,7 +250,7 @@ A service that is published should not also be reachable around the gateway:
 | Image | `docker.io/envoyproxy/envoy:distroless-v1.40.2` (`gateway.image`): no shell, runs as any non-root user ID, read-only root filesystem |
 | Turn it off | `gateway.enabled: false`. The gateway needs `api.enabled` (the install refuses it otherwise) |
 | Access tokens | Checked like any JWT; the API is not on the request path. Their limits and the list of revoked ones come with the routes |
-| Tests | `tests/acceptance/gateway.sh` (needs `testUsers=true` for its users; it publishes the services it needs through the API and removes them at the end, checks publishing step by step, calls hello, makes an access token, gets its JWT, uses, limits, renews and revokes it, and waits for the owner check to revoke tokens whose owner lost access), part of `make test` (`make test-quick` skips the waits); the e2e tests use the Playground and access tokens in the browser |
+| Tests | `core/tests/acceptance/gateway.sh` (needs `testUsers=true` for its users; it publishes the services it needs through the API and removes them at the end, checks publishing step by step, calls hello, makes an access token, gets its JWT, uses, limits, renews and revokes it, and waits for the owner check to revoke tokens whose owner lost access), part of `make test` (`make test-quick` skips the waits); the e2e tests use the Playground and access tokens in the browser |
 
 ## Next
 

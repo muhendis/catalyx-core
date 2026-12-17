@@ -1,0 +1,77 @@
+# Unit tests of addons/observability/chart/files/prometheus-rules.yaml (promtool test rules).
+# Times are seconds from 0; the backup is scheduled at 7200 (02:00) every 86400.
+rule_files: [prometheus-rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: a backup that succeeded raises nothing
+    interval: 1m
+    input_series:
+      - { series: 'kube_cronjob_status_last_schedule_time{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '7200+0x300' }
+      - { series: 'kube_cronjob_status_last_successful_time{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '7500+0x300' }
+      - { series: 'kube_cronjob_next_schedule_time{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '93600+0x300' }
+      - { series: 'kube_cronjob_spec_suspend{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '0+0x300' }
+    alert_rule_test:
+      - { eval_time: 4h, alertname: BackupNotDone, exp_alerts: [] }
+  - name: a run that failed raises it after an hour
+    interval: 1m
+    input_series:
+      - { series: 'kube_cronjob_status_last_schedule_time{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '93600+0x300' }
+      - { series: 'kube_cronjob_status_last_successful_time{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '7500+0x300' }
+      - { series: 'kube_cronjob_next_schedule_time{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '180000+0x300' }
+      - { series: 'kube_cronjob_spec_suspend{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '0+0x300' }
+    alert_rule_test:
+      - { eval_time: 30m, alertname: BackupNotDone, exp_alerts: [] }
+      - eval_time: 2h
+        alertname: BackupNotDone
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: ai-platform-poc, cronjob: catalyx-postgres-backup }
+            exp_annotations: { summary: "the PostgreSQL backup in ai-platform-poc did not succeed: oc get jobs -n ai-platform-poc; docs/operations.md" }
+  - name: a backup that never succeeded raises it
+    interval: 1m
+    input_series:
+      - { series: 'kube_cronjob_status_last_schedule_time{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '7200+0x300' }
+      - { series: 'kube_cronjob_next_schedule_time{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '93600+0x300' }
+      - { series: 'kube_cronjob_spec_suspend{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '0+0x300' }
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: BackupNotDone
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: ai-platform-poc, cronjob: catalyx-postgres-backup }
+            exp_annotations: { summary: "the PostgreSQL backup in ai-platform-poc did not succeed: oc get jobs -n ai-platform-poc; docs/operations.md" }
+  - name: a run that never started raises it, unless the CronJob is suspended
+    interval: 1m
+    input_series:
+      - { series: 'kube_cronjob_status_last_schedule_time{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '7200+0x2000' }
+      - { series: 'kube_cronjob_status_last_successful_time{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '7500+0x2000' }
+      - { series: 'kube_cronjob_next_schedule_time{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '93600+0x2000' }
+      - { series: 'kube_cronjob_spec_suspend{namespace="ai-platform-poc",cronjob="catalyx-postgres-backup"}', values: '0+0x2000' }
+      - { series: 'kube_cronjob_status_last_schedule_time{namespace="paused",cronjob="catalyx-postgres-backup"}', values: '7200+0x2000' }
+      - { series: 'kube_cronjob_status_last_successful_time{namespace="paused",cronjob="catalyx-postgres-backup"}', values: '7500+0x2000' }
+      - { series: 'kube_cronjob_next_schedule_time{namespace="paused",cronjob="catalyx-postgres-backup"}', values: '93600+0x2000' }
+      - { series: 'kube_cronjob_spec_suspend{namespace="paused",cronjob="catalyx-postgres-backup"}', values: '1+0x2000' }
+    alert_rule_test:
+      - { eval_time: 26h, alertname: BackupNotDone, exp_alerts: [] }
+      - eval_time: 29h
+        alertname: BackupNotDone
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: ai-platform-poc, cronjob: catalyx-postgres-backup }
+            exp_annotations: { summary: "the PostgreSQL backup in ai-platform-poc did not succeed: oc get jobs -n ai-platform-poc; docs/operations.md" }
+  - name: API server errors raise an alert only when they are many and frequent
+    interval: 1m
+    input_series:
+      # 10% errors at 1 request a second: fires.
+      - { series: 'catalyx_http_requests_total{namespace="busy",app="catalyx-api",route="/api/core/status",method="GET",status="200"}', values: '0+54x60' }
+      - { series: 'catalyx_http_requests_total{namespace="busy",app="catalyx-api",route="/api/core/status",method="GET",status="503"}', values: '0+6x60' }
+      # 1% errors: quiet.
+      - { series: 'catalyx_http_requests_total{namespace="fine",app="catalyx-api",route="/api/core/status",method="GET",status="200"}', values: '0+594x60' }
+      - { series: 'catalyx_http_requests_total{namespace="fine",app="catalyx-api",route="/api/core/status",method="GET",status="500"}', values: '0+6x60' }
+      # Half the answers fail, but one error every 5 minutes at a quiet hour: quiet.
+      - { series: 'catalyx_http_requests_total{namespace="quiet",app="catalyx-api",route="/api/core/status",method="GET",status="200"}', values: '0+0.2x60' }
+      - { series: 'catalyx_http_requests_total{namespace="quiet",app="catalyx-api",route="/api/core/status",method="GET",status="500"}', values: '0+0.2x60' }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: ApiServerErrors, exp_alerts: [] }
+      - eval_time: 30m
+        alertname: ApiServerErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: busy }
+            exp_annotations: { summary: "10% of the API's answers in busy are server errors; Grafana → Catalyx logs, app catalyx-api" }

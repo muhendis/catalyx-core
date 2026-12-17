@@ -5,7 +5,7 @@ KServe for serving models, and the Kubeflow dashboard (D50, D56). People sign in
 account (Keycloak, D53); programs call the models through LiteLLM ([litellm.md](litellm.md)).
 
 It is installed from Kubeflow's own manifests (1.10.2, the release for Kubernetes 1.31-1.33) with our
-overlay `platform/kubeflow/` (D52), by `scripts/install-kubeflow.sh`. It needs a cluster admin: Kubeflow
+overlay `addons/kubeflow/overlay/` (D52), by `addons/kubeflow/install.sh`. It needs a cluster admin: Kubeflow
 brings CRDs, cluster roles and webhooks.
 
 ## What changes in the cluster, and what does not
@@ -30,7 +30,7 @@ New objects:
 | `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and SeaweedFS as the artifact store, 2 PVCs on the default StorageClass, Secrets `mysql-secret` and `mlpipeline-minio-artifact`), profile controller, KServe and its models page, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 21 accounts whose pods run as fixed non-root UIDs (Pipelines, SeaweedFS, Metacontroller, the gateway, the models page) or get Istio's proxy, which runs as UID 1337 (the dashboard, notebook and profile controllers, Argo, KServe's local model controller) |
 | `oauth2-proxy` | oauth2-proxy (2 replicas), Secret `catalyx-kubeflow-oidc`, Ingress `catalyx-kubeflow` |
 | Cluster, for Catalyx workspaces (D57) | `catalyx-workspaces.yaml`: ClusterRoles `catalyx-workspaces` (the reconciler: profiles, the namespaces' labels, volumes, bindings, Istio and network policies in workspace namespaces), `catalyx-notebooks` (bound per workspace for the API) and `catalyx-api-read` (the API reads notebooks), two bindings, and ValidatingAdmissionPolicies `catalyx-workspaces-scope` (the reconciler changes only `ai-platform-poc-u-*` and `ai-platform-poc-ws-*`) and `catalyx-notebooks` (images and sizes in workspace namespaces). Unused until Catalyx's `workspaces.enabled` |
-| `ai-platform-poc-models` | The model-serving profile (D64): KServe models and nothing else. Owner: one Catalyx user; the people who serve models are its contributors. [`models-namespace.yaml`](../platform/kubeflow/models-namespace.yaml): `istio-cni`, `nonroot-v2` for `default` (model servers with a fixed UID), quota `catalyx-serving-only` (no notebooks, no pipeline runs: those belong in workspaces), and `catalyx-models-from-litellm` (only LiteLLM reaches models) |
+| `ai-platform-poc-models` | The model-serving profile (D64): KServe models and nothing else. Owner: one Catalyx user; the people who serve models are its contributors. [`models-namespace.yaml`](../addons/kubeflow/models-namespace.yaml): `istio-cni`, `nonroot-v2` for `default` (model servers with a fixed UID), quota `catalyx-serving-only` (no notebooks, no pipeline runs: those belong in workspaces), and `catalyx-models-from-litellm` (only LiteLLM reaches models) |
 
 Every object carries `app.kubernetes.io/part-of: catalyx-kubeflow`. How a request passes the six checks,
 who may do what and the full object count: [architecture.md](architecture.md#kubeflow-workspaces-and-pipelines);
@@ -82,7 +82,7 @@ If it does not, run the Catalyx install command once more with `--set hosts.kube
 ### 4. Check the cluster
 
 ```bash
-scripts/kubeflow-preflight.sh
+addons/kubeflow/preflight.sh
 # last line must be: Result: 0 blocking, ... Nothing was changed.
 ```
 
@@ -94,11 +94,11 @@ ours (`OK`): running `apply` again continues that install.
 ### 5. Plan: see what would be installed
 
 ```bash
-scripts/install-kubeflow.sh plan $H $ID $OWNER
+addons/kubeflow/install.sh plan $H $ID $OWNER
 ```
 
-It fetches Kubeflow's manifests (git, tag `v1.10.2`) into `platform/upstream`, builds the overlay into
-`platform/kubeflow-rendered.yaml` and checks the cluster. Look for:
+It fetches Kubeflow's manifests (git, tag `v1.10.2`) into `addons/kubeflow/upstream`, builds the overlay into
+`addons/kubeflow/rendered.yaml` and checks the cluster. Look for:
 
 | Line | Must show |
 | --- | --- |
@@ -110,14 +110,14 @@ It fetches Kubeflow's manifests (git, tag `v1.10.2`) into `platform/upstream`, b
 
 ### 6. Review (optional)
 
-`platform/kubeflow-rendered.yaml` is everything step 7 applies, except the three Secrets and the profile;
+`addons/kubeflow/rendered.yaml` is everything step 7 applies, except the three Secrets and the profile;
 shared objects that already exist (step 5) are left out of the apply.
 It is not in Git; read it or hand it to whoever approves changes on the cluster.
 
 ### 7. Apply: install
 
 ```bash
-scripts/install-kubeflow.sh apply $H $ID $OWNER
+addons/kubeflow/install.sh apply $H $ID $OWNER
 ```
 
 Paste this line alone and type `yes` by hand when asked: the question reads the next line of the terminal,
@@ -212,14 +212,14 @@ Remove the test model with `oc -n ai-platform-poc-models delete inferenceservice
 
 ### 13. Example: a scikit-learn model without a GPU
 
-[`platform/kubeflow/examples/sklearn-iris.yaml`](../platform/kubeflow/examples/sklearn-iris.yaml): an iris
+[`addons/kubeflow/examples/sklearn-iris.yaml`](../addons/kubeflow/examples/sklearn-iris.yaml): an iris
 classifier that the pod trains when it starts, from the data that ships with scikit-learn, served by KServe's
 own scikit-learn server image. Nothing is downloaded but that image (`docker.io/kserve/sklearnserver`), so it
 works without the internet and without a GPU, and can also be run right after step 8. A real model is not
 trained at start: it is stored once (S3, a PVC) and given as `storageUri`.
 
 ```bash
-oc apply -f platform/kubeflow/examples/sklearn-iris.yaml
+oc apply -f addons/kubeflow/examples/sklearn-iris.yaml
 oc -n ai-platform-poc-models get inferenceservice sklearn-iris -w      # READY True
 ```
 
@@ -249,7 +249,7 @@ oc -n ai-platform-poc-models delete inferenceservice sklearn-iris
 | 7 | `stopped, nothing was changed` right after the question | The answer was not `yes`, often a line pasted after the command. Paste the `apply` line alone and type `yes` |
 | 7 | `holds Kubeflow's public defaults` | An earlier install from before the random credentials: [Reset Pipelines' data](#reset-pipelines-data) |
 | 7 | `timed out waiting` | `oc -n kubeflow get pods \| grep -v Running`, then `oc -n kubeflow describe pod <pod>` for the one that is stuck (`ImagePullBackOff`: the registry cannot be reached; `Pending`: no node or no storage), fix, run `apply` again |
-| 7, 8 | A Deployment `0/1` with no pod | `oc -n kubeflow get rs` and the ReplicaSet's message. `runAsUser: Invalid value: 1337`: its account lacks `nonroot-v2` for Istio's proxy (`platform/kubeflow/openshift-scc.yaml`) |
+| 7, 8 | A Deployment `0/1` with no pod | `oc -n kubeflow get rs` and the ReplicaSet's message. `runAsUser: Invalid value: 1337`: its account lacks `nonroot-v2` for Istio's proxy (`addons/kubeflow/overlay/openshift-scc.yaml`) |
 | 8 | `ml-pipeline` in `CrashLoopBackOff`, its log ends at `Initializing DB client` | MySQL refuses the password. `oc -n kubeflow exec deploy/mysql -c mysql -- mysql -uroot -e 'select 1'` works: MySQL was created without a password by an earlier install; [Reset Pipelines' data](#reset-pipelines-data) |
 | 9 | Keycloak says *Invalid parameter: redirect_uri* | Step 3: the client `kubeflow` has another address |
 | 9 | `403` after signing in | The user is not owner or contributor of the profile (step 10) |
@@ -285,7 +285,7 @@ oc -n kubeflow delete deploy mysql seaweedfs                       # apply makes
 oc -n kubeflow delete pvc mysql-pv-claim seaweedfs-pvc
 oc -n kubeflow delete secret mysql-secret mlpipeline-minio-artifact
 oc -n kubeflow get pvc                                             # wait until both are gone
-scripts/install-kubeflow.sh apply $H $ID $OWNER                    # new volumes, new random credentials
+addons/kubeflow/install.sh apply $H $ID $OWNER                    # new volumes, new random credentials
 ```
 
 `apply` restarts the Pipelines pods that read the credentials when it writes new ones.
@@ -299,10 +299,10 @@ in it, so `apply` asks first:
 
 1. Before `apply`: copy what people need from the old notebooks' volumes
    (`oc -n ai-platform-poc-kubeflow get pvc`).
-2. `scripts/install-kubeflow.sh apply $H $ID $OWNER` makes the new profile and its objects, then shows what
+2. `addons/kubeflow/install.sh apply $H $ID $OWNER` makes the new profile and its objects, then shows what
    is still in the old one (models, notebooks, volumes) and asks for its name. Enter keeps it.
 3. Before you type the name: apply each model again with `namespace: ai-platform-poc-models` (the example:
-   `oc apply -f platform/kubeflow/examples/sklearn-iris.yaml`), wait for `READY True`, and change its
+   `oc apply -f addons/kubeflow/examples/sklearn-iris.yaml`), wait for `READY True`, and change its
    `api_base` in LiteLLM to `http://<model>-predictor.ai-platform-poc-models.svc.cluster.local/...`
    (*Models* in LiteLLM's admin UI, or `/model/update`). Pressing Enter and running `apply` again later is
    fine: it asks again.

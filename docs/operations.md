@@ -126,7 +126,7 @@ same server (password: `catalyx-database-password`); Catalyx makes its tables it
 ## Logs
 
 Every component writes **one JSON object per line on stdout** (D58). The app's charts only write them;
-`charts/catalyx-observability` (D59, [observability.md](observability.md)) collects them on every node with
+`addons/observability/chart` (D59, [observability.md](observability.md)) collects them on every node with
 Fluent Bit, keeps them 30 days in Loki, shows them in Grafana (dashboard *Catalyx logs*) and can forward them
 to the company's SIEM. Any other collector works too: the lines are plain stdout. Without one,
 `oc logs` / `kubectl logs` shows what the pods still have.
@@ -196,7 +196,7 @@ authorization counts per route). The workspaces reconciler serves its own at `/m
 `catalyx_http_request_duration_seconds` (a histogram by route and method) and, on the API,
 `catalyx_build_info` (version and commit). An unknown path counts as route `unmatched`, an unusual method as
 `other`, so a caller cannot add labels. Each of these pods carries the annotations `prometheus.io/scrape`,
-`prometheus.io/port` and `prometheus.io/path`; `charts/catalyx-observability` scrapes them (D59,
+`prometheus.io/port` and `prometheus.io/path`; `addons/observability/chart` scrapes them (D59,
 [observability.md](observability.md)), and so can any Prometheus that reads them. The chart ships no
 ServiceMonitor (no CRDs).
 

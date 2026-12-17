@@ -7,17 +7,17 @@ What is built but not yet on the cluster, the decisions it waits for, and what c
 
 Run by the cluster admin, in this order ([openshift.md](openshift.md), [observability.md](observability.md)):
 
-- [ ] `git pull`, then `scripts/build-openshift.sh`: the API and web images at the current commit (logs D58,
+- [ ] `git pull`, then `core/scripts/build-openshift.sh`: the API and web images at the current commit (logs D58,
       workspaces D57). The chart still pins `catalyx-api/web:cf16fbfa52b9`; commit the new tag in
-      `charts/catalyx/values.yaml` afterwards.
+      `core/chart/values.yaml` afterwards.
 - [ ] Catalyx upgrade with `--set hosts.grafana=grafana-ai-platform-poc.$APPS` (Keycloak client `grafana`);
       `helm test catalyx`. It brings the default-deny NetworkPolicies (D65): afterwards sign in once to
       Catalyx, LiteLLM's `/ui` and Kubeflow (Keycloak still reachable from `ai-platform-poc-litellm`,
       `oauth2-proxy` and `istio-system`), and `oc -n ai-platform-poc get pods` shows every pod ready.
-- [ ] LiteLLM upgrade (`scripts/install-litellm.sh`, the same NetworkPolicies); a model call still answers.
+- [ ] LiteLLM upgrade (`addons/litellm/install.sh`, the same NetworkPolicies); a model call still answers.
 - [ ] Before the observability install: the cluster pulls its images from `quay.io`, `docker.io` and
       `registry.k8s.io` ([versions.md](versions.md)), or mirrors of them are set in its values.
-- [ ] Install `charts/catalyx-observability` (namespace `ai-platform-poc-observability`); `helm test observability`
+- [ ] Install `addons/observability/chart` (namespace `ai-platform-poc-observability`); `helm test observability`
       (Prometheus, Alertmanager, Loki, Grafana ready; scrapes; logs arrive).
 - [ ] Every namespace of ours matches `namespaces` in its values (`ai-platform-poc(-.+)?|kubeflow|oauth2-proxy`):
       `oc get ns -o name | grep -E 'ai-platform-poc|kubeflow|oauth2-proxy'` lists nothing the expression
@@ -34,13 +34,13 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
       the API's requests show on *Catalyx platform* (needs the new API image).
 - [ ] SIEM: once its address is known, `fluentBit.siem.host` (and `caSecret` for a company CA); check that
       the SIEM shows `catalyx::audit` lines.
-- [ ] Kubeflow: `scripts/install-kubeflow.sh plan`, then `apply`: the model-serving namespace
+- [ ] Kubeflow: `addons/kubeflow/install.sh plan`, then `apply`: the model-serving namespace
       `ai-platform-poc-models` (D64), the workspaces' rights and admission policies (D57). Then move the
       models out of `ai-platform-poc-kubeflow`; `apply` then asks for its name to delete that profile
       ([kubeflow.md](kubeflow.md#move-from-ai-platform-poc-kubeflow-installs-before-d64)).
 - [ ] Once no cluster has `ai-platform-poc-kubeflow` any more: remove the migration step from
-      `scripts/install-kubeflow.sh` (marked "Migration from before D64") and the section in kubeflow.md.
-- [ ] Workspaces (D57): Catalyx upgrade with `--set workspaces.enabled=true`, then `tests/acceptance/workspaces.sh`.
+      `addons/kubeflow/install.sh` (marked "Migration from before D64") and the section in kubeflow.md.
+- [ ] Workspaces (D57): Catalyx upgrade with `--set workspaces.enabled=true`, then `core/tests/acceptance/workspaces.sh`.
 - [ ] After the workspaces acceptance passes: `workspaces.enabled` moves into `values.yaml`.
 - [ ] Once all of the above runs: update the status in [overview.md](overview.md) (Monitoring, Workspaces,
       Logs: "built, not yet on a cluster" becomes what runs where).

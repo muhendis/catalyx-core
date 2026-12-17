@@ -5,8 +5,8 @@ with an OpenAI-compatible API, and LiteLLM keeps the keys, budgets and per-model
 themselves are served by Kubeflow (KServe) in `ai-platform-poc-models`, where only LiteLLM may reach them (D56); the Catalyx API gateway
 (Envoy) stays for REST and gRPC services.
 
-LiteLLM is installed from this repository by its own chart, `charts/catalyx-litellm`, in its own
-namespace. Like `charts/catalyx` it has one static values file, only standard Kubernetes objects and no
+LiteLLM is installed from this repository by its own chart, `addons/litellm/chart`, in its own
+namespace. Like `core/chart` it has one static values file, only standard Kubernetes objects and no
 fixed UID, so namespace-admin is enough on OpenShift (D51).
 
 ## What gets installed
@@ -27,7 +27,7 @@ export KUBECONFIG=~/.kube/config                       # the file your oc login 
 oc login --web --server=https://api.<cluster>:6443
 oc new-project ai-platform-poc-litellm                 # or ask the cluster admins for the project
 APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
-scripts/install-litellm.sh litellm-ai-platform-poc.$APPS id-ai-platform-poc.$APPS
+addons/litellm/install.sh litellm-ai-platform-poc.$APPS id-ai-platform-poc.$APPS
 ```
 
 The second address is the Catalyx identity address (`hosts.identity`); with it the admin UI signs in with
@@ -92,7 +92,7 @@ API calls is a LiteLLM Enterprise feature.
 ## Passwords
 
 The chart writes the static defaults from `values.yaml` to `catalyx-litellm-secrets` (laptop/POC, like
-`charts/catalyx`). Production creates its own Secret with the keys `master-key`, `ui-password` and
+`core/chart`). Production creates its own Secret with the keys `master-key`, `ui-password` and
 `database-password` and names it in `passwords.existingSecret`. The database password is used when
 PostgreSQL creates its data directory, so set it before the first install; changing it later needs
 `ALTER USER litellm PASSWORD ...` in PostgreSQL too.
@@ -100,7 +100,7 @@ PostgreSQL creates its data directory, so set it before the first install; chang
 ## Not yet
 
 - **Backup:** there is no backup job for LiteLLM's PostgreSQL yet. Its data is keys, budgets and spend
-  logs; take a `pg_dump` by hand until a backup job is added (as `charts/catalyx` has).
+  logs; take a `pg_dump` by hand until a backup job is added (as `core/chart` has).
 - **More replicas:** one replica, because the proxy migrates its database when it starts. Scaling out
   needs LiteLLM's separate migration Job (its upstream chart has one) and Redis for shared limits.
 

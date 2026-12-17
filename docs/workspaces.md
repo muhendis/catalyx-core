@@ -1,11 +1,11 @@
 # Workspaces: notebooks from Catalyx, for people and teams
 
 **Status (2026-12-17): approved (D57), phase 1 built, not yet run on a cluster.** The API and reconciler
-(`api/src/workspaces/`), the chart (`workspaces.enabled`, off by default), the rights and admission
-policies (`platform/kubeflow/catalyx-workspaces.yaml`) and the screens (Workspaces, Console →
+(`core/api/src/workspaces/`), the chart (`workspaces.enabled`, off by default), the rights and admission
+policies (`addons/kubeflow/overlay/catalyx-workspaces.yaml`) and the screens (Workspaces, Console →
 Workspaces) are in Git and pass the static checks: 28 API tests (with PostgreSQL), 52 policy cases in a
 Kubernetes 1.31 API server, and a browser walk of both screens against sample answers. Phase 1 is done
-when `tests/acceptance/workspaces.sh` passes on the test cluster. Where the build differs from the
+when `core/tests/acceptance/workspaces.sh` passes on the test cluster. Where the build differs from the
 first design, this page says so ("as built").
 
 People open JupyterLab and VS Code notebooks from the Catalyx app, alone or with their team. Catalyx
@@ -173,7 +173,7 @@ puts them back if someone changes them:
 | NetworkPolicy + AuthorizationPolicy `catalyx-models-from-litellm` | Team workspaces | Only LiteLLM reaches models (D56) |
 | Namespace label `catalyx.io/workspace: personal\|team` | Namespace | The admission policy and the metrics find workspaces by it |
 
-Once a cluster admin installs them (with Kubeflow, in `platform/kubeflow/`), two cluster-wide objects
+Once a cluster admin installs them (with Kubeflow, in `addons/kubeflow/overlay/`), two cluster-wide objects
 apply to every workspace:
 
 - **ValidatingAdmissionPolicy `catalyx-notebooks`**: on `Notebook`s in namespaces labelled
@@ -391,7 +391,7 @@ The owner accepted all of them; 10 changed after the check it called for.
 
 ## Checked before writing, and still to check
 
-Checked in the Kubeflow 1.10.2 manifests in `platform/upstream`:
+Checked in the Kubeflow 1.10.2 manifests in `addons/kubeflow/upstream`:
 
 - The Profile CRD has `resourceQuotaSpec`.
 - KFAM runs beside the profile controller.

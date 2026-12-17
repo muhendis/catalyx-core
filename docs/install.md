@@ -1,7 +1,7 @@
 # Install
 
 How to install, check, upgrade and remove Catalyx Core on a cluster. The same chart and the same settings
-file (`charts/catalyx/values.yaml`) work on K3s, any Kubernetes and OpenShift. The only things you give
+file (`core/chart/values.yaml`) work on K3s, any Kubernetes and OpenShift. The only things you give
 per cluster are its two web addresses and the registry its API and web images are in.
 
 - What gets installed and why: [architecture.md](architecture.md)
@@ -11,7 +11,7 @@ per cluster are its two web addresses and the registry its API and web images ar
 ## In short
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
+helm upgrade --install catalyx core/chart -n ai-platform-poc \
   --set hosts.app=<app address> \
   --set hosts.identity=<identity address> \
   --set imageRegistry=<registry> \
@@ -31,7 +31,7 @@ The chart installs the application. The cluster provides the basics around it, s
 | An ingress controller (the default IngressClass) with a TLS certificate for your addresses | `make platform` installs Traefik with a wildcard certificate | Already there: the OpenShift router and its certificate | Yours. No default certificate? Put a TLS Secret's name in `ingress.tlsSecret` |
 | DNS for the two addresses | Nothing to do: `sslip.io` | Nothing to do: `*.apps.<cluster>` | Point both names at the ingress controller |
 | Disk space (a default StorageClass) | Built in (`local-path`) | Built in | Built in, or set `postgres.storage.className` |
-| Images it can pull | The dev registry `localhost:5000` (`make build`) | Its internal registry (`scripts/build-openshift.sh` builds there), or a registry it can reach | A registry it can reach, and a pull secret in `imagePullSecrets` |
+| Images it can pull | The dev registry `localhost:5000` (`make build`) | Its internal registry (`core/scripts/build-openshift.sh` builds there), or a registry it can reach | A registry it can reach, and a pull secret in `imagePullSecrets` |
 
 The chart needs no cluster-admin rights: it creates no CRDs, no cluster roles and no cluster-wide objects.
 
@@ -71,9 +71,9 @@ The image registry (`imageRegistry`) is where this cluster pulls the API and web
 
 | Cluster | Image registry | Images built by |
 | --- | --- | --- |
-| K3s on the dev laptop | `localhost:5000/catalyx-core` | `make build` (`scripts/build.sh`) |
-| OpenShift | `image-registry.openshift-image-registry.svc:5000/ai-platform-poc` (its internal registry) | `scripts/build-openshift.sh` ([openshift.md](openshift.md)) |
-| Any other Kubernetes | A registry it can reach, with a pull secret in `imagePullSecrets` | `REGISTRY=<registry> scripts/build.sh` |
+| K3s on the dev laptop | `localhost:5000/catalyx-core` | `make build` (`core/scripts/build.sh`) |
+| OpenShift | `image-registry.openshift-image-registry.svc:5000/ai-platform-poc` (its internal registry) | `core/scripts/build-openshift.sh` ([openshift.md](openshift.md)) |
+| Any other Kubernetes | A registry it can reach, with a pull secret in `imagePullSecrets` | `REGISTRY=<registry> core/scripts/build.sh` |
 
 Choose them carefully. The identity address is written into every token as the issuer, so changing it
 signs everyone out. The app address is written into the realm at its first import as the only place
@@ -84,7 +84,7 @@ redirect URIs changed in the running Keycloak
 ## 3. Install
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
+helm upgrade --install catalyx core/chart -n ai-platform-poc \
   --set hosts.app=<app address> \
   --set hosts.identity=<identity address> \
   --set imageRegistry=<registry> \
@@ -145,7 +145,7 @@ IP address changes, change `DOMAIN` in the [Makefile](../Makefile) and run `make
 
 ```bash
 APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
-helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
+helm upgrade --install catalyx core/chart -n ai-platform-poc \
   --set hosts.app=catalyx-ai-platform-poc.$APPS \
   --set hosts.identity=id-ai-platform-poc.$APPS \
   --set hosts.kubeflow=kubeflow-ai-platform-poc.$APPS \
@@ -187,9 +187,9 @@ kubectl -n ai-platform-poc delete pvc data-catalyx-postgres-0 catalyx-postgres-b
 
 ## Settings
 
-Everything is in [`charts/catalyx/values.yaml`](../charts/catalyx/values.yaml), with a comment on every
+Everything is in [`core/chart/values.yaml`](../core/chart/values.yaml), with a comment on every
 setting and a safe default. There are no per-environment values files. A checker
-([`values.schema.json`](../charts/catalyx/values.schema.json)) rejects unknown or invalid values before the
+([`values.schema.json`](../core/chart/values.schema.json)) rejects unknown or invalid values before the
 install starts.
 
 | What | Settings |
@@ -208,7 +208,7 @@ install starts.
 | Images | `imagePullPolicy`, `imagePullSecrets` |
 | Labels | `commonLabels`, `podAnnotations` |
 | Test users | `testUsers` (off by default) |
-| Workspaces | `workspaces.enabled` (off by default; needs `hosts.kubeflow`, the API and Kubeflow with `platform/kubeflow/catalyx-workspaces.yaml`), `workspaces.replicas`, `reconcileSeconds`, `litellmNamespace`, `database`, `resources` ([workspaces.md](workspaces.md)) |
+| Workspaces | `workspaces.enabled` (off by default; needs `hosts.kubeflow`, the API and Kubeflow with `addons/kubeflow/overlay/catalyx-workspaces.yaml`), `workspaces.replicas`, `reconcileSeconds`, `litellmNamespace`, `database`, `resources` ([workspaces.md](workspaces.md)) |
 | Metrics | `metrics.enabled` |
 | Name shown in the admin console | `environment` (empty: the app address) |
 

@@ -26,7 +26,7 @@ flowchart LR
 ## Install
 
 ```bash
-helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
+helm upgrade --install catalyx core/chart -n ai-platform-poc \
   --set hosts.app=<app address> \
   --set hosts.identity=<identity address> \
   --set imageRegistry=<registry> \
@@ -37,6 +37,18 @@ helm test catalyx -n ai-platform-poc
 The namespace is `ai-platform-poc`. Before the first install the cluster needs an
 ingress controller with a certificate and a default StorageClass; the full guide is
 [docs/install.md](docs/install.md). On the dev laptop, `make up` does everything.
+
+## Repository
+
+```text
+core/          Catalyx Core: api/ (Rust), web/ (React), chart/ (Helm), scripts/, tests/
+addons/        one folder per add-on, each in its own namespace: litellm/, observability/, kubeflow/
+tests/         tests across namespaces (NetworkPolicy contracts)
+dev/           the dev laptop (K3s) only
+docs/          the documentation
+```
+
+The whole platform on OpenShift, in order: [docs/openshift.md](docs/openshift.md).
 
 ## Documentation
 

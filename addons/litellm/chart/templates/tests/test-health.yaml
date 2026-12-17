@@ -1,0 +1,32 @@
+# helm test: LiteLLM is ready (database reached) and refuses a call without its key.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: catalyx-litellm-test
+  labels: {{- include "litellm.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    # Kept until the next test run, so `helm test --logs` (addons/litellm/install.sh) can read it.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  {{- include "litellm.podCommon" . | nindent 2 }}
+  restartPolicy: Never
+  securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+  containers:
+    - name: test
+      image: {{ .Values.litellm.image }}
+      imagePullPolicy: {{ .Values.imagePullPolicy }}
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+      command:
+        - python
+        - -c
+        - |
+          import urllib.request, urllib.error, sys
+          base = "http://catalyx-litellm:4000"
+          ready = urllib.request.urlopen(base + "/health/readiness", timeout=10).status
+          try:
+              urllib.request.urlopen(base + "/v1/models", timeout=10); denied = 200
+          except urllib.error.HTTPError as e:
+              denied = e.code
+          print(f"readiness {ready}, /v1/models without a key {denied}")
+          sys.exit(0 if ready == 200 and denied in (401, 403) else 1)

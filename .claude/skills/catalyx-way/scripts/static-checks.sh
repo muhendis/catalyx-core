@@ -5,7 +5,7 @@
 #   bash .claude/skills/catalyx-way/scripts/static-checks.sh --api    # also cargo build + test for the API
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-CHART="$ROOT/charts/catalyx"
+CHART="$ROOT/core/chart"
 CHECK_DIR="${CHECK_DIR:-/tmp/catalyx-checks}"
 SET=(--set hosts.app=catalyx.example.com --set hosts.identity=id.example.com --set imageRegistry=localhost:5000/catalyx-core)
 fails=0
@@ -72,7 +72,7 @@ expect_fail "workspaces without hosts.kubeflow" "${SET[@]}" --set workspaces.ena
 expect_fail "workspaces without the API" "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=kubeflow.example.com --set api.enabled=false --set gateway.enabled=false
 
 echo "== chart catalyx-litellm (LiteLLM, namespace ai-platform-poc-litellm)"
-LCHART="$ROOT/charts/catalyx-litellm"
+LCHART="$ROOT/addons/litellm/chart"
 LSET=(--set hosts.litellm=litellm.example.com)
 lexpect_fail() {
   local name="$1"; shift
@@ -99,7 +99,7 @@ lodd=""; for k in $lkinds; do [[ " $std " == *" $k "* ]] || lodd="$lodd $k"; don
 if grep -Eq '^\s*(runAsUser|fsGroup):' <<<"$lrendered"; then bad "a fixed runAsUser/fsGroup is rendered by default"; else ok "no fixed UID/fsGroup by default"; fi
 
 echo "== chart catalyx-observability (Prometheus, Alertmanager, Loki, Fluent Bit, Grafana; namespace ai-platform-poc-observability)"
-OCHART="$ROOT/charts/catalyx-observability"
+OCHART="$ROOT/addons/observability/chart"
 OSET=(--set hosts.grafana=grafana.example.com --set hosts.identity=id.example.com)
 oexpect_fail() {
   local name="$1"; shift
@@ -124,12 +124,12 @@ priv="$(printf '%s\n' "$orendered" | awk '/^kind:/{k=$2} /^  name:/{if(!n)n=$2} 
 [ "$priv" = "catalyx-fluent-bit catalyx-node-exporter " ] && ok "only Fluent Bit and node-exporter touch the node ($priv)" || bad "node access in: $priv"
 grep -q 'GF_PLUGINS_PREINSTALL_DISABLED: "true"' <<<"$orendered" && grep -q 'reporting_enabled: false' <<<"$orendered" \
   && ok "nothing from the internet (Grafana plugins, Loki reports)" || bad "Grafana or Loki may reach the internet"
-# Alert rules: valid, and they fire when they should (tests/observability/rules-test.yaml).
-mkdir -p "$CHECK_DIR/rules" && cp "$OCHART/files/prometheus-rules.yaml" "$ROOT/tests/observability/rules-test.yaml" "$CHECK_DIR/rules/" && chmod -R a+rX "$CHECK_DIR/rules"
+# Alert rules: valid, and they fire when they should (addons/observability/tests/rules-test.yaml).
+mkdir -p "$CHECK_DIR/rules" && cp "$OCHART/files/prometheus-rules.yaml" "$ROOT/addons/observability/tests/rules-test.yaml" "$CHECK_DIR/rules/" && chmod -R a+rX "$CHECK_DIR/rules"
 pimg="$(awk '/^prometheus:/{p=1} p && /image:/{print $2; exit}' "$OCHART/values.yaml")"
 if out="$(docker run --rm -v "$CHECK_DIR/rules:/r:ro" -w /r --entrypoint promtool "$pimg" check rules prometheus-rules.yaml 2>&1)" \
   && tout="$(docker run --rm -v "$CHECK_DIR/rules:/r:ro" -w /r --entrypoint promtool "$pimg" test rules rules-test.yaml 2>&1)"; then
-  ok "alert rules valid and unit-tested ($(grep -o '[0-9]* rules' <<<"$out"), $(grep -c '^  - name:' "$ROOT/tests/observability/rules-test.yaml") cases)"
+  ok "alert rules valid and unit-tested ($(grep -o '[0-9]* rules' <<<"$out"), $(grep -c '^  - name:' "$ROOT/addons/observability/tests/rules-test.yaml") cases)"
 else bad "alert rules"; printf '%s\n' "$out" "${tout:-}" | tail -12; fi
 # Alertmanager's configuration, without and with e-mail and Teams, as Alertmanager reads it.
 amimg="$(awk '/^alertmanager:/{p=1} p && /image:/{print $2; exit}' "$OCHART/values.yaml")"
@@ -155,16 +155,16 @@ jq -r '[.. | objects | select(.datasource?.uid=="prometheus" and has("expr")) | 
 if out="$(docker run --rm -v "$CHECK_DIR/rules:/r:ro" -w /r --entrypoint promtool "$pimg" check rules dashboards.yaml 2>&1)"; then
   ok "dashboards' Prometheus queries parse ($(grep -o '[0-9]* rules' <<<"$out" | cut -d' ' -f1))"
 else bad "dashboards' Prometheus queries"; printf '%s\n' "$out" | tail -6; fi
-if out="$(bash "$ROOT/tests/observability/pipeline.sh" 2>&1)"; then ok "pipeline in containers ($(tail -1 <<<"$out"))"
+if out="$(bash "$ROOT/addons/observability/tests/pipeline.sh" 2>&1)"; then ok "pipeline in containers ($(tail -1 <<<"$out"))"
 else bad "pipeline in containers"; printf '%s\n' "$out" | grep -v '^  ok' | tail -12; fi
-echo "== platform/kubeflow (only with the upstream manifests in platform/upstream: install-kubeflow.sh plan fetches them)"
-if [ -d "$ROOT/platform/upstream/.git" ] && command -v kubectl >/dev/null; then
-  if [ -f "$ROOT/platform/kubeflow/cluster.env" ]; then kenv=""; else kenv="$ROOT/platform/kubeflow/cluster.env"
+echo "== addons/kubeflow/overlay (only with the upstream manifests in addons/kubeflow/upstream: addons/kubeflow/install.sh plan fetches them)"
+if [ -d "$ROOT/addons/kubeflow/upstream/.git" ] && command -v kubectl >/dev/null; then
+  if [ -f "$ROOT/addons/kubeflow/overlay/cluster.env" ]; then kenv=""; else kenv="$ROOT/addons/kubeflow/overlay/cluster.env"
     printf 'KUBEFLOW_HOST=kubeflow.example.com\nIDENTITY_HOST=id.example.com\n' > "$kenv"; fi
-  if kubectl kustomize "$ROOT/platform/kubeflow" > "$CHECK_DIR/kubeflow.yaml" 2>/dev/null; then
+  if kubectl kustomize "$ROOT/addons/kubeflow/overlay" > "$CHECK_DIR/kubeflow.yaml" 2>/dev/null; then
     ok "renders ($(grep -c '^kind:' "$CHECK_DIR/kubeflow.yaml") objects)"
     # OpenShift: a pod Istio injects runs its proxy as UID 1337, which restricted-v2 refuses; its service
-    # account needs nonroot-v2 (platform/kubeflow/openshift-scc.yaml), or the pod is never created.
+    # account needs nonroot-v2 (addons/kubeflow/overlay/openshift-scc.yaml), or the pod is never created.
     missing="$(python3 -I - "$CHECK_DIR/kubeflow.yaml" <<'PY'
 import sys, yaml
 docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
@@ -183,17 +183,17 @@ PY
 )"
     [ -z "$missing" ] && ok "every pod with Istio's proxy may run as UID 1337 (nonroot-v2)" || bad "Istio's proxy would be refused on OpenShift: $missing"
   else
-    bad "renders"; kubectl kustomize "$ROOT/platform/kubeflow" 2>&1 | tail -3
+    bad "renders"; kubectl kustomize "$ROOT/addons/kubeflow/overlay" 2>&1 | tail -3
   fi
   [ -n "$kenv" ] && unlink "$kenv"
   # The workspaces' rights and admission policies in a throwaway API server (no cluster touched).
-  if bash "$ROOT/tests/policies/workspaces.sh" >"$CHECK_DIR/policies.log" 2>&1; then
+  if bash "$ROOT/addons/kubeflow/tests/policies.sh" >"$CHECK_DIR/policies.log" 2>&1; then
     ok "workspaces rights and admission policies ($(tail -1 "$CHECK_DIR/policies.log"))"
   else
     bad "workspaces rights and admission policies (log: $CHECK_DIR/policies.log)"; grep -E "FAIL|passed" "$CHECK_DIR/policies.log" | head -10
   fi
 else
-  echo "  skip  no platform/upstream or no kubectl"
+  echo "  skip  no addons/kubeflow/upstream or no kubectl"
 fi
 
 echo "== namespaces (D64, D65: names that cross namespaces agree; NetworkPolicies as a network plugin enforces them)"
@@ -204,40 +204,40 @@ root = sys.argv[1]
 read = lambda p: open(f"{root}/{p}").read()
 values = lambda p: yaml.safe_load(read(p))
 core = "ai-platform-poc"
-llm = values("charts/catalyx/values.yaml")["workspaces"]["litellmNamespace"]
-script = read("scripts/install-kubeflow.sh")
+llm = values("core/chart/values.yaml")["workspaces"]["litellmNamespace"]
+script = read("addons/kubeflow/install.sh")
 models = re.search(r'PROFILE="\$\{PROFILE:-([^}]+)\}"', script).group(1)
 kc = f"http://catalyx-keycloak.{core}.svc.cluster.local:8080"
-obs = values("charts/catalyx-observability/values.yaml")
+obs = values("addons/observability/chart/values.yaml")
 want = {
-    "charts/catalyx-litellm keycloak.internalUrl": (values("charts/catalyx-litellm/values.yaml")["keycloak"]["internalUrl"], kc),
-    "charts/catalyx-observability keycloak.internalUrl": (obs["keycloak"]["internalUrl"], kc),
-    "charts/catalyx-observability prometheus.cluster": (obs["prometheus"]["cluster"], core),
-    "install-litellm.sh NAMESPACE": (re.search(r'NAMESPACE="\$\{NAMESPACE:-([^}]+)\}"', read("scripts/install-litellm.sh")).group(1), llm),
+    "addons/litellm/chart keycloak.internalUrl": (values("addons/litellm/chart/values.yaml")["keycloak"]["internalUrl"], kc),
+    "addons/observability/chart keycloak.internalUrl": (obs["keycloak"]["internalUrl"], kc),
+    "addons/observability/chart prometheus.cluster": (obs["prometheus"]["cluster"], core),
+    "install-litellm.sh NAMESPACE": (re.search(r'NAMESPACE="\$\{NAMESPACE:-([^}]+)\}"', read("addons/litellm/install.sh")).group(1), llm),
     "install-kubeflow.sh CATALYX_NAMESPACE": (re.search(r'CATALYX_NAMESPACE="\$\{CATALYX_NAMESPACE:-([^}]+)\}"', script).group(1), core),
     "install-kubeflow.sh LITELLM_NAMESPACE": (re.search(r'LITELLM_NAMESPACE="\$\{LITELLM_NAMESPACE:-([^}]+)\}"', script).group(1), llm),
-    "examples/sklearn-iris.yaml namespace": (yaml.safe_load(read("platform/kubeflow/examples/sklearn-iris.yaml"))["metadata"]["namespace"], models),
+    "examples/sklearn-iris.yaml namespace": (yaml.safe_load(read("addons/kubeflow/examples/sklearn-iris.yaml"))["metadata"]["namespace"], models),
 }
 bad = [f"{k}: {got} (want {exp})" for k, (got, exp) in want.items() if got != exp]
-for f in ("platform/kubeflow/istio-auth.yaml", "platform/kubeflow/oauth2_proxy.cfg"):
+for f in ("addons/kubeflow/overlay/istio-auth.yaml", "addons/kubeflow/overlay/oauth2_proxy.cfg"):
     for host in re.findall(r"catalyx-keycloak\.([a-z0-9-]+)\.svc", read(f)) or ["(none)"]:
         if host != core: bad.append(f"{f}: Keycloak in {host} (want {core})")
-ws = read("platform/kubeflow/catalyx-workspaces.yaml")
+ws = read("addons/kubeflow/overlay/catalyx-workspaces.yaml")
 for need in (f"system:serviceaccount:{core}:catalyx-workspaces", f"'{core}-u-'", f"'{core}-ws-'"):
     if need not in ws: bad.append(f"catalyx-workspaces.yaml: no {need}")
-mn = read("platform/kubeflow/models-namespace.yaml")
+mn = read("addons/kubeflow/models-namespace.yaml")
 for d in yaml.safe_load_all(mn):
     if d["metadata"]["namespace"] != models: bad.append(f"models-namespace.yaml: {d['kind']} in {d['metadata']['namespace']} (want {models})")
 if f"kubernetes.io/metadata.name: {llm} " not in mn: bad.append(f"models-namespace.yaml: callers not from {llm}")
 watched = re.compile(f"^(?:{obs['namespaces']})$")
 for ns in (core, llm, models, f"{core}-observability", "kubeflow", "oauth2-proxy", f"{core}-u-ali", f"{core}-ws-data"):
-    if not watched.match(ns): bad.append(f"charts/catalyx-observability namespaces does not watch {ns}")
+    if not watched.match(ns): bad.append(f"addons/observability/chart namespaces does not watch {ns}")
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
 )"; then ok "names that cross namespaces agree (core ai-platform-poc, LiteLLM, models)"
 else bad "names that cross namespaces disagree:"; sed 's/^/        /' <<< "$drift"; fi
-if bash "$ROOT/tests/policies/network.sh" >"$CHECK_DIR/network.log" 2>&1; then
+if bash "$ROOT/tests/network-policies.sh" >"$CHECK_DIR/network.log" 2>&1; then
   ok "NetworkPolicies enforced in K3s: every contract ($(tail -1 "$CHECK_DIR/network.log"))"
 else
   bad "NetworkPolicies (log: $CHECK_DIR/network.log)"; grep -E "FAIL|passed" "$CHECK_DIR/network.log" | head -10
@@ -258,7 +258,7 @@ done
 
 echo "== web (type-check + build in node:22-slim)"
 mkdir -p "$CHECK_DIR/web" "$CHECK_DIR/web-node_modules"
-rsync -a --delete --exclude node_modules --exclude dist "$ROOT/web/" "$CHECK_DIR/web/"
+rsync -a --delete --exclude node_modules --exclude dist "$ROOT/core/web/" "$CHECK_DIR/web/"
 if docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
     -v "$CHECK_DIR/web:/src" -v "$CHECK_DIR/web-node_modules:/src/node_modules" -w /src node:22-slim \
     sh -c 'npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build' >"$CHECK_DIR/web.log" 2>&1; then
@@ -278,7 +278,7 @@ if [ "${1:-}" = "--api" ]; then
     -e POSTGRES_PASSWORD="$dbpw" "$pg_image" >/dev/null
   for _ in $(seq 1 30); do docker exec "$dbnet-pg" pg_isready -U catalyx -h 127.0.0.1 >/dev/null 2>&1 && break; sleep 1; done
   if docker run --rm -u "$(id -u):$(id -g)" -e CARGO_HOME=/cargo -v "$CHECK_DIR/cargo:/cargo" \
-      -v "$ROOT/api:/src" -e CARGO_TARGET_DIR=/cargo/target -w /src --network "$dbnet" \
+      -v "$ROOT/core/api:/src" -e CARGO_TARGET_DIR=/cargo/target -w /src --network "$dbnet" \
       -e CATALYX_TEST_DB_HOST="$dbnet-pg" -e CATALYX_TEST_DB_PASSWORD="$dbpw" rust:1-slim-trixie \
       sh -c 'cargo build && cargo test' >"$CHECK_DIR/api.log" 2>&1; then
     ok "api build + test ($(grep -o '[0-9]* passed' "$CHECK_DIR/api.log" | awk '{n+=$1} END{print n}') tests, with PostgreSQL $pg_image)"

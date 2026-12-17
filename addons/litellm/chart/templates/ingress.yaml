@@ -1,0 +1,24 @@
+{{- /* Standard Ingress; on OpenShift the router turns it into an edge Route (core/chart does the same). */ -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: catalyx-litellm
+  labels: {{- include "litellm.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    {{- if .Values.ingress.tlsSecret }}
+    - { hosts: [{{ .Values.hosts.litellm | quote }}], secretName: {{ .Values.ingress.tlsSecret }} }
+    {{- else }}
+    - {}
+    {{- end }}
+  rules:
+    - host: {{ .Values.hosts.litellm | quote }}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: catalyx-litellm, port: { name: http } } } }

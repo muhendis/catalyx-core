@@ -2,13 +2,13 @@
 .env
 
 # Build outputs
-api/target/
-web/node_modules/
-web/dist/
-tests/e2e/node_modules/
-tests/e2e/test-results/
+core/api/target/
+core/web/node_modules/
+core/web/dist/
+core/tests/e2e/node_modules/
+core/tests/e2e/test-results/
 
-# Kubeflow upstream manifests, fetched by scripts/install-kubeflow.sh
-platform/upstream/
-# Written by scripts/install-kubeflow.sh for review
-platform/kubeflow-rendered.yaml
+# Kubeflow upstream manifests, fetched by addons/kubeflow/install.sh
+addons/kubeflow/upstream/
+# Written by addons/kubeflow/install.sh for review
+addons/kubeflow/rendered.yaml
