@@ -11,7 +11,7 @@ agreed with the owner, including the ones that look odd.
 
 | Path | What |
 |---|---|
-| `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes, `src/gateway.rs` published services + Envoy xDS, `src/keycloak.rs` admin API client (D42), `src/credentials.rs` access tokens (client credentials, D48), `src/bin/catalyx-hello.rs` the sample app hello (D44), `src/workspaces/` workspaces (D57: `api.rs` endpoints, `reconcile.rs` the reconciler `catalyx-api workspaces`, `store.rs` database `catalyx` via sqlx, `objects.rs` the Kubernetes objects), `src/kube.rs` in-cluster Kubernetes client, `migrations/` the `catalyx` schema |
+| `api/` | Rust/axum API. `src/auth.rs` token + role checks, `src/jwks.rs` key cache, `src/main.rs` routes, `src/gateway.rs` published services + Envoy xDS, `src/keycloak.rs` admin API client (D42), `src/credentials.rs` access tokens (client credentials, D48), `src/bin/catalyx-hello.rs` the sample app hello (D44), `src/workspaces/` workspaces (D57: `api.rs` endpoints, `reconcile.rs` the reconciler `catalyx-api workspaces`, `store.rs` database `catalyx` via sqlx, `objects.rs` the Kubernetes objects), `src/kube.rs` in-cluster Kubernetes client, `src/logging.rs` JSON logs, request ids and the per-request line (D58), `migrations/` the `catalyx` schema |
 | `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` landing page + app shell + panels, `src/ui.tsx` shared UI parts, `src/account.tsx` user menu + Connected systems (D39, D40), `src/credentials.tsx` Access tokens, `src/playground.tsx` Playground with curl (D44), `src/workspaces.tsx` Workspaces, `src/console-workspaces.tsx` Console → Workspaces (D57), `src/preview/` preview screens with sample data (D38), `src/theme.ts` day/night, `src/icons.tsx` SVG icons, `src/styles.css` Vodafone palette |
 | `charts/catalyx/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm), `templates/_gateway.tpl` (Envoy config from `gateway.services`, D41) |
 | `charts/catalyx-litellm/` | LiteLLM, the model gateway (D50, D51): own chart and values file, own PostgreSQL, namespace `ai-platform-poc-litellm`; `scripts/install-litellm.sh <host> <identity host>` installs it (`docs/litellm.md`); admin UI sign-in with Keycloak, group `catalyx-admins` only (D53) |
@@ -116,6 +116,10 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
 - **Sample app hello** (`gateway.hello`, D44): binary `catalyx-hello` in the API image, Deployment/Service
   `catalyx-hello`, published as `hello`; `catalyx-developer` is a composite that includes `svc-hello` `invoke`.
 - **The app offers its private CA** (D45): `ingress.caSecret` key `ca.crt` (only that key, optional) → `/ca.crt`.
+- **Logs = JSON lines on stdout (D58)**, from every component; the platform collects them (no shipper or
+  sidecar in the charts). The API logs one line per request (`catalyx::http`) and every change people make
+  (`catalyx::audit`), answers with `x-request-id`; never tokens, secrets, passwords, query strings or bodies.
+  Levels: `api.logLevel`, `workspaces.logLevel`, `gateway.logLevel`, `keycloak.logLevel`.
 - **Rust error bodies carry `"source":"catalyx-api"`**; tests use it to tell a Rust 401/403 from the ingress controller's.
 
 ## Environment facts (dev laptop)

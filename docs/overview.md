@@ -81,6 +81,7 @@ stone and charcoal tones. It works on small screens.
 | Tests | Install smoke test, API, gateway, identity and browser tests ([development.md](development.md#tests)) |
 | LiteLLM | Installed by its own chart; admin UI sign-in with Keycloak for `catalyx-admins` only; keys and models through its API or UI ([litellm.md](litellm.md)) |
 | Workspaces | Built 2026-12-17, off by default, not yet run on a cluster: notebooks for people and teams from Catalyx, limits from the console enforced by Kubernetes too, volumes per person and team, deletion only with an admin's approval ([workspaces.md](workspaces.md)) |
+| Logs | JSON lines on stdout from every component, one line per API request with a request id (shown with server errors), changes people make as audit lines; ready for the cluster's log collector ([operations.md](operations.md#logs)) |
 | Kubeflow | Installed by its script: notebooks, Pipelines, KServe models (reached only through LiteLLM), dashboard, Keycloak sign-in, on the cluster's own Istio without changing it; an example model without a GPU or the internet ([kubeflow.md](kubeflow.md)) |
 
 ## Where it runs

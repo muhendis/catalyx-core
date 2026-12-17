@@ -235,7 +235,8 @@ Keycloak, and keeps the last ones while the API is unreachable. Details: [gatewa
 | How does the API trust a token? | RS256 signature checked against Keycloak's public keys, fetched from the in-cluster Service `catalyx-keycloak:8080` (cached, refreshed every 5 minutes and when a token names an unknown key) |
 | Who can grant permissions? | Members of group `catalyx-admins`, in the `catalyx` realm's admin console |
 | Who can change Keycloak itself? | The super admin `catalyx-kc-admin` (master realm) |
-| Is every change recorded? | Yes: Keycloak admin events, kept 90 days |
+| Is every change recorded? | Yes: Keycloak admin events, kept 90 days; changes made in Catalyx (published services, access tokens, workspaces) are also log lines with `target` `catalyx::audit`, and the workspaces' in their audit table |
+| What do the logs show of a request? | The API's line: request id, method, route, path without the query string, status, duration, the caller's username and client, why it was refused. Never tokens, secrets, passwords or bodies. The request id comes back in the header `x-request-id`; the web app shows it with server errors ([operations.md](operations.md#logs)) |
 | Where are passwords? | Only in a Secret: `catalyx-secrets`, or your own Secret named in `passwords.existingSecret` |
 | Who can reach the database? | Only Keycloak and the backup job (NetworkPolicy) |
 | Who may call a published service? | Whoever holds the service's Keycloak role `invoke`; the gateway checks the token for the service's audience ([gateway.md](gateway.md)) |
@@ -613,6 +614,7 @@ checks and `helm test`. Kubeflow cannot (it brings CRDs, cluster roles and webho
 | Readiness and liveness checks on every long-running pod; Keycloak also has a startup check | Traffic goes only to pods that are ready; stuck pods restart; a slow Keycloak start is not mistaken for a hang |
 | With `replicas` > 1: a PodDisruptionBudget and spreading over nodes | Node maintenance never takes a component fully down |
 | `values.schema.json` checks every setting; `helm test` checks the running install | Mistakes stop before anything changes; a finished install proves itself |
+| Logs are JSON lines on stdout, one object per line, from every component (API, reconciler, hello, Envoy, nginx, Keycloak, LiteLLM); nothing in the charts collects, ships or keeps them ([operations.md](operations.md#logs), D58) | The cluster's log collector (OpenShift Logging, Loki, Splunk, ...) reads them as it reads any pod, with fields instead of text to parse; where logs go and how long they stay is the platform's choice |
 
 ## All objects at a glance
 

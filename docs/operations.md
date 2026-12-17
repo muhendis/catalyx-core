@@ -123,6 +123,45 @@ the passwords Secret. No Postgres pod, PVC, NetworkPolicy or backup job is creat
 the DBA also makes the database `workspaces.database.name` owned by `workspaces.database.user` on the
 same server (password: `catalyx-database-password`); Catalyx makes its tables itself.
 
+## Logs
+
+Every component writes **one JSON object per line on stdout** (D58). Nothing in the charts collects, ships or
+keeps logs: the cluster's log collector does that for every pod (on OpenShift the Logging operator with a
+`ClusterLogForwarder` to the company's log store or SIEM; elsewhere Loki, Elastic, Splunk, ...), and its
+retention applies. Without one, `oc logs` / `kubectl logs` shows what the pods still have.
+
+| Component | Lines | Level |
+| --- | --- | --- |
+| API `catalyx-api` | `target` `catalyx::http`: one per request (below); `catalyx::audit`: changes people make (services published, approved, removed; access tokens made, renewed, revoked, deleted; every workspace change); `catalyx_api::*`: the rest | `api.logLevel` |
+| Reconciler `catalyx-workspaces` | What it made, grew, repaired or deleted, leadership changes, errors per workspace | `workspaces.logLevel` |
+| Sample app `catalyx-hello` | One per request, like the API | `api.logLevel` |
+| Gateway `catalyx-gateway` | Access log (`target` `envoy.access`): timestamp, method, path, status, `flags` and `detail` (why Envoy refused), service, the token's client (`client`), subject and id, duration, `request_id`, `remote`. Envoy's own log: `target` `envoy.*` | `gateway.logLevel` (its own log; the access log is always on) |
+| Web `catalyx-web` | nginx access log (`target` `nginx.access`): method, path without the query string, status, bytes, `duration_s`, `request_id`, `remote`, `user_agent`. Health checks are not logged | — |
+| Keycloak `catalyx-keycloak` | Keycloak's JSON log; sign-ins and token grants (`loggerName` `org.keycloak.events`, `type="LOGIN"`, `"CLIENT_LOGIN"`, ...) at info, failed ones (`LOGIN_ERROR`, ...) at warn. A few plain lines at start, before Keycloak's logging begins | `keycloak.logLevel` |
+| LiteLLM `catalyx-litellm` | LiteLLM's JSON log (`JSON_LOGS`); prompts and answers are not logged at info | — |
+| PostgreSQL | PostgreSQL's own text lines (its JSON log writes only to files) | — |
+
+The API's line for a request:
+
+```json
+{"timestamp":"2026-12-17T17:40:18.49Z","level":"INFO","message":"request","status":409,"duration_ms":12,
+ "path":"/api/v1/workspaces/dev1/notebooks","remote":"10.1.2.3","target":"catalyx::http",
+ "span":{"request_id":"support-case-42","method":"POST","route":"/api/v1/workspaces/{ws}/notebooks",
+         "user":"dev1","client":"catalyx-web","refused":"limit cpu_per_notebook","name":"request"}}
+```
+
+- **Request id.** Each answer of the API carries `x-request-id`: the caller's own when it is a plain token
+  (letters, digits, `-_.:`, at most 64), otherwise a new one. Every API line written during that request has
+  it in `span.request_id`. The web app shows it with server errors ("reference ..."): search for it.
+- **Levels.** `info` in production. `debug` or `trace` only for a short look at a problem, then back
+  (`helm upgrade ... --set api.logLevel=debug`; the pods restart). A 5xx answer is logged at `warn`.
+- **Never logged:** tokens, secrets, passwords, query strings, request and answer bodies. Logged on purpose,
+  for security: usernames, client IDs, client addresses (`X-Forwarded-For` as the ingress controller set it).
+  Treat the log store like the audit trail: personal data, access limited, retention by your policy.
+- **Useful searches:** `target="catalyx::audit"` (who changed what); `target="catalyx::http" and status>=500`;
+  Keycloak `type="LOGIN_ERROR"` (failed sign-ins); the gateway's `status=429` (rate limits) and `401/403`
+  with `detail`.
+
 ## Metrics
 
 Keycloak serves Prometheus metrics on its management port: Service `catalyx-keycloak-management`,
