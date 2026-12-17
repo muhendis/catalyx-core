@@ -15,7 +15,7 @@ with what is there. Status: built 2026-12-17 and tested in containers (below); n
 | --- | --- | --- |
 | `catalyx-prometheus` | StatefulSet, PVC 50Gi | Scrapes every 30 s, keeps 15 days (at most 45GB). Alert rules (below). No address: Grafana reads it |
 | `catalyx-loki` | StatefulSet, PVC 50Gi | All of Loki in one process, one tenant, logs on the PVC, kept 30 days (the compactor deletes older ones). No address |
-| `catalyx-fluent-bit` | DaemonSet (every node) | Reads the containers' log files of the watched namespaces, adds the pod's namespace, name, container and labels, turns JSON lines into fields, sends them to Loki and to the SIEM outputs |
+| `catalyx-fluent-bit` | DaemonSet (every node) | Reads the containers' log files of the watched namespaces, adds the pod's namespace, name, container and labels, turns JSON lines into fields, sends them to Loki and, when set, to the SIEM (syslog over TLS) |
 | `catalyx-grafana` | Deployment | Dashboards and data sources from Git; sign-in with Keycloak. Address `hosts.grafana` (Ingress) |
 | `catalyx-kube-state-metrics` | Deployment | The state of pods, deployments, volumes, jobs, nodes ... |
 | `catalyx-node-exporter` | DaemonSet (every node) | The node's CPU, memory, disks and network, on port 9110 of the node |
@@ -95,25 +95,49 @@ workspace failing, Fluent Bit unable to deliver. There is no Alertmanager yet: n
 
 ## Send logs to the SIEM
 
-Add the company's SIEM as Fluent Bit outputs in `fluentBit.siemOutputs`
-([outputs](https://docs.fluentbit.io/manual/pipeline/outputs): syslog over TLS, Splunk HEC, HTTP, Kafka, ...).
-Each gets every collected line with its pod's namespace, name and labels. For example, syslog over TLS:
+The chart sends every collected line to the company's SIEM as **syslog (RFC 5424) over TLS** (RFC 5425,
+port 6514), the one form every SIEM receives (QRadar, Splunk, ArcSight, Microsoft Sentinel, Elastic, Wazuh,
+...) (D60). Off until a host is set:
 
-```yaml
-fluentBit:
-  siemOutputs:
-    - name: syslog
-      match: "kube.*"
-      host: siem.example.com
-      port: 6514
-      mode: tls
-      syslog_format: rfc5424
-      syslog_message_key: log
+```bash
+helm upgrade observability charts/catalyx-observability -n ai-platform-poc-observability --reuse-values \
+  --set fluentBit.siem.host=siem.example.com
 ```
 
-Only security-relevant lines: add a Fluent Bit `grep` filter in front, or filter in the SIEM on
-`target = catalyx::audit`, `catalyx::http`, `loggerName = org.keycloak.events` and the gateway's access log
-(`target = envoy.access`).
+If the SIEM's certificate comes from a company CA, put that CA in a Secret first and name it:
+
+```bash
+oc create secret generic catalyx-siem-ca -n ai-platform-poc-observability --from-file=ca.crt=company-ca.pem
+helm upgrade observability charts/catalyx-observability -n ai-platform-poc-observability --reuse-values \
+  --set fluentBit.siem.host=siem.example.com --set fluentBit.siem.caSecret=catalyx-siem-ca
+```
+
+What the SIEM receives, one message per line, for example:
+
+```text
+<14>1 2026-12-17T18:26:14.000000Z worker-1 api ai-platform-poc/catalyx-api-7d9f-abcde catalyx::audit - {"level":"INFO","message":"workspace change","actor":"admin1","action":"deletion.approve",...}
+<12>1 2026-12-17T18:26:14.000000Z worker-1 keycloak ai-platform-poc/catalyx-keycloak-0 org.keycloak.events - {"level":"WARN","loggerName":"org.keycloak.events","message":"type=\"LOGIN_ERROR\", ..."}
+```
+
+| Syslog field | Holds |
+| --- | --- |
+| PRI | Facility user; severity from the line's `level`: error 3, warn 4, info 6, debug and trace 7 (6 when it has none) |
+| TIMESTAMP | When the container wrote the line |
+| HOSTNAME | The node |
+| APP-NAME | The container (`api`, `keycloak`, `envoy`, `nginx`, ...) |
+| PROCID | `<namespace>/<pod>` |
+| MSGID | The line's `target` or `loggerName`: `catalyx::audit` (changes people make), `catalyx::http` (API requests), `envoy.access` (gateway), `nginx.access` (web), `org.keycloak.events` (sign-ins), `-` for others |
+| MSG | The line exactly as the app wrote it: JSON for every Catalyx component (D58), text for a few (PostgreSQL) |
+
+For security use cases, filter in the SIEM on MSGID; every line is sent, so nothing is lost if the
+interest changes. Settings in `fluentBit.siem`: `port`, `mode` (`tls`, or `tcp` / `udp` in clear text inside
+a trusted network only), `tlsVerify` (on), `maxSize` (8192 bytes: a longer line is cut), `bufferSize` (1G
+per node kept while the SIEM cannot be reached; beyond that the oldest lines go). A SIEM that is down raises
+the alert *LogsNotDelivered* for output `siem`.
+
+Another product's own protocol (Splunk HEC, Kafka, HTTP): add it as a Fluent Bit output in
+`fluentBit.extraOutputs` ([outputs](https://docs.fluentbit.io/manual/pipeline/outputs)), with
+`match: "kube.*"`; it gets what Loki gets (the line's fields and the pod's metadata).
 
 ## Security
 
@@ -149,7 +173,9 @@ accepts all 33 objects; each account has the rights it needs and no more (15 che
 arbitrary UID with a read-only root file system and provisions both data sources and the three dashboards;
 Fluent Bit reads log files in the kubelet's format with only its own ServiceAccount, sends the 7 Catalyx lines
 with their app, container and pod, and leaves out another namespace and Istio's proxies; JSON lines become
-fields; a request id is found; every Loki panel of the dashboards returns data through Grafana. Prometheus's
+fields; a request id is found; every Loki panel of the dashboards returns data through Grafana; a SIEM
+receiver over TLS (certificate from a test company CA) gets the same 7 lines as RFC 5424 syslog with the
+right header and the line as written, and nothing of the other namespace or Istio. Prometheus's
 configuration and rules pass `promtool`, Loki's `-verify-config`, Fluent Bit's `--dry-run`. Not tested here:
 scraping real kubelets and pods, node-exporter on a node, the Keycloak sign-in: `helm test` and a first look
 on the cluster do that.

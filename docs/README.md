@@ -15,6 +15,7 @@
 | [observability.md](observability.md) | Install the platform's monitoring (Prometheus, Loki, Fluent Bit, Grafana), use its dashboards and logs, send logs to the SIEM |
 | [operations.md](operations.md) | Change passwords, back up and restore, use a company database, logs and metrics |
 | [development.md](development.md) | Build, run and test it; find your way around the repository; web UI rules |
+| [todo.md](todo.md) | See what is built but not yet on the cluster, the decisions waiting, and what comes next |
 | [decisions.md](decisions.md) | Know why things are built the way they are |
 | [versions.md](versions.md) | See the exact version of every component |
 
