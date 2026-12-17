@@ -12,7 +12,7 @@ this order; each needs only the ones above it. What runs where, and which namesp
 | 2 | LiteLLM | `ai-platform-poc-litellm` | `addons/litellm/install.sh` ([litellm.md](litellm.md)) | Namespace admin |
 | 3 | Observability | `ai-platform-poc-observability` | `helm upgrade --install observability` ([observability.md](observability.md)) | Cluster admin |
 | 4 | Kubeflow, and the model-serving namespace | `kubeflow`, `oauth2-proxy`, `ai-platform-poc-models` | `addons/kubeflow/install.sh plan`, then `apply` ([kubeflow.md](kubeflow.md)) | Cluster admin |
-| 5 | Workspaces | `ai-platform-poc-u-*`, `ai-platform-poc-ws-*` (made by Catalyx) | Step 1 again with `--set workspaces.enabled=true` ([below](#3-install), [workspaces.md](workspaces.md)) | Namespace admin (the cluster rights came with step 4) |
+| 5 | Workspaces | `ai-platform-poc-u-*`, `ai-platform-poc-ws-*` (made by Catalyx) | Step 1 again with `--set workspaces.enabled=true` ([below](#4-install), [workspaces.md](workspaces.md)) | Namespace admin (the cluster rights came with step 4) |
 | 6 | Models | `ai-platform-poc-models` | An `InferenceService`, then registered in LiteLLM ([kubeflow.md](kubeflow.md#12-serve-a-first-model-and-give-it-to-litellm)) | Contributor of the profile |
 
 2, 3 and 4 can go in any order after 1. Each of our namespaces refuses incoming connections that are not
@@ -93,7 +93,26 @@ What the cluster must allow (usual defaults; ask the cluster admins if a check f
 
 See the builds: `oc get builds`, `oc logs -f build/<name>`, `oc get istag`.
 
-### 3. Install
+### 3. The router's CA (once per namespace)
+
+The router's certificate is signed by a CA that machines do not trust by default (the ingress operator's own
+CA, or a company CA). Put that CA in Secret `catalyx-ingress-tls`, key `ca.crt`: the app then offers it at
+`/ca.crt` beside the Playground's curl (`ingress.caSecret`, D45), and the tests use it to reach the addresses.
+
+```bash
+oc -n openshift-config-managed get configmap default-ingress-cert -o jsonpath='{.data.ca-bundle\.crt}' > ~/router-ca.crt
+curl --cacert ~/router-ca.crt -s https://id-ai-platform-poc.$APPS/ -o /dev/null -w '%{http_code}\n'   # a code, not curl: (60)
+oc -n $CATALYX_NAMESPACE create secret generic catalyx-ingress-tls --from-file=ca.crt=$HOME/router-ca.crt
+```
+
+`default-ingress-cert` holds the CA of the router's default certificate; every signed-in user may read it.
+If the curl still fails with `(60)`, the certificate comes from a company chain the bundle lacks: ask the
+cluster admins for the company root CA and put that file in the Secret instead
+(`openssl s_client -connect id-ai-platform-poc.$APPS:443 -showcerts </dev/null | grep -E "s:|i:"` shows who
+signed it). The Secret holds only a public CA certificate. When the CA changes, replace the Secret and run
+`oc -n $CATALYX_NAMESPACE rollout restart deploy/catalyx-web`.
+
+### 4. Install
 
 ```bash
 helm upgrade --install catalyx core/chart -n $CATALYX_NAMESPACE \
@@ -122,11 +141,11 @@ that makes the database `catalyx`. Once it is accepted on the cluster, the switc
 automated tests need it). Without built images, replace the `imageRegistry` line with
 `--set api.enabled=false --set web.enabled=false` to install only Keycloak and PostgreSQL.
 
-### 4. Check
+### 5. Check
 
 ```bash
 helm test catalyx -n $CATALYX_NAMESPACE
-core/tests/acceptance/identity.sh        # CA_CERT=<file> if the router certificate is not publicly trusted
+core/tests/acceptance/identity.sh        # trusts the CA of step 3 (or CA_CERT=<file>)
 core/tests/acceptance/api.sh             # every 401 must come from the API
 core/tests/acceptance/gateway.sh         # the gateway, hello, access tokens (waits up to 5 min for the owner check)
 core/tests/e2e/run.sh                    # browser tests
@@ -140,17 +159,13 @@ Keycloak's port 8080, which is open to every namespace. A pod that stays not rea
 sign-in that hangs, points at a missing rule: `oc describe networkpolicy` and the contracts table in
 [architecture.md](architecture.md#contracts-between-namespaces).
 
-The router's certificate: if it comes from a company CA that machines do not trust by default, create Secret
-`catalyx-ingress-tls` with that CA in key `ca.crt` (nothing else is needed in it); the app then offers it at
-`/ca.crt` beside the Playground's curl (`ingress.caSecret`, D45).
-
 ## Upgrading an install from before 2026-12-17
 
 What changes for a platform installed before 2026-12-17. Nothing is deleted without being asked.
 
 1. **NetworkPolicies (D65).** The next `helm upgrade` of Catalyx, `addons/litellm/install.sh` and the
    observability chart adds `catalyx-default-deny` and the rules beside it in their namespaces. Then the
-   checks of step 4 above, and a model call through LiteLLM.
+   checks of step 5 above, and a model call through LiteLLM.
 2. **Models move to `ai-platform-poc-models` (D64).** `addons/kubeflow/install.sh plan`, then `apply`: it
    makes the new namespace, lists the old profile `ai-platform-poc-kubeflow` with what is still in it,
    and deletes it only when you type its name. Move the models first:

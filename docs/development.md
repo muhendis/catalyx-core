@@ -45,7 +45,7 @@ Changes are tried on the OpenShift test cluster, where the owner runs every clus
 | Command | Does |
 | --- | --- |
 | `core/scripts/build-openshift.sh` | Build the API and web images of the commit inside OpenShift; write their tags into `values.yaml` |
-| `helm upgrade --install catalyx core/chart -n ai-platform-poc ... --set testUsers=true` | The install command with the cluster's addresses and registry ([openshift.md](openshift.md#3-install)) |
+| `helm upgrade --install catalyx core/chart -n ai-platform-poc ... --set testUsers=true` | The install command with the cluster's addresses and registry ([openshift.md](openshift.md#4-install)) |
 | `helm test catalyx -n ai-platform-poc` | The smoke test from inside the cluster |
 | `core/tests/acceptance/api.sh`, `core/tests/acceptance/gateway.sh` | API and gateway acceptance tests; `--skip-expiry` (both) and `--skip-owner` (gateway) leave out the 18 s of the expired-token tests and up to 5 minutes of the access tokens' owner check |
 | `core/tests/e2e/run.sh` | Browser tests |

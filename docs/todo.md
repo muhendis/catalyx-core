@@ -9,6 +9,8 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 
 - [ ] Before any script: `export CATALYX_NAMESPACE=ai-platform-poc` (D69: every script and test reads it, none
       has a default; [openshift.md](openshift.md#1-log-in)).
+- [x] The router's CA in Secret `catalyx-ingress-tls` (2026-12-18; [openshift.md](openshift.md#3-the-routers-ca-once-per-namespace)):
+      the tests and the Playground's `/ca.crt` trust the addresses with it.
 - [ ] `git pull`, then `core/scripts/build-openshift.sh`: the API and web images at the current commit (logs D58,
       workspaces D57). The chart still pins `catalyx-api/web:cf16fbfa52b9`; commit the new tag in
       `core/chart/values.yaml` afterwards.

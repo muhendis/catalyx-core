@@ -17,3 +17,13 @@ if [ -z "${CA_CERT:-}" ]; then
   if [ -n "$ca" ]; then CA_CERT="$(mktemp)"; printf '%s\n' "$ca" >"$CA_CERT"; fi
 fi
 export APP_URL ID_URL ENVIRONMENT CATALYX_TEST_PASSWORD CA_CERT
+
+# Stop with one clear message, not a FAIL per check, when this machine does not trust the address.
+tls_args=(); [ -n "${CA_CERT:-}" ] && tls_args=(--cacert "$CA_CERT")
+curl -s -o /dev/null --max-time 20 "${tls_args[@]}" "$ID_URL/" ; rc=$?
+if [ "$rc" = 60 ] || [ "$rc" = 77 ]; then
+  echo "This machine does not trust the certificate of $ID_URL (curl exit $rc)." >&2
+  echo "Put the router's CA in Secret catalyx-ingress-tls (key ca.crt) in $NAMESPACE, or pass CA_CERT=<file>:" >&2
+  echo "docs/openshift.md, step 3 \"The router's CA\"." >&2
+  exit 2
+fi
