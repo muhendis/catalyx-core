@@ -23,8 +23,8 @@
    "title": "API requests by status",
    "type": "timeseries",
    "datasource": {
-    "type": "loki",
-    "uid": "loki"
+    "type": "prometheus",
+    "uid": "prometheus"
    },
    "gridPos": {
     "x": 0,
@@ -34,17 +34,24 @@
    },
    "targets": [
     {
-     "expr": "sum by (status) (count_over_time({namespace=\"ai-platform-poc\", app=\"catalyx-api\"} | json | target=\"catalyx::http\" [$__auto]))",
-     "queryType": "range",
+     "expr": "sum by (status) (rate(catalyx_http_requests_total{namespace=\"ai-platform-poc\", app=\"catalyx-api\"}[5m]))",
+     "range": true,
+     "instant": false,
      "legendFormat": "{{status}}",
      "refId": "A",
      "datasource": {
-      "type": "loki",
-      "uid": "loki"
+      "type": "prometheus",
+      "uid": "prometheus"
      }
     }
    ],
-   "description": "One log line per API request (target catalyx::http)."
+   "description": "Requests the API answered a second, by status (catalyx_http_requests_total, D62).",
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    },
+    "overrides": []
+   }
   },
   {
    "id": 2,
@@ -86,11 +93,11 @@
   },
   {
    "id": 3,
-   "title": "API slowest requests (p95, ms)",
+   "title": "API slowest routes (p95)",
    "type": "timeseries",
    "datasource": {
-    "type": "loki",
-    "uid": "loki"
+    "type": "prometheus",
+    "uid": "prometheus"
    },
    "gridPos": {
     "x": 0,
@@ -100,22 +107,24 @@
    },
    "targets": [
     {
-     "expr": "quantile_over_time(0.95, {namespace=\"ai-platform-poc\", app=\"catalyx-api\"} | json | target=\"catalyx::http\" | unwrap duration_ms [$__auto]) by (span_route)",
-     "queryType": "range",
-     "legendFormat": "{{span_route}}",
+     "expr": "histogram_quantile(0.95, sum by (le, route) (rate(catalyx_http_request_duration_seconds_bucket{namespace=\"ai-platform-poc\", app=\"catalyx-api\"}[5m])))",
+     "range": true,
+     "instant": false,
+     "legendFormat": "{{route}}",
      "refId": "A",
      "datasource": {
-      "type": "loki",
-      "uid": "loki"
+      "type": "prometheus",
+      "uid": "prometheus"
      }
     }
    ],
    "fieldConfig": {
     "defaults": {
-     "unit": "ms"
+     "unit": "s"
     },
     "overrides": []
-   }
+   },
+   "description": "95% of the requests to each route were answered within this time (catalyx_http_request_duration_seconds, D62)."
   },
   {
    "id": 4,
@@ -260,7 +269,7 @@
      }
     }
    ],
-   "description": "Decide in Console \u2192 Workspaces \u2192 Awaiting deletion."
+   "description": "Decide in Console → Workspaces → Awaiting deletion."
   },
   {
    "id": 9,

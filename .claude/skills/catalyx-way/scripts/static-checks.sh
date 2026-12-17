@@ -131,6 +131,14 @@ if out="$(docker run --rm -v "$CHECK_DIR/rules:/r:ro" -w /r --entrypoint promtoo
   && tout="$(docker run --rm -v "$CHECK_DIR/rules:/r:ro" -w /r --entrypoint promtool "$pimg" test rules rules-test.yaml 2>&1)"; then
   ok "alert rules valid and unit-tested ($(grep -o '[0-9]* rules' <<<"$out"), $(grep -c '^  - name:' "$ROOT/tests/observability/rules-test.yaml") cases)"
 else bad "alert rules"; printf '%s\n' "$out" "${tout:-}" | tail -12; fi
+# Every Prometheus query of the dashboards parses (as recording rules, the variables filled in).
+jq -r '[.. | objects | select(.datasource?.uid=="prometheus" and has("expr")) | .expr] | .[]' "$OCHART"/files/dashboards/*.json \
+  | sed 's/\$namespace/ai-platform-poc/g' \
+  | python3 -c 'import sys,yaml; e=[l.strip() for l in sys.stdin if l.strip()]; print(yaml.safe_dump({"groups":[{"name":"dashboards","rules":[{"record":f"dashboard:q{i}","expr":x} for i,x in enumerate(e)]}]}))' \
+  > "$CHECK_DIR/rules/dashboards.yaml"
+if out="$(docker run --rm -v "$CHECK_DIR/rules:/r:ro" -w /r --entrypoint promtool "$pimg" check rules dashboards.yaml 2>&1)"; then
+  ok "dashboards' Prometheus queries parse ($(grep -o '[0-9]* rules' <<<"$out" | cut -d' ' -f1))"
+else bad "dashboards' Prometheus queries"; printf '%s\n' "$out" | tail -6; fi
 if out="$(bash "$ROOT/tests/observability/pipeline.sh" 2>&1)"; then ok "pipeline in containers ($(tail -1 <<<"$out"))"
 else bad "pipeline in containers"; printf '%s\n' "$out" | grep -v '^  ok' | tail -12; fi
 echo "== platform/kubeflow (only with the upstream manifests in platform/upstream: install-kubeflow.sh plan fetches them)"

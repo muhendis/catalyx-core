@@ -38,6 +38,20 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "{{ $labels.node }} has less than 10% memory available"
+      # More than 5% of the API's answers are server errors (5xx) for 10 minutes, and at least a few of
+      # them (more than 3 in 5 minutes), so one failed request at a quiet hour does not count.
+      - alert: ApiServerErrors
+        expr: |
+          (
+            sum by (namespace) (rate(catalyx_http_requests_total{app="catalyx-api", status=~"5.."}[5m]))
+              / sum by (namespace) (rate(catalyx_http_requests_total{app="catalyx-api"}[5m]))
+            > 0.05
+          )
+          and sum by (namespace) (increase(catalyx_http_requests_total{app="catalyx-api", status=~"5.."}[5m])) > 3
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the API's answers in {{ $labels.namespace }} are server errors; Grafana → Catalyx logs, app catalyx-api"
   - name: catalyx-workspaces
     rules:
       - alert: WorkspacesReconcilerStalled
