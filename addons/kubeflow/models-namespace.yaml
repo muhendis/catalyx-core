@@ -25,6 +25,21 @@ spec:
     count/notebooks.kubeflow.org: "0"
     count/workflows.argoproj.io: "0"
 ---
+# Prometheus (addons/observability, D59) reads the metrics of the models' Istio proxies, port 15020 only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: catalyx-metrics-from-prometheus, namespace: __CATALYX_NAMESPACE__-models, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
+spec:
+  podSelector:
+    matchExpressions: [ { key: serving.kserve.io/inferenceservice, operator: Exists } ]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: __CATALYX_NAMESPACE__-observability } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: catalyx-prometheus } }
+      ports:
+        - { protocol: TCP, port: 15020 }
+---
 # LiteLLM has no Istio proxy, so Istio cannot name it: the AuthorizationPolicy admits any caller to a
 # model's pods (Kubeflow's own policies here admit only Kubeflow's gateway), and the NetworkPolicy lets
 # only pods in LiteLLM's namespace connect.

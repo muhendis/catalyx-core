@@ -1,0 +1,20 @@
+# Prometheus (addons/observability, D59) reads the metrics of Istio's proxies here: port 15020, where
+# Istio's agent serves the proxy's and the app's metrics (the pods' prometheus.io annotations point at it).
+# Kubeflow's own NetworkPolicies admit only this namespace and istio-system; this one adds Prometheus, on
+# that port only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalyx-metrics-from-prometheus
+  namespace: kubeflow
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: __CATALYX_NAMESPACE__-observability }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: catalyx-prometheus }
+      ports:
+        - { protocol: TCP, port: 15020 }

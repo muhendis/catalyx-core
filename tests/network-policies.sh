@@ -21,8 +21,8 @@ for _ in $(seq 1 90); do k get --raw /readyz >/dev/null 2>&1 && break; sleep 2; 
 for _ in $(seq 1 60); do k -n kube-system get sa default >/dev/null 2>&1 && break; sleep 2; done
 k get --raw /readyz >/dev/null 2>&1 || { echo "K3s did not start"; exit 2; }
 
-CORE=ai-platform-poc; LLM=ai-platform-poc-litellm; OBS=ai-platform-poc-observability; MOD=ai-platform-poc-models
-for ns in $CORE $LLM $OBS $MOD elsewhere; do k create namespace $ns >/dev/null; done
+CORE=ai-platform-poc; LLM=ai-platform-poc-litellm; OBS=ai-platform-poc-observability; MOD=ai-platform-poc-models; KF=kubeflow
+for ns in $CORE $LLM $OBS $MOD $KF elsewhere; do k create namespace $ns >/dev/null; done
 
 # The policies, as the charts render them (workspaces on: the most rules) and as addons/kubeflow/install.sh applies them.
 only_netpol() { python3 -I -c '
@@ -36,8 +36,16 @@ helm template litellm "$ROOT/addons/litellm/chart" -n $LLM --set hosts.litellm=l
 helm template observability "$ROOT/addons/observability/chart" -n $OBS --set hosts.grafana=grafana.example.com \
   --set hosts.identity=id.example.com | only_netpol > "$W/obs.yaml"
 sed s/__CATALYX_NAMESPACE__/$CORE/g "$ROOT/addons/kubeflow/models-namespace.yaml" | only_netpol > "$W/models.yaml"
+# Kubeflow's namespace: Kubeflow's own policies admit only the namespace itself (stand-in below), and ours
+# (overlay/monitoring.yaml) adds Prometheus on Istio's metrics port.
+{ sed s/__CATALYX_NAMESPACE__/$CORE/g "$ROOT/addons/kubeflow/overlay/monitoring.yaml"; printf -- '---\n%s\n' \
+  'apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-allow-same-namespace, namespace: kubeflow }
+spec: { podSelector: {}, policyTypes: [Ingress], ingress: [ { from: [ { podSelector: {} } ] } ] }'; } | only_netpol > "$W/kubeflow.yaml"
 k -n $CORE apply -f - < "$W/core.yaml" >/dev/null && k -n $LLM apply -f - < "$W/litellm.yaml" >/dev/null &&
-  k -n $OBS apply -f - < "$W/obs.yaml" >/dev/null && k -n $MOD apply -f - < "$W/models.yaml" >/dev/null || exit 2
+  k -n $OBS apply -f - < "$W/obs.yaml" >/dev/null && k -n $MOD apply -f - < "$W/models.yaml" >/dev/null &&
+  k -n $KF apply -f - < "$W/kubeflow.yaml" >/dev/null || exit 2
 echo "policies: $(k get networkpolicy -A --no-headers | wc -l) (core $(grep -c '^kind:' "$W/core.yaml"), litellm $(grep -c '^kind:' "$W/litellm.yaml"), observability $(grep -c '^kind:' "$W/obs.yaml"), models $(grep -c '^kind:' "$W/models.yaml"))"
 
 # pod <namespace> <name> <label key=value> <port>...: a stand-in that answers HTTP on each port.
@@ -65,7 +73,8 @@ pod $OBS  prometheus app.kubernetes.io/name=catalyx-prometheus,app.kubernetes.io
 pod $OBS  loki       app.kubernetes.io/name=catalyx-loki,app.kubernetes.io/part-of=catalyx-observability       3100
 pod $OBS  ksm        app.kubernetes.io/name=catalyx-kube-state-metrics,app.kubernetes.io/part-of=catalyx-observability 8080 8081
 pod $OBS  fluentbit  app.kubernetes.io/name=catalyx-fluent-bit,app.kubernetes.io/part-of=catalyx-observability 2020
-pod $MOD  model      serving.kserve.io/inferenceservice=m      8080
+pod $MOD  model      serving.kserve.io/inferenceservice=m      8080 15020
+pod $KF   kfapp      app=centraldashboard 8082 15020
 # Another team's pods in the Catalyx namespace (GitLab on the test cluster): our policies leave them alone (D70).
 pod $CORE gitlab     app=gitlab 8080
 pod $CORE gitlab2    app=gitlab
@@ -145,5 +154,13 @@ expect allow $LLM/litellm $MOD/model 8080
 expect deny  $OUT $MOD/model 8080
 expect deny  $CORE/api $MOD/model 8080
 expect deny  $OBS/grafana $MOD/model 8080
+echo "== Prometheus reads Istio's proxies (15020) in the models' and Kubeflow's namespaces, nothing else there"
+expect allow $OBS/prometheus $MOD/model 15020
+expect deny  $OBS/prometheus $MOD/model 8080
+expect deny  $OBS/grafana $MOD/model 15020
+expect allow $OBS/prometheus $KF/kfapp 15020
+expect deny  $OBS/prometheus $KF/kfapp 8082
+expect deny  $OBS/grafana $KF/kfapp 15020
+expect deny  $OUT $KF/kfapp 15020
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

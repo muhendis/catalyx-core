@@ -64,6 +64,7 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 | Retention and disk | Metrics 15 days / 50Gi, logs 30 days / 50Gi to start; the PVC sizes are fixed at the first install |
 | Workspaces plan sizes | The defaults in the console; four eyes stays off for the POC |
 | Who else may look at Grafana | Only `catalyx-admins` for now; a read-only group later through `keycloak.viewerGroup` |
+| GitLab runs in `ai-platform-poc`, the Catalyx namespace | Move it to a namespace of its own (one tool, one namespace, D64). Until then our policies and scrapes leave it alone (D70), but its logs go into our Loki and the SIEM, and its pods count in the pod alerts (`PodRestarting`, `PodNotReady`) |
 
 ## Questions for the platform and security teams
 

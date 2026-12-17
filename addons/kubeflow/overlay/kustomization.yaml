@@ -35,6 +35,7 @@ resources:
   - ../upstream/applications/kserve/kserve                            # KServe 0.15 (D56)
   - ../upstream/applications/kserve/models-web-app/overlays/kubeflow  # its UI, /kserve-endpoints/
   - gateway.yaml
+  - monitoring.yaml  # Prometheus reads the Istio proxies' metrics (port 15020)
   - istio-auth.yaml
   - istio-cni.yaml
   - openshift-scc.yaml

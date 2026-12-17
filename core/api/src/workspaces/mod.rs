@@ -198,6 +198,8 @@ pub struct WsConfig {
     pub kubeflow_url: String,
     /// LiteLLM's namespace: the only one that reaches a team's models.
     pub litellm_namespace: String,
+    /// The observability namespace: its Prometheus reads the models' Istio proxies (port 15020).
+    pub observability_namespace: String,
     /// Kubeflow's gateway identity, as in addons/kubeflow/overlay (ISTIO_INGRESS_GATEWAY_PRINCIPAL).
     pub gateway_principal: String,
     pub reconcile_seconds: u64,
@@ -210,6 +212,7 @@ impl WsConfig {
         Ok(Self {
             // The platform's namespaces all follow the one Catalyx is installed in (D69).
             litellm_namespace: format!("{release_namespace}-litellm"),
+            observability_namespace: format!("{release_namespace}-observability"),
             release_namespace,
             kubeflow_url: get("CATALYX_KUBEFLOW_URL", "").trim_end_matches('/').to_string(),
             gateway_principal: get("CATALYX_KUBEFLOW_GATEWAY_PRINCIPAL", "cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway"),

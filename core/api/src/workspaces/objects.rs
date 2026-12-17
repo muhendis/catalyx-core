@@ -180,6 +180,21 @@ pub fn workspace_objects(
                 "ingress": [ { "from": [ { "namespaceSelector": { "matchLabels": { "kubernetes.io/metadata.name": cfg.litellm_namespace } } } ] } ],
             },
         }));
+        // Prometheus reads the models' Istio proxies, port 15020 only (as in addons/kubeflow/models-namespace.yaml).
+        namespaced.push(json!({
+            "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": meta("catalyx-metrics-from-prometheus"),
+            "spec": {
+                "podSelector": { "matchExpressions": [ { "key": "serving.kserve.io/inferenceservice", "operator": "Exists" } ] },
+                "policyTypes": ["Ingress"],
+                "ingress": [ {
+                    "from": [ {
+                        "namespaceSelector": { "matchLabels": { "kubernetes.io/metadata.name": cfg.observability_namespace } },
+                        "podSelector": { "matchLabels": { "app.kubernetes.io/name": "catalyx-prometheus" } },
+                    } ],
+                    "ports": [ { "protocol": "TCP", "port": 15020 } ],
+                } ],
+            },
+        }));
     }
     for b in bindings {
         let name = kfam_name(&b.email, b.role);
@@ -380,6 +395,7 @@ mod tests {
             release_namespace: "ai-platform-poc".into(),
             kubeflow_url: "https://kf.example.com".into(),
             litellm_namespace: "ai-platform-poc-litellm".into(),
+            observability_namespace: "ai-platform-poc-observability".into(),
             gateway_principal: "cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway".into(),
             reconcile_seconds: 30,
         }
@@ -429,6 +445,9 @@ mod tests {
         assert_eq!(o.namespace["metadata"]["annotations"]["catalyx.io/images"], "j:1,c:1", "disabled images are not allowed");
         let names: Vec<&str> = o.namespaced.iter().map(|v| v["metadata"]["name"].as_str().unwrap()).collect();
         assert!(names.contains(&"catalyx-models-from-litellm"));
+        let metrics = o.namespaced.iter().find(|v| v["metadata"]["name"] == "catalyx-metrics-from-prometheus").unwrap();
+        assert_eq!(metrics["spec"]["ingress"][0]["from"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"], "ai-platform-poc-observability");
+        assert_eq!(metrics["spec"]["ingress"][0]["ports"][0]["port"], 15020);
         assert!(names.contains(&"user-ayse-x-io-clusterrole-edit"));
         let ap = o.namespaced.iter().find(|v| v["kind"] == "AuthorizationPolicy" && v["metadata"]["name"] == "user-ali-x-io-clusterrole-admin").unwrap();
         assert_eq!(ap["spec"]["rules"][0]["when"][0]["values"][0], "ali@x.io");

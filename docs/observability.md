@@ -32,7 +32,7 @@ neither scraped nor collected. Istio's proxy logs are left out (`logs.excludePat
 | How full each volume is (Postgres, homes, team volumes, Loki, Prometheus) | The kubelets (`kubelet_volume_stats_*`) |
 | Pods, restarts, deployments, jobs, PVCs | kube-state-metrics |
 | Nodes | node-exporter |
-| The API and hello (requests by route and status, durations, D62), Keycloak, the API gateway (Envoy), the workspaces reconciler, Loki, Grafana, Fluent Bit, Prometheus, Istio's proxies in Kubeflow | Pods with the annotations `prometheus.io/scrape`, `port`, `path` (core/chart sets them) |
+| The API and hello (requests by route and status, durations, D62), Keycloak, the API gateway (Envoy), the workspaces reconciler, Loki, Grafana, Fluent Bit, Prometheus, Istio's proxies in Kubeflow | Pods with the annotations `prometheus.io/scrape`, `port`, `path` (core/chart sets them). In the Catalyx namespace only our own pods (`app.kubernetes.io/part-of: catalyx`, D70), not other teams' pods that share it; Istio's proxies on port 15020, which `catalyx-metrics-from-prometheus` opens to Prometheus in `kubeflow`, the models' namespace and team workspaces |
 
 | Logs | Fields |
 | --- | --- |
