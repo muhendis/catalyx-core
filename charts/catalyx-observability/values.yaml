@@ -89,17 +89,25 @@ fluentBit:
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
-  # The company's SIEM: Fluent Bit outputs (https://docs.fluentbit.io/manual/pipeline/outputs), each a
-  # map as in Fluent Bit's YAML config, e.g. syslog over TLS, Splunk HEC, HTTP or Kafka. Every collected
-  # line goes to each of them unless it has its own match. Empty = Loki only.
-  siemOutputs: []
-  # - name: syslog
-  #   match: "kube.*"
-  #   host: siem.example.com
-  #   port: 6514
-  #   mode: tls
-  #   syslog_format: rfc5424
-  #   syslog_message_key: log
+  # The company's SIEM gets every collected line as syslog (RFC 5424) over TLS (RFC 5425), the form every
+  # SIEM receives (QRadar, Splunk, ArcSight, Sentinel, Elastic, Wazuh, ...). host "" = off (Loki only).
+  # The message is the line as the app wrote it (JSON for Catalyx, D58); the header carries the node
+  # (HOSTNAME), the container (APP-NAME), <namespace>/<pod> (PROCID), the line's target or logger (MSGID,
+  # e.g. catalyx::audit, envoy.access, org.keycloak.events) and its level as the severity.
+  siem:
+    host: ""              # the SIEM's syslog receiver, e.g. siem.example.com
+    port: 6514            # syslog over TLS
+    mode: tls             # tls | tcp | udp (tcp and udp send in clear text: only inside a trusted network)
+    tlsVerify: true       # check the SIEM's certificate and its name
+    caSecret: ""          # Secret in this namespace with key ca.crt, the CA of the SIEM's certificate (a
+                          # company CA); "" = the public CAs of the image
+    maxSize: 8192         # longest message in bytes; a longer line is cut (receivers take 2048 at least,
+                          # RFC 5425 asks for 8192)
+    bufferSize: 1G        # lines kept on each node while the SIEM cannot be reached; beyond it the oldest go
+  # More Fluent Bit outputs (https://docs.fluentbit.io/manual/pipeline/outputs), each a map as in Fluent
+  # Bit's YAML config, e.g. Splunk HEC or Kafka. With match "kube.*" they get what Loki gets: the line's
+  # fields and the pod's metadata under "kubernetes". Empty = none.
+  extraOutputs: []
 
 # Grafana: dashboards and data sources come from this chart (Git), nothing is kept in Grafana itself.
 grafana:

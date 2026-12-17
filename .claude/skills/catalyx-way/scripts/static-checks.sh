@@ -111,7 +111,11 @@ oexpect_fail "a missing hostname"
 oexpect_fail "a placeholder hostname"   --set 'hosts.grafana=grafana.<apps-domain>'
 oexpect_fail "node-exporter on 9100 (taken by other exporters)" "${OSET[@]}" --set nodeExporter.port=9100
 oexpect_fail "an unknown top-level key" "${OSET[@]}" --set replicaz=2
-oexpect_fail "a SIEM output without a name" "${OSET[@]}" --set 'fluentBit.siemOutputs[0].host=siem.example.com'
+oexpect_fail "an extra output without a name" "${OSET[@]}" --set 'fluentBit.extraOutputs[0].host=siem.example.com'
+oexpect_fail "a SIEM mode other than tls, tcp, udp" "${OSET[@]}" --set fluentBit.siem.host=siem.example.com --set fluentBit.siem.mode=http
+if grep -q 'rewrite_tag\|name: syslog' <<<"$orendered"; then bad "SIEM off by default"; else ok "SIEM off by default (no copy, no syslog output)"; fi
+osiem="$(helm template observability "$OCHART" -n ai-platform-poc-observability "${OSET[@]}" --set fluentBit.siem.host=siem.example.com 2>&1)"
+if grep -q 'tls.verify: on' <<<"$osiem" && grep -q 'mode: tls' <<<"$osiem"; then ok "SIEM over TLS with the certificate checked by default"; else bad "SIEM over TLS with the certificate checked by default"; fi
 okinds="$(printf '%s\n' "$orendered" | awk '/^kind:/{print $2}' | sort -u | tr '\n' ' ')"
 oodd=""; for k in $okinds; do [[ " $std ServiceAccount ClusterRole ClusterRoleBinding RoleBinding DaemonSet " == *" $k "* ]] || oodd="$oodd $k"; done
 [ -z "$oodd" ] && ok "standard kinds only, no CRDs ($okinds)" || bad "non-standard kinds:$oodd"

@@ -74,16 +74,26 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 30
             failureThreshold: 4
+          env:
+            - name: NODE_NAME   # the SIEM's HOSTNAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
           resources: {{- toYaml .Values.fluentBit.resources | nindent 12 }}
           volumeMounts:
             - { name: config, mountPath: /fluent-bit/etc, readOnly: true }
             - { name: varlog, mountPath: /var/log, readOnly: true }
+            {{- if .Values.fluentBit.siem.caSecret }}
+            - { name: siem-ca, mountPath: /etc/catalyx-siem, readOnly: true }
+            {{- end }}
             - { name: state, mountPath: /var/lib/catalyx-fluent-bit }
       volumes:
         - name: config
           configMap: { name: catalyx-fluent-bit }
         - name: varlog
           hostPath: { path: /var/log, type: Directory }
+        {{- with .Values.fluentBit.siem.caSecret }}
+        - name: siem-ca
+          secret: { secretName: {{ . }}, items: [{ key: ca.crt, path: ca.crt }] }
+        {{- end }}
         # Where each file was read up to, and lines waiting for Loki: kept on the node, so a restart or a
         # Loki outage loses nothing.
         - name: state
@@ -120,6 +130,33 @@ pipeline:
       refresh_interval: 10
       rotate_wait: 30
   filters:
+    {{- if .Values.fluentBit.siem.host }}
+    # A copy of each line as the app wrote it, for the SIEM (tag siem.kube...), before it becomes fields.
+    - name: rewrite_tag
+      match: kube.*
+      rule: "$log .* siem.$TAG true"
+      emitter_name: siem_copy
+      emitter_storage.type: filesystem
+      emitter_mem_buf_limit: 16M
+    # The syslog header from the file's name (<pod>_<namespace>_<container>-<id>.log) and the line itself.
+    - name: lua
+      match: siem.*
+      call: siem
+      code: |
+        local node = os.getenv("NODE_NAME") or "-"
+        local severity = { EMERG = 0, FATAL = 2, CRITICAL = 2, ERROR = 3, ERR = 3, WARN = 4, WARNING = 4,
+                           NOTICE = 5, INFO = 6, DEBUG = 7, TRACE = 7 }
+        function siem(tag, ts, r)
+          local line = r["log"] or ""
+          local pod, ns, container = string.match(tag, "containers%.([^_]+)_([^_]+)_(.+)%-%x+%.log$")
+          local level = string.match(line, '"level"%s*:%s*"(%a+)"')
+          local id = string.match(line, '"target"%s*:%s*"([^"]+)"') or string.match(line, '"loggerName"%s*:%s*"([^"]+)"')
+          return 2, ts, { message = line, host = node, app = container or "-",
+                          procid = (ns or "-") .. "/" .. (pod or "-"),
+                          msgid = string.sub((string.gsub(id or "-", "%s", "_")), 1, 32),
+                          severity = level and severity[string.upper(level)] or 6 }
+        end
+    {{- end }}
     # The pod's namespace, name, container and labels; a JSON line becomes fields (Catalyx logs JSON, D58).
     - name: kubernetes
       match: kube.*
@@ -139,7 +176,33 @@ pipeline:
       remove_keys: kubernetes
       line_format: json
       retry_limit: no_limits
-    {{- with .Values.fluentBit.siemOutputs }}
+    {{- with .Values.fluentBit.siem }}{{ if .host }}
+    - name: syslog
+      alias: siem
+      match: siem.*
+      host: {{ .host }}
+      port: {{ .port }}
+      mode: {{ .mode }}
+      syslog_format: rfc5424
+      syslog_maxsize: {{ .maxSize }}
+      syslog_hostname_key: host
+      syslog_appname_key: app
+      syslog_procid_key: procid
+      syslog_msgid_key: msgid
+      syslog_severity_key: severity
+      syslog_message_key: message
+      {{- if eq .mode "tls" }}
+      tls: on
+      tls.verify: {{ ternary "on" "off" .tlsVerify }}
+      tls.vhost: {{ .host }}
+      {{- if .caSecret }}
+      tls.ca_file: /etc/catalyx-siem/ca.crt
+      {{- end }}
+      {{- end }}
+      retry_limit: no_limits
+      storage.total_limit_size: {{ .bufferSize }}
+    {{- end }}{{ end }}
+    {{- with .Values.fluentBit.extraOutputs }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 {{- end }}

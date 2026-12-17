@@ -55,8 +55,8 @@ groups:
   - name: catalyx-logs
     rules:
       - alert: LogsNotDelivered
-        expr: sum by (pod) (rate(fluentbit_output_errors_total[15m])) > 0
+        expr: sum by (pod, name) (rate(fluentbit_output_errors_total[15m])) > 0
         for: 15m
         labels: { severity: warning }
         annotations:
-          summary: "Fluent Bit {{ $labels.pod }} cannot deliver logs"
+          summary: "Fluent Bit {{ $labels.pod }} cannot deliver logs to {{ $labels.name }} (loki or siem)"

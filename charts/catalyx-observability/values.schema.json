@@ -264,7 +264,8 @@
       "required": [
         "image",
         "resources",
-        "siemOutputs"
+        "siem",
+        "extraOutputs"
       ],
       "properties": {
         "image": {
@@ -283,7 +284,54 @@
             }
           }
         },
-        "siemOutputs": {
+        "siem": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "host",
+            "port",
+            "mode",
+            "tlsVerify",
+            "caSecret",
+            "maxSize",
+            "bufferSize"
+          ],
+          "properties": {
+            "host": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "mode": {
+              "enum": [
+                "tls",
+                "tcp",
+                "udp"
+              ]
+            },
+            "tlsVerify": {
+              "type": "boolean"
+            },
+            "caSecret": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+            },
+            "maxSize": {
+              "type": "integer",
+              "minimum": 480,
+              "maximum": 65535
+            },
+            "bufferSize": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*[KMG]$"
+            }
+          }
+        },
+        "extraOutputs": {
           "type": "array",
           "items": {
             "type": "object",

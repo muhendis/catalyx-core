@@ -5,6 +5,9 @@
 #  - Fluent Bit, with only its own ServiceAccount's rights, reads container log files as the kubelet writes
 #    them, labels each line with its pod, turns Catalyx's JSON lines into fields and sends them to Loki;
 #    namespaces that are not watched and Istio's proxies are left out;
+#  - with a SIEM set, Fluent Bit also sends each collected line, as the app wrote it, as syslog (RFC 5424)
+#    over TLS with the CA from caSecret, and the header names the node, container, namespace/pod, target
+#    and severity;
 #  - Grafana starts as an arbitrary UID with a read-only root file system, provisions its data sources and
 #    the three dashboards, and every Loki query of the dashboards returns data through Grafana.
 #   bash tests/observability/pipeline.sh        (needs docker, kubectl, helm, jq, openssl, python3 with yaml)
@@ -14,12 +17,13 @@ CHART="$ROOT/charts/catalyx-observability"
 K8S=v1.31.4   # OpenShift 4.18's Kubernetes
 NS=ai-platform-poc-observability
 W="$(mktemp -d)"; NET=catalyx-obs-test-$$; PORT=$((20000 + $$ % 10000)); GPORT=$((PORT + 1))
-cleanup() { docker rm -f "$NET-grafana" "$NET-fluent-bit" "$NET-loki" "$NET-api" "$NET-etcd" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; }
+cleanup() { docker rm -f "$NET-siem" "$NET-grafana" "$NET-fluent-bit" "$NET-loki" "$NET-api" "$NET-etcd" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; }
 trap cleanup EXIT
 pass=0; fail=0
 result() { if [ "$2" = 1 ]; then printf '  ok    %s\n' "$1"; pass=$((pass + 1)); else printf '  FAIL  %s %s\n' "$1" "${3:-}"; fail=$((fail + 1)); fi; }
 
-helm template observability "$CHART" -n "$NS" --set hosts.grafana=grafana.example.com --set hosts.identity=id.example.com > "$W/all.yaml" \
+helm template observability "$CHART" -n "$NS" --set hosts.grafana=grafana.example.com --set hosts.identity=id.example.com \
+  --set fluentBit.siem.host=siem.test --set fluentBit.siem.caSecret=catalyx-siem-ca > "$W/all.yaml" \
   || { echo "the chart does not render"; exit 2; }
 img() { python3 -c "import yaml,sys; print(yaml.safe_load(open('$CHART/values.yaml'))['$1']['image'])"; }
 # Each ConfigMap key as a file: <configmap>--<key>.
@@ -133,6 +137,29 @@ echo "$NOW stdout F {\"message\":\"istio proxy noise\"}" > "$L/catalyx-api-7d9f-
 echo "$NOW stdout F {\"message\":\"another team's line\"}" > "$L/secret-app-1_other-team_app-$ID.log"
 chmod -R a+rX "$W/varlog"
 
+# The SIEM: a syslog receiver over TLS with a certificate from a company CA (Fluent Bit's TCP input, raw lines).
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$W/ca.key" -out "$W/siem-ca.crt" -days 1 -subj /CN=test-company-ca 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -keyout "$W/siem.key" -out "$W/siem.csr" -subj /CN=siem.test 2>/dev/null
+printf 'subjectAltName=DNS:siem.test\n' > "$W/siem.ext"
+openssl x509 -req -in "$W/siem.csr" -CA "$W/siem-ca.crt" -CAkey "$W/ca.key" -CAcreateserial -out "$W/siem.crt" -days 1 -extfile "$W/siem.ext" 2>/dev/null
+cat > "$W/siem.yaml" <<'Y'
+service: {flush: 1}
+pipeline:
+  inputs:
+    - name: tcp
+      listen: 0.0.0.0
+      port: 6514
+      format: none
+      tls: on
+      tls.crt_file: /siem/siem.crt
+      tls.key_file: /siem/siem.key
+  outputs:
+    - name: stdout
+      match: "*"
+      format: json_lines
+Y
+chmod a+r "$W"/siem*
+docker run -d --name "$NET-siem" --network "$NET" --network-alias siem.test -v "$W:/siem:ro" "$(img fluentBit)" --config=/siem/siem.yaml >/dev/null
 # Loki, as the chart configures it (its Service name as a network alias).
 docker run -d --name "$NET-loki" --network "$NET" --network-alias "catalyx-loki.$NS.svc" -u 12345:0 --read-only \
   --tmpfs /var/loki:uid=12345 --tmpfs /tmp:uid=12345 -v "$W/catalyx-loki--loki.yaml:/etc/loki/loki.yaml:ro" \
@@ -141,7 +168,7 @@ docker run -d --name "$NET-loki" --network "$NET" --network-alias "catalyx-loki.
 sed -e "s#^      buffer_size: 0#      buffer_size: 0\n      kube_url: https://$NET-api:6443\n      kube_token_file: /sa/token\n      kube_ca_file: /sa/ca.crt\n      tls.verify: off#" \
   "$W/catalyx-fluent-bit--fluent-bit.yaml" > "$W/fb.yaml"
 docker run -d --name "$NET-fluent-bit" --network "$NET" -u 0 --read-only --tmpfs /var/lib/catalyx-fluent-bit \
-  -v "$W/fb.yaml:/fluent-bit/etc/fluent-bit.yaml:ro" -v "$W/fb-token:/sa/token:ro" -v "$W/api-ca.crt:/sa/ca.crt:ro" -v "$W/varlog:/var/log:ro" \
+  -e NODE_NAME=worker-1 -v "$W/siem-ca.crt:/etc/catalyx-siem/ca.crt:ro" -v "$W/fb.yaml:/fluent-bit/etc/fluent-bit.yaml:ro" -v "$W/fb-token:/sa/token:ro" -v "$W/api-ca.crt:/sa/ca.crt:ro" -v "$W/varlog:/var/log:ro" \
   "$(img fluentBit)" --config=/fluent-bit/etc/fluent-bit.yaml >/dev/null
 # Grafana, as the chart configures it: arbitrary UID, read-only root file system.
 envs=(); for f in "$W"/catalyx-grafana--GF_*; do envs+=(-e "${f##*--}=$(cat "$f")"); done
@@ -185,6 +212,17 @@ while read -r row; do
 done < <(jq -r '.panels[] | select(.datasource.uid=="loki") | {title, expr: .targets[0].expr} | @base64' "$CHART"/files/dashboards/*.json)
 result "every Loki panel of the dashboards finds data ($n panels)" "$([ -z "$bad" ] && echo 1 || echo 0)" "$bad"
 
+# The SIEM's lines: the syslog header and the line as written. (The test receiver may repeat the last line.)
+siem() { docker logs "$NET-siem" 2>/dev/null | jq -r 'select(.log) | .log' | sort -u; }
+BOM=$'\xef\xbb\xbf'
+audit="$(grep -F 'catalyx::audit' "$L"/catalyx-api-*_api-*.log | sed 's/^[^ ]* [^ ]* F //')"
+result "the SIEM gets the lines over TLS, as syslog RFC 5424, as written" \
+  "$(siem | grep -qxF "<14>1 ${NOW%000Z}Z worker-1 api ai-platform-poc/catalyx-api-7d9f-abcde catalyx::audit - $BOM$audit" && echo 1 || echo 0)" "$(siem | head -2)"
+result "a warning is severity 4 and Keycloak's events have their logger as MSGID" \
+  "$(siem | grep -q "^<12>1 .* keycloak ai-platform-poc/catalyx-keycloak-0 org.keycloak.events - " && echo 1 || echo 0)"
+result "the SIEM gets the 7 Catalyx lines, not another team's or Istio's" \
+  "$([ "$(siem | grep -c ' ai-platform-poc/')" = 7 ] && [ "$(siem | grep -c 'other-team\|istio')" = 0 ] && echo 1 || echo 0)" "$(siem | wc -l) lines"
+
 echo "passed $pass, failed $fail"
-[ "$fail" = 0 ] || { echo "--- fluent-bit"; docker logs "$NET-fluent-bit" 2>&1 | tail -15; echo "--- grafana errors"; docker logs "$NET-grafana" 2>&1 | grep -i '"level":"error"' | tail -5; }
+[ "$fail" = 0 ] || { echo "--- fluent-bit"; docker logs "$NET-fluent-bit" 2>&1 | tail -15; echo "--- grafana errors"; docker logs "$NET-grafana" 2>&1 | grep -i '"level":"error"' | tail -5; echo "--- siem"; docker logs "$NET-siem" 2>&1 | tail -5; }
 exit $((fail > 0))
