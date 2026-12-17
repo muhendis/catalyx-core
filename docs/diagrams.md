@@ -55,7 +55,7 @@ flowchart LR
 | Keycloak is the one store | Users, roles, published services and access tokens live there; Catalyx keeps no second copy |
 | Every check that matters is in Rust | The API and the services check tokens themselves and trust nothing in front of them; the gateway decides only who may call a service |
 | Health on port 8081, never in a Service | Probes reach it; the outside never does |
-| With `networkPolicy.enabled` | Only Keycloak and the backup reach PostgreSQL; only gateway pods reach the API's port 8082 and hello |
+| With `networkPolicy.enabled` (D65) | Nothing comes in unless listed: the public port 8080 and health ports from anywhere; only Keycloak, the backup (and with workspaces the API and the reconciler) reach PostgreSQL; only gateway pods reach the API's port 8082 and hello |
 
 ## 2. Sign-in and a call to the API
 
@@ -231,8 +231,11 @@ flowchart TB
     subgraph kfns["oauth2-proxy + kubeflow"]
       kf["oauth2-proxy → kubeflow-ingressgateway<br/>kubeflow-… dashboard, notebooks, Pipelines"]
     end
-    subgraph prof["ai-platform-poc-kubeflow"]
+    subgraph prof["Workspaces ai-platform-poc-u-*, -ws-*"]
       ws["Notebooks and pipeline runs"]
+    end
+    subgraph models["ai-platform-poc-models"]
+      mdl["Models (KServe), called by LiteLLM only"]
     end
     subgraph plat["The cluster's own: not changed"]
       istio["Istio 1.19 · cert-manager · router"]
@@ -398,18 +401,18 @@ flowchart TD
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U as Person (contributor of the profile)
+  participant U as Person (member of the workspace)
   participant W as Notebooks page (jupyter-web-app)
   participant API as Kubernetes API
   participant C as Notebook controller
-  participant P as Profile ai-platform-poc-kubeflow
+  participant P as Workspace ai-platform-poc-ws-team
 
   U->>W: New notebook: name, image (JupyterLab or VS Code), CPU, memory, GPU, disk
   W->>API: SubjectAccessReview: may this email create notebooks in the profile?
   API-->>W: Yes (RoleBinding made by the profile controller)
-  W->>API: Create Notebook and its PVC in ai-platform-poc-kubeflow
+  W->>API: Create Notebook and its PVC in ai-platform-poc-ws-team
   C->>API: Watch Notebook
-  C->>P: StatefulSet, Service, VirtualService /notebook/ai-platform-poc-kubeflow/name/
+  C->>P: StatefulSet, Service, VirtualService /notebook/ai-platform-poc-ws-team/name/
   Note over P: Pod with Istio's proxy, istio-cni network,<br/>nonroot-v2 (image user 1000), PVC on the default StorageClass
   U->>P: Connect: oauth2-proxy → kubeflow-ingressgateway → the notebook (picture 14)
   Note over P: Runs until stopped (no idle culling), the disk stays after a stop
@@ -436,8 +439,8 @@ flowchart TD
 | --- | --- | --- |
 | 2-5 | Namespace admin of the two projects | Only those projects (and the Keycloak clients in realm `catalyx`) |
 | 6, 7a | Read | Nothing |
-| 7b | Cluster admin | Kubeflow's CRDs, cluster roles, 9 webhooks, namespaces `kubeflow`, `oauth2-proxy`, `ai-platform-poc-kubeflow` |
-| 7c | Contributor of the profile | One model in `ai-platform-poc-kubeflow` |
+| 7b | Cluster admin | Kubeflow's CRDs, cluster roles, 9 webhooks, namespaces `kubeflow`, `oauth2-proxy`, `ai-platform-poc-models` |
+| 7c | Contributor of the profile | One model in `ai-platform-poc-models` |
 
 ## 17. Kubeflow's install script
 
@@ -461,7 +464,7 @@ flowchart TD
   a3 -- "a field another owner manages" --> stop4["Stop: names each object and owner<br/>(dry run per object); nothing overwritten"]
   a3 --> a3b["Delete the REMOVE objects;<br/>restart Pipelines pods if credentials are new"]
   a3b --> a4["Wait for the Deployments"]
-  a4 --> a5["Profile ai-platform-poc-kubeflow (owner email)<br/>+ istio-cni + nonroot-v2 + catalyx-models-from-litellm"]
+  a4 --> a5["Profile ai-platform-poc-models (owner email)<br/>+ models-namespace.yaml: istio-cni, nonroot-v2,<br/>serving-only quota, catalyx-models-from-litellm"]
   a5 --> ready["Ready: open https://kubeflow-…"]
 ```
 
@@ -477,7 +480,7 @@ sequenceDiagram
   autonumber
   participant U as Contributor of the profile
   participant KS as KServe (kubeflow)
-  participant M as Model pods (ai-platform-poc-kubeflow)
+  participant M as Model pods (ai-platform-poc-models)
   participant A as LiteLLM admin
   participant L as LiteLLM (ai-platform-poc-litellm)
   participant P as Program
@@ -485,7 +488,7 @@ sequenceDiagram
   U->>KS: InferenceService (KServe Endpoints page or oc apply): format, storageUri, GPU
   KS->>M: Deployment, Service name-predictor, autoscaler (no Ingress, no Knative)
   Note over M: storage initializer downloads the model, then the server starts
-  A->>L: /model/new, api_base http://name-predictor.ai-platform-poc-kubeflow.svc.cluster.local/openai/v1
+  A->>L: /model/new, api_base http://name-predictor.ai-platform-poc-models.svc.cluster.local/openai/v1
   P->>L: /v1/chat/completions with its LiteLLM key
   L->>M: OpenAI-compatible call inside the cluster
   Note over M: NetworkPolicy catalyx-models-from-litellm:<br/>only pods of ai-platform-poc-litellm connect

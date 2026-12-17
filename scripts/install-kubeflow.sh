@@ -17,11 +17,12 @@
 #         Catalyx Secret, a random cookie secret; Pipelines: random MySQL and MinIO credentials; each
 #         kept if it exists already), everything else (server-side
 #         apply: it stops at a field another owner manages instead of overwriting it), waits for the pods,
-#         then the profile <owner email> -> namespace ai-platform-poc-kubeflow, with the istio-cni network
-#         and nonroot-v2 for its default-editor account (notebook and pipeline pods).
+#         then the model-serving profile <owner email> -> namespace ai-platform-poc-models (D64) and
+#         there platform/kubeflow/models-namespace.yaml: the istio-cni network, nonroot-v2 for model pods,
+#         a quota that refuses notebooks and pipeline runs, and only LiteLLM may call the models.
 #
 # Settings (environment): CATALYX_NAMESPACE (ai-platform-poc), CATALYX_SECRET (catalyx-secrets: the
-# Secret with kubeflow-client-secret), PROFILE (ai-platform-poc-kubeflow), LITELLM_NAMESPACE
+# Secret with kubeflow-client-secret), PROFILE (ai-platform-poc-models), LITELLM_NAMESPACE
 # (ai-platform-poc-litellm: the only namespace that may call models), KUBECTL (kubectl or oc).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,7 +35,7 @@ export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 K="${KUBECTL:-kubectl}"
 CATALYX_NAMESPACE="${CATALYX_NAMESPACE:-ai-platform-poc}"
 CATALYX_SECRET="${CATALYX_SECRET:-catalyx-secrets}"
-PROFILE="${PROFILE:-ai-platform-poc-kubeflow}"
+PROFILE="${PROFILE:-ai-platform-poc-models}"
 LITELLM_NAMESPACE="${LITELLM_NAMESPACE:-ai-platform-poc-litellm}"
 LABEL="app.kubernetes.io/part-of=catalyx-kubeflow"
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -108,8 +109,15 @@ fi
 log "what would be created (kind, namespace: count)"
 objects "$RENDERED" | awk '{c[$1" "($2=="-"?"(cluster)":$2)]++} END{for(x in c) printf "    %-50s %d\n", x, c[x]}' | sort
 echo "    + written by apply, not in the manifests: Secrets oauth2-proxy/catalyx-kubeflow-oidc, kubeflow/mysql-secret,"
-echo "      kubeflow/mlpipeline-minio-artifact (random, kept if they exist); Profile $PROFILE (owner $OWNER) with"
-echo "      AuthorizationPolicy and NetworkPolicy catalyx-models-from-litellm (models: callers from $LITELLM_NAMESPACE only)"
+echo "      kubeflow/mlpipeline-minio-artifact (random, kept if they exist); Profile $PROFILE (owner $OWNER), the"
+echo "      model-serving namespace, with platform/kubeflow/models-namespace.yaml (models: callers from $LITELLM_NAMESPACE only)"
+# A profile of ours under another name (ai-platform-poc-kubeflow before D64) is not removed by apply:
+# deleting a profile deletes its namespace with every model, notebook and volume in it.
+old_profiles="$("$K" get profiles.kubeflow.org -l "$LABEL" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | grep -vx "$PROFILE" || true)"
+for p in $old_profiles; do
+  echo "    OLD PROFILE  $p (ours, no longer used): move its models to $PROFILE, then delete it yourself:"
+  echo "                 $K delete profile $p      # deletes namespace $p and everything in it"
+done
 log "cluster-wide objects that exist already (each one would be changed)"
 existing=0; shared=""
 while read -r kind name; do
@@ -244,43 +252,9 @@ spec:
 EOF
 for i in $(seq 1 30); do "$K" get namespace "$PROFILE" >/dev/null 2>&1 && break; sleep 2; done
 "$K" get namespace "$PROFILE" >/dev/null 2>&1 || die "the profile controller did not create namespace $PROFILE"
-cat <<EOF | apply -f - >/dev/null
-apiVersion: k8s.cni.cncf.io/v1
-kind: NetworkAttachmentDefinition
-metadata: { name: istio-cni, namespace: $PROFILE, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
----
-# Notebook pods run as the image's user (1000) with fsGroup 100, pipeline pods and some model servers
-# (KServe's TorchServe, Triton, TensorFlow Serving: 1000) as fixed non-root UIDs: nonroot-v2 (any UID
-# but root), for these accounts only: default-editor (notebooks, runs) and default (models).
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata: { name: catalyx-scc-nonroot-v2, namespace: $PROFILE, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
-roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "system:openshift:scc:nonroot-v2" }
-subjects:
-  - { kind: ServiceAccount, name: default-editor, namespace: $PROFILE }
-  - { kind: ServiceAccount, name: default, namespace: $PROFILE }
----
-# Models (KServe, D56): only LiteLLM calls them (D50). LiteLLM has no Istio proxy, so Istio cannot name
-# it: the AuthorizationPolicy admits any caller to a model's pods (Kubeflow's own policies here admit
-# only Kubeflow's gateway), and the NetworkPolicy lets only pods in LiteLLM's namespace connect.
-apiVersion: security.istio.io/v1beta1
-kind: AuthorizationPolicy
-metadata: { name: catalyx-models-from-litellm, namespace: $PROFILE, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
-spec:
-  action: ALLOW
-  selector: { matchLabels: { component: predictor } }
-  rules: [ {} ]
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: { name: catalyx-models-from-litellm, namespace: $PROFILE, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
-spec:
-  podSelector:
-    matchExpressions: [ { key: serving.kserve.io/inferenceservice, operator: Exists } ]
-  policyTypes: [Ingress]
-  ingress:
-    - from: [ { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: $LITELLM_NAMESPACE } } } ]
-EOF
+# The namespace's own objects; the names in the file are the defaults, replaced when they are set.
+sed -e "s/ai-platform-poc-models/$PROFILE/g" -e "s/ai-platform-poc-litellm/$LITELLM_NAMESPACE/g" \
+  "$OVERLAY/models-namespace.yaml" | apply -f - >/dev/null
 
 log "ready"
 echo "    Kubeflow: https://$HOST   (sign in with the Catalyx account $OWNER; others: add them as contributors in Manage Contributors)"

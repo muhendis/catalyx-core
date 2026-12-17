@@ -200,9 +200,6 @@ pub struct WsConfig {
     pub litellm_namespace: String,
     /// Kubeflow's gateway identity, as in platform/kubeflow (ISTIO_INGRESS_GATEWAY_PRINCIPAL).
     pub gateway_principal: String,
-    /// A profile made before the workspaces (scripts/install-kubeflow.sh), adopted as a team; "" = none.
-    pub adopt_profile: String,
-    pub adopt_team: String,
     pub reconcile_seconds: u64,
 }
 
@@ -214,8 +211,6 @@ impl WsConfig {
             kubeflow_url: get("CATALYX_KUBEFLOW_URL", "").trim_end_matches('/').to_string(),
             litellm_namespace: get("CATALYX_LITELLM_NAMESPACE", "ai-platform-poc-litellm"),
             gateway_principal: get("CATALYX_KUBEFLOW_GATEWAY_PRINCIPAL", "cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway"),
-            adopt_profile: get("CATALYX_WORKSPACES_ADOPT", ""),
-            adopt_team: get("CATALYX_WORKSPACES_ADOPT_TEAM", "poc"),
             reconcile_seconds: get("CATALYX_RECONCILE_SECONDS", "30").parse().context("CATALYX_RECONCILE_SECONDS")?,
         })
     }

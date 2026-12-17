@@ -74,7 +74,7 @@ done
 if [ -n "$found" ]; then block "these CRDs exist already (another Kubeflow, KServe, OpenShift AI or Argo Workflows?):$found"
 elif [ "$mine" -gt 0 ]; then ok "$mine of the $total CRDs Kubeflow brings exist from an earlier apply (ours: apply continues), none of anyone else"
 else ok "none of the $total CRDs Kubeflow brings exists yet (besides the shared one above)"; fi
-for ns in kubeflow oauth2-proxy ai-platform-poc-kubeflow; do
+for ns in kubeflow oauth2-proxy ai-platform-poc-models; do
   if ! $K get namespace "$ns" >/dev/null 2>&1; then ok "namespace $ns is free"
   elif ours namespace "$ns"; then ok "namespace $ns exists from an earlier apply (ours: apply continues)"
   else warn "namespace $ns exists already: what runs there?"; fi

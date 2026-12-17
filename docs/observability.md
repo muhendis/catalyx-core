@@ -169,8 +169,8 @@ Another product's own protocol (Splunk HEC, Kafka, HTTP): add it as a Fluent Bit
 - **Least rights.** Prometheus: list pods and nodes, read the kubelets' metrics. Fluent Bit: read pods and
   namespaces. kube-state-metrics: list the kinds it reports. No secrets, no logs through the API, no node
   proxy (`tests/observability/pipeline.sh` checks each).
-- **Logs and metrics stay inside.** Loki and Prometheus have no address and answer this namespace only
-  (NetworkPolicies). Grafana is the only way in, and only for `catalyx-admins`.
+- **Logs and metrics stay inside.** Loki, Prometheus, Alertmanager and kube-state-metrics have no address
+  and answer this namespace only (NetworkPolicies `catalyx-default-deny`, `catalyx-same-namespace`, D65). Grafana is the only way in, and only for `catalyx-admins`.
 - **Nothing from the internet.** Grafana installs no plugins and checks no updates; Loki sends no usage reports.
 - Logs hold personal data (usernames, client addresses): the retention (30 days) is in values, access is the
   admin group.

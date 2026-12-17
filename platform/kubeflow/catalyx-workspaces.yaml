@@ -148,11 +148,10 @@ spec:
   validations:
     - expression: >-
         variables.target.startsWith('ai-platform-poc-u-') ||
-        variables.target.startsWith('ai-platform-poc-ws-') ||
-        variables.target == 'ai-platform-poc-kubeflow'
+        variables.target.startsWith('ai-platform-poc-ws-')
       messageExpression: >-
-        'catalyx-workspaces changes only workspace namespaces (ai-platform-poc-u-*, ai-platform-poc-ws-*,
-        ai-platform-poc-kubeflow), not ' + variables.target
+        'catalyx-workspaces changes only workspace namespaces (ai-platform-poc-u-*, ai-platform-poc-ws-*),
+        not ' + variables.target
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

@@ -173,7 +173,6 @@ impl Users<'_> {
 
 /// One run.
 pub async fn reconcile(ws: &Workspaces, metrics: &Metrics) -> Result<()> {
-    adopt(ws).await.context("adopt the existing profile")?;
     let teams = ws.keycloak.ensure_group(None, TEAMS_GROUP).await.context("Keycloak group /teams")?;
     let mut users = Users { ws, cache: HashMap::new() };
     let mut failed = 0;
@@ -201,38 +200,6 @@ pub async fn reconcile(ws: &Workspaces, metrics: &Metrics) -> Result<()> {
     if failed > 0 {
         anyhow::bail!("{failed} workspace(s) failed");
     }
-    Ok(())
-}
-
-/// The profile made before the workspaces (scripts/install-kubeflow.sh) becomes the first team: its
-/// owner stays its owner and becomes the team's lead. Once.
-async fn adopt(ws: &Workspaces) -> Result<()> {
-    let ns = ws.cfg.adopt_profile.as_str();
-    if ns.is_empty() || ws.db.workspaces().await?.iter().any(|w| w.namespace == ns) {
-        return Ok(());
-    }
-    let Some(profile) = ws.kube.get(&paths::profile(ns)).await? else {
-        return Ok(());
-    };
-    let name = ws.cfg.adopt_team.as_str();
-    if ws.db.workspace_by_name(name).await?.is_some() {
-        anyhow::bail!("team {name} exists already; set workspaces.adopt.team to another name");
-    }
-    let plan = ws.db.plan_by_name("Team GPU").await?.or(ws.db.plans().await?.into_iter().find(|p| p.kind == "team"));
-    let plan = plan.context("no team plan")?;
-    let teams = ws.keycloak.ensure_group(None, TEAMS_GROUP).await?;
-    let group = ws.keycloak.ensure_group(Some(&teams), name).await?;
-    let w = ws.db.insert_team(name, name, ns, &group.id, plan.id, true, "catalyx-workspaces").await?;
-    if let Some(owner) = profile["spec"]["owner"]["name"].as_str()
-        && let Some(u) = ws.keycloak.user_by_email(owner).await?
-    {
-        let lead = ws.keycloak.ensure_group(Some(&group), "lead").await?;
-        ws.keycloak.add_to_group(&u.id, &lead.id).await?;
-    }
-    ws.db
-        .audit(&Actor::RECONCILER, "workspace.adopt", &w.name, json!({ "namespace": ns, "plan": plan.name }))
-        .await?;
-    tracing::info!(team = name, namespace = ns, "adopted the existing profile");
     Ok(())
 }
 

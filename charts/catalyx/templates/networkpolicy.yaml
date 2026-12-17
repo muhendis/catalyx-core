@@ -1,72 +1,74 @@
-{{- if and .Values.networkPolicy.enabled .Values.postgres.enabled }}
-# Postgres accepts connections from Keycloak and the backup job only, and with the workspaces (D57) from
-# the API, the reconciler and the Job that makes their database.
+{{- if .Values.networkPolicy.enabled }}
+{{- /* D65: every pod in the namespace refuses incoming connections unless a policy below lets it in.
+The contracts between namespaces: docs/architecture.md#contracts-between-namespaces. A pod's own node
+(the kubelet's probes) always reaches it: that is Kubernetes' rule, not one of these policies.
+A rule with ports and no "from" admits every source. Open from anywhere: the public port 8080, which the
+router reaches (its namespace and labels differ per cluster, host network on some) and the add-ons use to
+sign in (Keycloak), and the health and metrics ports (8081, Keycloak's 9000), which Prometheus scrapes
+from its own namespace. Everything else only from the pods named. */}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: catalyx-postgres
+  name: catalyx-default-deny
   labels: {{- include "catalyx.labels" . | nindent 4 }}
 spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+{{- $pol := list }}
+{{- if .Values.web.enabled }}
+{{- $pol = append $pol (dict "name" "web" "open" (list 8080)) }}
+{{- end }}
+{{- if .Values.api.enabled }}
+{{- /* 8082: the gateway's configuration (xDS), never routed */}}
+{{- $pol = append $pol (dict "name" "api" "open" (list 8080 8081) "from" (list "gateway") "ports" (list 8082)) }}
+{{- end }}
+{{- if .Values.gateway.enabled }}
+{{- $pol = append $pol (dict "name" "gateway" "open" (list 8080 8081)) }}
+{{- if .Values.gateway.hello.enabled }}
+{{- /* hello is published through the gateway: only gateway pods reach its port */}}
+{{- $pol = append $pol (dict "name" "hello" "open" (list 8081) "from" (list "gateway") "ports" (list 8080)) }}
+{{- end }}
+{{- end }}
+{{- /* 7800: Keycloak's cluster (jdbc-ping) between its own pods, used when replicas > 1 */}}
+{{- $pol = append $pol (dict "name" "keycloak" "open" (list 8080 9000) "from" (list "keycloak") "ports" (list 7800)) }}
+{{- if .Values.workspaces.enabled }}
+{{- $pol = append $pol (dict "name" "workspaces" "open" (list 8081)) }}
+{{- end }}
+{{- if .Values.postgres.enabled }}
+{{- /* PostgreSQL: Keycloak and the backup job, with the workspaces (D57) also the API, the reconciler and
+the Job that makes their database */}}
+{{- $db := list "keycloak" "postgres-backup" }}
+{{- if .Values.workspaces.enabled }}{{ $db = concat $db (list "api" "workspaces" "workspaces-database") }}{{ end }}
+{{- $pol = append $pol (dict "name" "postgres" "from" $db "ports" (list 5432)) }}
+{{- end }}
+{{- range $pol }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalyx-{{ .name }}
+  labels: {{- include "catalyx.labels" $ | nindent 4 }}
+spec:
   podSelector:
-    matchLabels: {{- include "catalyx.select" "postgres" | nindent 6 }}
+    matchLabels: {{- include "catalyx.select" .name | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
+    {{- with .open }}
+    - ports:
+        {{- range . }}
+        - { protocol: TCP, port: {{ . }} }
+        {{- end }}
+    {{- end }}
+    {{- if .from }}
     - from:
-        - podSelector:
-            matchLabels: {{- include "catalyx.select" "keycloak" | nindent 14 }}
-        - podSelector:
-            matchLabels: {{- include "catalyx.select" "postgres-backup" | nindent 14 }}
-        {{- if .Values.workspaces.enabled }}
-        {{- range list "api" "workspaces" "workspaces-database" }}
+        {{- range .from }}
         - podSelector:
             matchLabels: {{- include "catalyx.select" . | nindent 14 }}
         {{- end }}
+      ports:
+        {{- range .ports }}
+        - { protocol: TCP, port: {{ . }} }
         {{- end }}
-      ports:
-        - { protocol: TCP, port: 5432 }
+    {{- end }}
 {{- end }}
-{{- if and .Values.networkPolicy.enabled .Values.api.enabled .Values.gateway.enabled }}
----
-# The API: its HTTP port and health port from anywhere (ingress controller, probes); the gateway
-# configuration port only from the gateway.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: catalyx-api
-  labels: {{- include "catalyx.labels" . | nindent 4 }}
-spec:
-  podSelector:
-    matchLabels: {{- include "catalyx.select" "api" | nindent 6 }}
-  policyTypes: [Ingress]
-  ingress:
-    - ports:
-        - { protocol: TCP, port: 8080 }
-        - { protocol: TCP, port: 8081 }
-    - from:
-        - podSelector:
-            matchLabels: {{- include "catalyx.select" "gateway" | nindent 14 }}
-      ports:
-        - { protocol: TCP, port: 8082 }
-{{- end }}
-{{- if and .Values.networkPolicy.enabled .Values.gateway.enabled .Values.gateway.hello.enabled }}
----
-# hello is published through the gateway: only gateway pods reach its port; health (8081) stays open
-# for the kubelet's probes.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: catalyx-hello
-  labels: {{- include "catalyx.labels" . | nindent 4 }}
-spec:
-  podSelector:
-    matchLabels: {{- include "catalyx.select" "hello" | nindent 6 }}
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels: {{- include "catalyx.select" "gateway" | nindent 14 }}
-      ports:
-        - { protocol: TCP, port: 8080 }
-    - ports:
-        - { protocol: TCP, port: 8081 }
 {{- end }}

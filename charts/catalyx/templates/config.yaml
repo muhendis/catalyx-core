@@ -64,8 +64,6 @@ data:
   CATALYX_DB_SSLMODE: {{ $db.sslMode | quote }}
   CATALYX_KUBEFLOW_URL: "https://{{ .Values.hosts.kubeflow }}"
   CATALYX_LITELLM_NAMESPACE: {{ .Values.workspaces.litellmNamespace | quote }}
-  CATALYX_WORKSPACES_ADOPT: {{ .Values.workspaces.adopt.profile | quote }}
-  CATALYX_WORKSPACES_ADOPT_TEAM: {{ .Values.workspaces.adopt.team | quote }}
   CATALYX_RECONCILE_SECONDS: {{ .Values.workspaces.reconcileSeconds | quote }}
   {{- end }}
 {{- end }}

@@ -2,7 +2,7 @@
 
 LiteLLM is the model gateway of the Catalyx AI platform (D50): programs and apps call models through it
 with an OpenAI-compatible API, and LiteLLM keeps the keys, budgets and per-model limits. The models
-themselves are served by Kubeflow (KServe) in `ai-platform-poc-kubeflow`, where only LiteLLM may reach them (D56); the Catalyx API gateway
+themselves are served by Kubeflow (KServe) in `ai-platform-poc-models`, where only LiteLLM may reach them (D56); the Catalyx API gateway
 (Envoy) stays for REST and gRPC services.
 
 LiteLLM is installed from this repository by its own chart, `charts/catalyx-litellm`, in its own
@@ -18,7 +18,7 @@ fixed UID, so namespace-admin is enough on OpenShift (D51).
 | Secret `catalyx-litellm-secrets` | `master-key` (admin key, starts with `sk-`), `ui-password` (admin UI, user `admin`), `database-password`, `sso-client-secret` (Keycloak client `litellm`) |
 | ConfigMap `catalyx-litellm-config` | LiteLLM's `config.yaml` from `litellm.config` in values |
 | Ingress `catalyx-litellm` | `https://<hosts.litellm>/`; on OpenShift the router makes it an edge Route |
-| NetworkPolicy `catalyx-litellm-postgres` | PostgreSQL accepts connections from LiteLLM only |
+| NetworkPolicies `catalyx-default-deny`, `catalyx-litellm`, `catalyx-litellm-postgres` | Nothing comes in unless listed (D65): LiteLLM's port 4000 from anywhere (the router), PostgreSQL from LiteLLM only |
 
 ## Install on OpenShift
 
@@ -52,7 +52,7 @@ MK=$(oc -n ai-platform-poc-litellm get secret catalyx-litellm-secrets -o jsonpat
 curl -sS -X POST $H/model/new -H "Authorization: Bearer $MK" -H 'Content-Type: application/json' -d '{
   "model_name": "llama-3-8b",
   "litellm_params": { "model": "openai/llama-3-8b",
-                      "api_base": "http://llama-3-8b-predictor.ai-platform-poc-kubeflow.svc.cluster.local/openai/v1",
+                      "api_base": "http://llama-3-8b-predictor.ai-platform-poc-models.svc.cluster.local/openai/v1",
                       "api_key": "none" } }'
 
 # Give a program its own key, limited to that model
@@ -83,8 +83,8 @@ It needs, before the LiteLLM install:
 2. The same secret in `passwords.ssoClientSecret` here (or key `sso-client-secret` of your own Secret). The
    defaults of both charts match.
 3. LiteLLM reaching Keycloak's Service `catalyx-keycloak.ai-platform-poc.svc:8080` (token and user info
-   are fetched inside the cluster; the browser uses the public identity address). Catalyx sets no
-   NetworkPolicy on Keycloak; if the cluster adds one to the project, allow this namespace.
+   are fetched inside the cluster; the browser uses the public identity address). Catalyx's NetworkPolicy
+   `catalyx-keycloak` opens port 8080 from anywhere; if the cluster adds its own rules, allow this namespace.
 
 Programs do not sign in with Keycloak: they use LiteLLM keys (`/key/generate`). Checking Keycloak JWTs on
 API calls is a LiteLLM Enterprise feature.

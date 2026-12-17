@@ -3,7 +3,7 @@
 **Status (2026-12-17): approved (D57), phase 1 built, not yet run on a cluster.** The API and reconciler
 (`api/src/workspaces/`), the chart (`workspaces.enabled`, off by default), the rights and admission
 policies (`platform/kubeflow/catalyx-workspaces.yaml`) and the screens (Workspaces, Console →
-Workspaces) are in Git and pass the static checks: 28 API tests (with PostgreSQL), 47 policy cases in a
+Workspaces) are in Git and pass the static checks: 28 API tests (with PostgreSQL), 52 policy cases in a
 Kubernetes 1.31 API server, and a browser walk of both screens against sample answers. Phase 1 is done
 when `tests/acceptance/workspaces.sh` passes on the test cluster. Where the build differs from the
 first design, this page says so ("as built").
@@ -43,12 +43,15 @@ Person (Keycloak user)
 - **The personal workspace is made on first use**, not for every Keycloak user. Each Kubeflow profile
   costs two Pipelines Deployments (`ml-pipeline-visualizationserver`, `ml-pipeline-ui-artifact`) and an S3
   user. A thousand people who never open a notebook should not cost a thousand namespaces.
-- **The existing profile `ai-platform-poc-kubeflow` becomes the first team workspace.** It is adopted,
-  not moved: its notebooks, runs and models stay where they are.
+- **The model-serving namespace is not a workspace.** `ai-platform-poc-models` (D64), the Kubeflow profile
+  that serves the platform's shared models to LiteLLM, holds no notebooks (its quota refuses them) and the
+  reconciler cannot change it. (The first plan adopted the shared profile `ai-platform-poc-kubeflow` as
+  team `poc`; D64 turned it into the model-serving namespace instead.)
 - **A team is a Keycloak group** under `/teams`, with subgroups `lead`, `member` and `viewer`. Membership
   lives in Keycloak, like every other permission (D34). Catalyx mirrors it into Kubeflow.
-- **Models are published only from team workspaces.** A model behind LiteLLM always has a team that owns
-  it, and it does not disappear when a person leaves. Personal workspaces are for trying things.
+- **Models behind LiteLLM live in `ai-platform-poc-models` or in a team workspace**, never in a personal
+  one. A model always has a team or the platform that owns it, and it does not disappear when a person
+  leaves. Personal workspaces are for trying things.
 - **GPUs go to team plans by default.** A personal workspace gets one only through an exception. With 3
   GPUs on the cluster, they have to be shared on purpose.
 
@@ -183,7 +186,7 @@ apply to every workspace:
   it (Kubeflow's own limit factor), and its GPUs. Starting and stopping change only annotations, so they
   are never refused. A namespace without the annotations yet refuses notebooks ("not ready").
 - **ValidatingAdmissionPolicy `catalyx-workspaces-scope`**: the reconciler's account may only make
-  Profiles named `ai-platform-poc-u-*` / `ai-platform-poc-ws-*` (and the adopted `ai-platform-poc-kubeflow`),
+  Profiles named `ai-platform-poc-u-*` / `ai-platform-poc-ws-*` (not `ai-platform-poc-models`),
   and may only write in those namespaces. Its ClusterRole is broad by kind; this narrows it by name.
 
 ## Flows
@@ -353,7 +356,7 @@ options). The same quotas and admission policy apply there.
 
 | Phase | Delivers | Done when |
 | --- | --- | --- |
-| 1 | Database `catalyx` and migrations; reconciler; personal and team workspaces; plans, exceptions, images; quotas and the two admission policies; notebooks from Catalyx (JupyterLab, VS Code); console; adopt `ai-platform-poc-kubeflow`; offboarding; audit; metrics | Acceptance on the test cluster: a file written in a notebook is still there after its pod is killed, after stop and start, after the notebook is deleted and a new one made, and a teammate sees files in `team-shared`; limits refuse at the API **and** at Kubernetes (Kubeflow's page, `oc`); a team member opens a teammate's notebook and an outsider gets 403; a disabled user's notebooks stop within one loop, their workspace waits on *Awaiting deletion*, and nothing is deleted until an admin confirms it; killing the reconciler leader hands over; restore from backup rebuilds a deleted workspace's objects; UI walk clean in both themes |
+| 1 | Database `catalyx` and migrations; reconciler; personal and team workspaces; plans, exceptions, images; quotas and the two admission policies; notebooks from Catalyx (JupyterLab, VS Code); console; offboarding; audit; metrics | Acceptance on the test cluster: a file written in a notebook is still there after its pod is killed, after stop and start, after the notebook is deleted and a new one made, and a teammate sees files in `team-shared`; limits refuse at the API **and** at Kubernetes (Kubeflow's page, `oc`); a team member opens a teammate's notebook and an outsider gets 403; a disabled user's notebooks stop within one loop, their workspace waits on *Awaiting deletion*, and nothing is deleted until an admin confirms it; killing the reconciler leader hands over; restore from backup rebuilds a deleted workspace's objects; UI walk clean in both themes |
 | 2 | LiteLLM teams from the same plan (budget, TPM/RPM, models); models published per team | A team's LiteLLM key stops at its budget; a model belongs to exactly one team |
 | 3 | Usage and cost per workspace; GPU request and approval; GPU queue (Kueue) and sharing (MIG or time-slicing); SeaweedFS backup | Agreed then |
 
@@ -363,8 +366,9 @@ The owner accepted all of them; 10 changed after the check it called for.
 
 1. **People and teams.** A personal workspace per person, made on first use. Team workspaces bound to
    Keycloak groups `/teams/<team>`. **Yes.**
-2. **Names.** `ai-platform-poc-u-<user>` and `ai-platform-poc-ws-<team>`. `ai-platform-poc-kubeflow` stays
-   as the first team. **Yes.**
+2. **Names.** `ai-platform-poc-u-<user>` and `ai-platform-poc-ws-<team>`. ~~`ai-platform-poc-kubeflow` stays
+   as the first team.~~ **Yes**; D64 made that profile the model-serving namespace
+   `ai-platform-poc-models` instead.
 3. **Team roles.** Lead, member and viewer, mapped to `kubeflow-admin`, `kubeflow-edit` and
    `kubeflow-view`. **Yes.**
 4. **GPU and models.** GPUs in team plans by default. Models only from team workspaces. **Yes.**

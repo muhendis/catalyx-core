@@ -1,4 +1,4 @@
-# Kubeflow (`ai-platform-poc-kubeflow`)
+# Kubeflow
 
 Kubeflow gives the AI platform its workspaces and models: JupyterLab and VS Code notebooks, Pipelines,
 KServe for serving models, and the Kubeflow dashboard (D50, D56). People sign in with their Catalyx
@@ -29,8 +29,8 @@ New objects:
 | Cluster | 25 CRDs (notebooks, profiles, pod defaults, Pipelines, Argo Workflows, Metacontroller, KServe; only KServe's `clusterstoragecontainers` may exist before, and is then shared), 46 ClusterRoles and 19 bindings (no aggregation into the built-in admin, edit and view roles), 9 webhooks (only on Kubeflow's own namespaces, KServe's own objects and model pods), 11 KServe model servers (`ClusterServingRuntime`s), PriorityClass `workflow-controller`, namespaces `kubeflow` and `oauth2-proxy` |
 | `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and SeaweedFS as the artifact store, 2 PVCs on the default StorageClass, Secrets `mysql-secret` and `mlpipeline-minio-artifact`), profile controller, KServe and its models page, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 21 accounts whose pods run as fixed non-root UIDs (Pipelines, SeaweedFS, Metacontroller, the gateway, the models page) or get Istio's proxy, which runs as UID 1337 (the dashboard, notebook and profile controllers, Argo, KServe's local model controller) |
 | `oauth2-proxy` | oauth2-proxy (2 replicas), Secret `catalyx-kubeflow-oidc`, Ingress `catalyx-kubeflow` |
-| Cluster, for Catalyx workspaces (D57) | `catalyx-workspaces.yaml`: ClusterRoles `catalyx-workspaces` (the reconciler: profiles, the namespaces' labels, volumes, bindings, Istio and network policies in workspace namespaces), `catalyx-notebooks` (bound per workspace for the API) and `catalyx-api-read` (the API reads notebooks), two bindings, and ValidatingAdmissionPolicies `catalyx-workspaces-scope` (the reconciler changes only `ai-platform-poc-u-*`, `ai-platform-poc-ws-*` and `ai-platform-poc-kubeflow`) and `catalyx-notebooks` (images and sizes in workspace namespaces). Unused until Catalyx's `workspaces.enabled` |
-| `ai-platform-poc-kubeflow` | The profile: where notebooks, pipeline runs and models live. Owner: one Catalyx user. Also `istio-cni`, `nonroot-v2` for `default-editor` (notebooks run as the image's user 1000) and `default` (model servers with a fixed UID), and `catalyx-models-from-litellm` (only LiteLLM reaches models) |
+| Cluster, for Catalyx workspaces (D57) | `catalyx-workspaces.yaml`: ClusterRoles `catalyx-workspaces` (the reconciler: profiles, the namespaces' labels, volumes, bindings, Istio and network policies in workspace namespaces), `catalyx-notebooks` (bound per workspace for the API) and `catalyx-api-read` (the API reads notebooks), two bindings, and ValidatingAdmissionPolicies `catalyx-workspaces-scope` (the reconciler changes only `ai-platform-poc-u-*` and `ai-platform-poc-ws-*`) and `catalyx-notebooks` (images and sizes in workspace namespaces). Unused until Catalyx's `workspaces.enabled` |
+| `ai-platform-poc-models` | The model-serving profile (D64): KServe models and nothing else. Owner: one Catalyx user; the people who serve models are its contributors. [`models-namespace.yaml`](../platform/kubeflow/models-namespace.yaml): `istio-cni`, `nonroot-v2` for `default` (model servers with a fixed UID), quota `catalyx-serving-only` (no notebooks, no pipeline runs: those belong in workspaces), and `catalyx-models-from-litellm` (only LiteLLM reaches models) |
 
 Every object carries `app.kubernetes.io/part-of: catalyx-kubeflow`. How a request passes the six checks,
 who may do what and the full object count: [architecture.md](architecture.md#kubeflow-workspaces-and-pipelines);
@@ -132,7 +132,7 @@ this order:
 | `everything else …` | Everything else, by server-side apply. `not all accepted yet (… errors), try 2 in 20 s` is normal at first: Kubeflow's and KServe's webhooks and certificates come up while it applies. Up to 30 tries | 1-10 minutes |
 | `removing ours that the manifests no longer have` | Only if step 5 listed `REMOVE` lines: deletes those objects | Seconds |
 | `waiting for the pods …` | Waits until every Deployment in `oauth2-proxy` and `kubeflow` is available; images are pulled the first time | 5-20 minutes |
-| `profile ai-platform-poc-kubeflow …` | The profile for `OWNER`, its namespace, and there the `istio-cni` network, `nonroot-v2` for notebooks and models, and `catalyx-models-from-litellm` | Seconds |
+| `profile ai-platform-poc-models …` | The model-serving profile for `OWNER`, its namespace, and there `models-namespace.yaml`: the `istio-cni` network, `nonroot-v2` for model pods, the serving-only quota, `catalyx-models-from-litellm` | Seconds |
 | `ready` | The address and what to do next | |
 
 Running `apply` again is safe at any point: it continues where it stopped and keeps the Secrets' values.
@@ -151,27 +151,21 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://$H/pipeline/   # 403
 ### 9. Sign in
 
 Open `https://kubeflow-ai-platform-poc.<apps-domain>/` → *Sign in with Catalyx* → the Catalyx account of
-`OWNER`. The dashboard opens with the profile `ai-platform-poc-kubeflow`.
+`OWNER`. The dashboard opens with the profile `ai-platform-poc-models`.
 
 ### 10. Give others access
 
-In the dashboard, *Manage Contributors*: add each person by their Catalyx email. Anyone with a Catalyx
-account can sign in, but sees a profile only once added to it.
+In the dashboard, *Manage Contributors*: add the people who serve models by their Catalyx email. Anyone
+with a Catalyx account can sign in, but sees a profile only once added to it. Everyone else works in a
+workspace (next step).
 
-### 11. Start a first notebook
+### 11. Notebooks and pipelines: in workspaces
 
-*Notebooks* → *New notebook*: a name, an image (JupyterLab or VS Code), CPU and memory, a GPU if needed.
-Then:
-
-```bash
-oc -n ai-platform-poc-kubeflow get notebooks,pods,pvc   # the pod Running 2/2, its PVC Bound
-```
-
-*Connect* opens it. Stop it when done: idle notebooks are not stopped by themselves.
-
-With Catalyx workspaces on (D57), people make notebooks in Catalyx instead (Workspaces), each in their
-own workspace or their team's, and this profile becomes the team `poc`, with its owner as lead. Kubeflow's
-page keeps working there, under the same limits.
+Notebooks and pipeline runs do not go into `ai-platform-poc-models`: its quota refuses them (*exceeded
+quota: catalyx-serving-only*), so that the namespace that LiteLLM calls holds only models. They go into
+workspaces (D57): with Catalyx's `workspaces.enabled`, each person gets `ai-platform-poc-u-<person>` on
+their first visit to *Workspaces*, and each team `ai-platform-poc-ws-<team>`, under the limits of the
+admin console ([workspaces.md](workspaces.md)). Kubeflow's own pages work there too, under the same limits.
 
 ### 12. Serve a first model and give it to LiteLLM
 
@@ -184,7 +178,7 @@ apiVersion: serving.kserve.io/v1beta1
 kind: InferenceService
 metadata:
   name: qwen-small
-  namespace: ai-platform-poc-kubeflow
+  namespace: ai-platform-poc-models
 spec:
   predictor:
     model:
@@ -195,7 +189,7 @@ spec:
         requests: { cpu: "2", memory: 8Gi, nvidia.com/gpu: "1" }
         limits: { cpu: "4", memory: 16Gi, nvidia.com/gpu: "1" }
 EOF
-oc -n ai-platform-poc-kubeflow get inferenceservice qwen-small -w     # READY True after the download
+oc -n ai-platform-poc-models get inferenceservice qwen-small -w     # READY True after the download
 ```
 
 It also shows in the dashboard under *KServe Endpoints*. KServe makes the Service `qwen-small-predictor`;
@@ -207,13 +201,13 @@ MK=$(oc -n ai-platform-poc-litellm get secret catalyx-litellm-secrets -o jsonpat
 curl -sk -X POST $L/model/new -H "Authorization: Bearer $MK" -H 'Content-Type: application/json' -d '{
   "model_name": "qwen-small",
   "litellm_params": { "model": "openai/qwen-small", "api_key": "none",
-    "api_base": "http://qwen-small-predictor.ai-platform-poc-kubeflow.svc.cluster.local/openai/v1" } }'
+    "api_base": "http://qwen-small-predictor.ai-platform-poc-models.svc.cluster.local/openai/v1" } }'
 curl -sk $L/v1/chat/completions -H "Authorization: Bearer $MK" -H 'Content-Type: application/json' \
   -d '{"model": "qwen-small", "messages": [{"role": "user", "content": "hello"}]}'
 ```
 
 Programs get their own LiteLLM key for the model ([litellm.md](litellm.md#use-it)), never the master key.
-Remove the test model with `oc -n ai-platform-poc-kubeflow delete inferenceservice qwen-small`.
+Remove the test model with `oc -n ai-platform-poc-models delete inferenceservice qwen-small`.
 
 ### 13. Example: a scikit-learn model without a GPU
 
@@ -225,7 +219,7 @@ trained at start: it is stored once (S3, a PVC) and given as `storageUri`.
 
 ```bash
 oc apply -f platform/kubeflow/examples/sklearn-iris.yaml
-oc -n ai-platform-poc-kubeflow get inferenceservice sklearn-iris -w      # READY True
+oc -n ai-platform-poc-models get inferenceservice sklearn-iris -w      # READY True
 ```
 
 Only `ai-platform-poc-litellm` may connect to models, so call it from the LiteLLM pod (its image has
@@ -234,11 +228,11 @@ Python; nothing new is started). It is not a language model, so it is not regist
 ```bash
 oc -n ai-platform-poc-litellm exec deploy/catalyx-litellm -- python -c "
 import json, urllib.request
-u = 'http://sklearn-iris-predictor.ai-platform-poc-kubeflow.svc.cluster.local/v1/models/sklearn-iris:predict'
+u = 'http://sklearn-iris-predictor.ai-platform-poc-models.svc.cluster.local/v1/models/sklearn-iris:predict'
 d = json.dumps({'instances': [[6.8, 2.8, 4.8, 1.4], [6.0, 3.4, 4.5, 1.6]]}).encode()
 print(urllib.request.urlopen(urllib.request.Request(u, data=d, headers={'Content-Type': 'application/json'})).read().decode())"
 # {"predictions":[1,1]}
-oc -n ai-platform-poc-kubeflow delete inferenceservice sklearn-iris
+oc -n ai-platform-poc-models delete inferenceservice sklearn-iris
 ```
 
 ### If a step fails
@@ -258,7 +252,7 @@ oc -n ai-platform-poc-kubeflow delete inferenceservice sklearn-iris
 | 8 | `ml-pipeline` in `CrashLoopBackOff`, its log ends at `Initializing DB client` | MySQL refuses the password. `oc -n kubeflow exec deploy/mysql -c mysql -- mysql -uroot -e 'select 1'` works: MySQL was created without a password by an earlier install; [Reset Pipelines' data](#reset-pipelines-data) |
 | 9 | Keycloak says *Invalid parameter: redirect_uri* | Step 3: the client `kubeflow` has another address |
 | 9 | `403` after signing in | The user is not owner or contributor of the profile (step 10) |
-| 12, 13 | The InferenceService stays not ready | `oc -n ai-platform-poc-kubeflow describe inferenceservice <name>`, then the pod's logs: `storage-initializer` (the download), `kserve-container` (the server). `Pending`: no free GPU |
+| 12, 13 | The InferenceService stays not ready | `oc -n ai-platform-poc-models describe inferenceservice <name>`, then the pod's logs: `storage-initializer` (the download), `kserve-container` (the server). `Pending`: no free GPU |
 | 12, 13 | LiteLLM answers 500, or the call from its pod a connection error | The model's pods are not ready, or the call does not come from `ai-platform-poc-litellm` (NetworkPolicy `catalyx-models-from-litellm`) |
 
 ## Secrets
@@ -293,6 +287,28 @@ scripts/install-kubeflow.sh apply $H $ID $OWNER                    # new volumes
 ```
 
 `apply` restarts the Pipelines pods that read the credentials when it writes new ones.
+
+## Move from `ai-platform-poc-kubeflow` (installs before D64)
+
+Earlier installs made one profile, `ai-platform-poc-kubeflow`, for notebooks, runs and models. Models now
+have their own namespace, `ai-platform-poc-models`, and notebooks go to workspaces. `plan` lists the old
+profile as `OLD PROFILE`; `apply` makes the new one and never deletes the old one, because deleting a
+profile deletes its namespace with every notebook, volume and model in it.
+
+1. `scripts/install-kubeflow.sh plan $H $ID $OWNER`, then `apply`: the new profile and its objects.
+2. Each model: apply its `InferenceService` again with `namespace: ai-platform-poc-models` (the example:
+   `oc apply -f platform/kubeflow/examples/sklearn-iris.yaml`), wait for `READY True`, then change its
+   `api_base` in LiteLLM to `http://<model>-predictor.ai-platform-poc-models.svc.cluster.local/...`
+   (*Models* in LiteLLM's admin UI, or `/model/update`).
+3. Copy what people need from the old notebooks' volumes (`oc -n ai-platform-poc-kubeflow get pvc`).
+4. Then delete the old profile (its namespace goes with it):
+
+```bash
+oc -n ai-platform-poc-kubeflow get inferenceservices,notebooks,pvc     # nothing left that is needed
+```
+```bash
+oc delete profile ai-platform-poc-kubeflow
+```
 
 ## Not yet
 

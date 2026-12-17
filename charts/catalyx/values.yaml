@@ -153,11 +153,6 @@ workspaces:
   logLevel: info              # the reconciler's log: error, warn, info, debug or trace
   reconcileSeconds: 30        # how often it compares and repairs; membership changes show up within this
   litellmNamespace: ai-platform-poc-litellm   # the only namespace that reaches a team's models (D56)
-  # A Kubeflow profile made before the workspaces (scripts/install-kubeflow.sh) becomes the first team,
-  # with its owner as lead. Nothing in it moves. "" = none.
-  adopt:
-    profile: ai-platform-poc-kubeflow
-    team: poc
   # Catalyx's own database (plans, workspaces, exceptions, deletions, audit), in the same PostgreSQL as
   # Keycloak: with postgres.enabled a hook Job makes it and its user; with externalDatabase the DBA makes
   # them on externalDatabase.host. Password: key catalyx-database-password of the passwords Secret.
@@ -215,6 +210,9 @@ affinity: {}
 commonLabels: {}             # on every resource and pod, e.g. { cost-center: "1234" }
 podAnnotations: {}           # on every pod
 
-# Only Keycloak and the backup job may reach Postgres.
+# NetworkPolicies (D65): every pod refuses incoming connections by default. Open from anywhere: the public
+# port 8080 (web, API, gateway, Keycloak) and the health and metrics ports; Postgres, the API's xDS port,
+# hello and Keycloak's cluster port only from the pods that use them. docs/architecture.md, "Contracts
+# between namespaces". false: none (the cluster's own rules apply).
 networkPolicy:
   enabled: true

@@ -127,10 +127,13 @@ kubectl create ns other >/dev/null 2>&1
 echo "== reconciler scope"
 expect allow "Profile for a personal workspace" "" -- kubectl "${REC[@]}" apply -f - <<<"{apiVersion: kubeflow.org/v1, kind: Profile, metadata: {name: $WS}, spec: {owner: {kind: User, name: ali@x.io}}}"
 expect deny  "Profile outside the workspace names" "changes only workspace namespaces" -- kubectl "${REC[@]}" apply -f - <<<"{apiVersion: kubeflow.org/v1, kind: Profile, metadata: {name: team-x}, spec: {}}"
-kubectl create ns $WS >/dev/null; kubectl create ns ai-platform-poc-kubeflow >/dev/null
+TEAM=ai-platform-poc-ws-data; MODELS=ai-platform-poc-models
+kubectl create ns $WS >/dev/null; kubectl create ns $TEAM >/dev/null; kubectl create ns $MODELS >/dev/null
 expect deny  "creating a namespace (RBAC: the profile controller makes them)" "forbidden" -- kubectl "${REC[@]}" create ns ai-platform-poc-ws-new
 expect allow "label and limits on its namespace (server-side apply)" "" -- kubectl "${REC[@]}" apply --server-side --field-manager=catalyx-workspaces -f - <<<"{apiVersion: v1, kind: Namespace, metadata: {name: $WS, labels: {catalyx.io/workspace: personal}, annotations: {catalyx.io/max-cpu: '2', catalyx.io/max-memory: 8Gi, catalyx.io/max-gpu: '0', 'catalyx.io/images': 'img/jupyter:v1,img/code:v1'}}}"
-expect allow "the adopted namespace" "" -- kubectl "${REC[@]}" label ns ai-platform-poc-kubeflow catalyx.io/workspace=team
+expect allow "label a team workspace" "" -- kubectl "${REC[@]}" label ns $TEAM catalyx.io/workspace=team
+expect deny  "labelling the model-serving namespace (D64)" "changes only workspace namespaces" -- kubectl "${REC[@]}" label ns $MODELS x=y
+expect deny  "a Profile for the model-serving namespace" "changes only workspace namespaces" -- kubectl "${REC[@]}" apply -f - <<<"{apiVersion: kubeflow.org/v1, kind: Profile, metadata: {name: $MODELS}, spec: {}}"
 expect deny  "labelling another namespace" "changes only workspace namespaces" -- kubectl "${REC[@]}" label ns other x=y
 expect deny  "labelling its own namespace ai-platform-poc" "changes only workspace namespaces" -- kubectl "${REC[@]}" label ns ai-platform-poc x=y
 expect allow "a member binding (bind kubeflow-edit)" "" -- kubectl "${REC[@]}" -n $WS create rolebinding user-ali-x-io-clusterrole-edit --clusterrole=kubeflow-edit --user=ali@x.io
@@ -148,7 +151,8 @@ expect deny  "deleting a namespace (no right)" "forbidden" -- kubectl "${REC[@]}
 echo "== the API's rights"
 expect allow "list notebooks in every namespace" "" -- kubectl "${API[@]}" get notebooks -A
 expect allow "create a notebook in a workspace (catalyx-api-notebooks)" "" -- kubectl "${API[@]}" apply -f - <<<"$(nb $WS a img/jupyter:v1 500m 1Gi 600m 1288490188)"
-expect deny  "create a notebook in the adopted namespace before its binding" "forbidden" -- kubectl "${API[@]}" apply -f - <<<"$(nb ai-platform-poc-kubeflow a img/jupyter:v1 500m 1Gi 600m 1Gi)"
+expect deny  "create a notebook in a team workspace before its binding" "forbidden" -- kubectl "${API[@]}" apply -f - <<<"$(nb $TEAM a img/jupyter:v1 500m 1Gi 600m 1Gi)"
+expect deny  "create a notebook in the model-serving namespace" "forbidden" -- kubectl "${API[@]}" apply -f - <<<"$(nb $MODELS a img/jupyter:v1 500m 1Gi 600m 1Gi)"
 expect deny  "create a notebook elsewhere" "forbidden" -- kubectl "${API[@]}" apply -f - <<<"$(nb other a img/jupyter:v1 500m 1Gi 600m 1Gi)"
 expect deny  "change a volume (read only)" "forbidden" -- kubectl "${API[@]}" -n $WS delete pvc home-ali
 expect allow "read the quota" "" -- kubectl "${API[@]}" -n $WS get resourcequotas
@@ -163,7 +167,7 @@ expect deny  "memory above the ceiling" "Memory above the ceiling of this worksp
 expect deny  "a GPU where the ceiling is 0" "GPUs above the ceiling of this workspace: 0" -- kubectl apply -f - <<<"$(nb $WS h img/code:v1 1 1Gi 1 1Gi 1)"
 expect deny  "no limits" "needs CPU and memory requests and limits" -- kubectl apply -f - <<<"{apiVersion: kubeflow.org/v1, kind: Notebook, metadata: {name: i, namespace: $WS}, spec: {template: {spec: {containers: [{name: i, image: img/code:v1, resources: {requests: {cpu: 1, memory: 1Gi}}}]}}}}"
 expect deny  "an init container with another image" "image not allowed in this workspace: busybox" -- kubectl apply -f - <<<"{apiVersion: kubeflow.org/v1, kind: Notebook, metadata: {name: j, namespace: $WS}, spec: {template: {spec: {initContainers: [{name: x, image: busybox, resources: {requests: {cpu: 1, memory: 1Gi}, limits: {cpu: 1, memory: 1Gi}}}], containers: [{name: j, image: img/code:v1, resources: {requests: {cpu: 1, memory: 1Gi}, limits: {cpu: 1, memory: 1Gi}}}]}}}}"
-expect deny  "a workspace whose limits are not written yet" "not ready yet" -- kubectl apply -f - <<<"$(nb ai-platform-poc-kubeflow k img/code:v1 1 1Gi 1 1Gi)"
+expect deny  "a workspace whose limits are not written yet" "not ready yet" -- kubectl apply -f - <<<"$(nb $TEAM k img/code:v1 1 1Gi 1 1Gi)"
 expect allow "a namespace outside the workspaces is not checked" "" -- kubectl apply -f - <<<"$(nb other l anything:latest 64 1Ti 64 1Ti)"
 kubectl annotate ns $WS --overwrite catalyx.io/max-cpu=100m >/dev/null
 expect allow "stopping a notebook above a lowered ceiling (annotation only)" "" -- kubectl -n $WS annotate notebook b kubeflow-resource-stopped=2026-12-17T00:00:00Z
@@ -173,6 +177,13 @@ expect allow "deleting it" "" -- kubectl -n $WS delete notebook b
 kubectl annotate ns $WS --overwrite catalyx.io/max-cpu=2 catalyx.io/max-gpu=1 >/dev/null
 expect allow "one GPU where the ceiling is 1" "" -- kubectl apply -f - <<<"$(nb $WS gpu1 img/jupyter:v1 1 1Gi 1 1Gi 1)"
 expect deny  "two GPUs where the ceiling is 1" "GPUs above the ceiling of this workspace: 1" -- kubectl apply -f - <<<"$(nb $WS gpu2 img/jupyter:v1 1 1Gi 1 1Gi 2)"
+echo "== the model-serving namespace (platform/kubeflow/models-namespace.yaml, D64)"
+kubectl apply -f "$ROOT/platform/kubeflow/models-namespace.yaml" >/dev/null
+# No controller manager here: write the quota's status as it would (used 0 of 0), so admission applies it.
+kubectl -n $MODELS patch resourcequota catalyx-serving-only --subresource=status --type=merge \
+  -p '{"status":{"hard":{"count/notebooks.kubeflow.org":"0","count/workflows.argoproj.io":"0"},"used":{"count/notebooks.kubeflow.org":"0","count/workflows.argoproj.io":"0"}}}' >/dev/null
+expect deny  "a notebook, even as cluster admin (serving only)" "exceeded quota: catalyx-serving-only" -- kubectl apply -f - <<<"$(nb $MODELS z img/code:v1 1 1Gi 1 1Gi)"
+expect allow "a model's Deployment and Service" "" -- kubectl -n $MODELS apply -f - <<<"{apiVersion: v1, kind: List, items: [{apiVersion: apps/v1, kind: Deployment, metadata: {name: m-predictor}, spec: {selector: {matchLabels: {app: m}}, template: {metadata: {labels: {app: m}}, spec: {containers: [{name: m, image: img/model:v1}]}}}}, {apiVersion: v1, kind: Service, metadata: {name: m-predictor}, spec: {selector: {app: m}, ports: [{port: 80}]}}]}"
 echo "== approved deletions by the reconciler"
 # --wait=false: volumes keep their protection finalizer here (no controller manager removes it).
 expect allow "a member binding" "" -- kubectl "${REC[@]}" -n $WS delete rolebinding user-ali-x-io-clusterrole-edit --wait=false

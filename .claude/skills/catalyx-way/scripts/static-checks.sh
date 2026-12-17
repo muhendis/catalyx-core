@@ -196,6 +196,53 @@ else
   echo "  skip  no platform/upstream or no kubectl"
 fi
 
+echo "== namespaces (D64, D65: names that cross namespaces agree; NetworkPolicies as a network plugin enforces them)"
+# The names are written out in each file (no computed values); this holds them equal.
+if drift="$(python3 -I - "$ROOT" <<'PY'
+import re, sys, yaml
+root = sys.argv[1]
+read = lambda p: open(f"{root}/{p}").read()
+values = lambda p: yaml.safe_load(read(p))
+core = "ai-platform-poc"
+llm = values("charts/catalyx/values.yaml")["workspaces"]["litellmNamespace"]
+script = read("scripts/install-kubeflow.sh")
+models = re.search(r'PROFILE="\$\{PROFILE:-([^}]+)\}"', script).group(1)
+kc = f"http://catalyx-keycloak.{core}.svc.cluster.local:8080"
+obs = values("charts/catalyx-observability/values.yaml")
+want = {
+    "charts/catalyx-litellm keycloak.internalUrl": (values("charts/catalyx-litellm/values.yaml")["keycloak"]["internalUrl"], kc),
+    "charts/catalyx-observability keycloak.internalUrl": (obs["keycloak"]["internalUrl"], kc),
+    "charts/catalyx-observability prometheus.cluster": (obs["prometheus"]["cluster"], core),
+    "install-litellm.sh NAMESPACE": (re.search(r'NAMESPACE="\$\{NAMESPACE:-([^}]+)\}"', read("scripts/install-litellm.sh")).group(1), llm),
+    "install-kubeflow.sh CATALYX_NAMESPACE": (re.search(r'CATALYX_NAMESPACE="\$\{CATALYX_NAMESPACE:-([^}]+)\}"', script).group(1), core),
+    "install-kubeflow.sh LITELLM_NAMESPACE": (re.search(r'LITELLM_NAMESPACE="\$\{LITELLM_NAMESPACE:-([^}]+)\}"', script).group(1), llm),
+    "examples/sklearn-iris.yaml namespace": (yaml.safe_load(read("platform/kubeflow/examples/sklearn-iris.yaml"))["metadata"]["namespace"], models),
+}
+bad = [f"{k}: {got} (want {exp})" for k, (got, exp) in want.items() if got != exp]
+for f in ("platform/kubeflow/istio-auth.yaml", "platform/kubeflow/oauth2_proxy.cfg"):
+    for host in re.findall(r"catalyx-keycloak\.([a-z0-9-]+)\.svc", read(f)) or ["(none)"]:
+        if host != core: bad.append(f"{f}: Keycloak in {host} (want {core})")
+ws = read("platform/kubeflow/catalyx-workspaces.yaml")
+for need in (f"system:serviceaccount:{core}:catalyx-workspaces", f"'{core}-u-'", f"'{core}-ws-'"):
+    if need not in ws: bad.append(f"catalyx-workspaces.yaml: no {need}")
+mn = read("platform/kubeflow/models-namespace.yaml")
+for d in yaml.safe_load_all(mn):
+    if d["metadata"]["namespace"] != models: bad.append(f"models-namespace.yaml: {d['kind']} in {d['metadata']['namespace']} (want {models})")
+if f"kubernetes.io/metadata.name: {llm} " not in mn: bad.append(f"models-namespace.yaml: callers not from {llm}")
+watched = re.compile(f"^(?:{obs['namespaces']})$")
+for ns in (core, llm, models, f"{core}-observability", "kubeflow", "oauth2-proxy", f"{core}-u-ali", f"{core}-ws-data"):
+    if not watched.match(ns): bad.append(f"charts/catalyx-observability namespaces does not watch {ns}")
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+PY
+)"; then ok "names that cross namespaces agree (core ai-platform-poc, LiteLLM, models)"
+else bad "names that cross namespaces disagree:"; sed 's/^/        /' <<< "$drift"; fi
+if bash "$ROOT/tests/policies/network.sh" >"$CHECK_DIR/network.log" 2>&1; then
+  ok "NetworkPolicies enforced in K3s: every contract ($(tail -1 "$CHECK_DIR/network.log"))"
+else
+  bad "NetworkPolicies (log: $CHECK_DIR/network.log)"; grep -E "FAIL|passed" "$CHECK_DIR/network.log" | head -10
+fi
+
 echo "== gateway (Envoy validates its rendered config, as an arbitrary UID like OpenShift's)"
 gw_image="$(helm template catalyx "$CHART" -n ai-platform-poc "${SET[@]}" --show-only templates/gateway.yaml 2>/dev/null | awk '/^ +image:/{print $2; exit}')"
 for tu in false true; do

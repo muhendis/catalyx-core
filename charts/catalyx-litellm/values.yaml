@@ -65,7 +65,8 @@ postgres:
     size: 5Gi
     className: ""
 
-# Postgres accepts connections from LiteLLM only.
+# NetworkPolicies (D65): every pod refuses incoming connections by default; LiteLLM's port is open (the
+# router reaches it), Postgres accepts LiteLLM only. false: none (the cluster's own rules apply).
 networkPolicy:
   enabled: true
 

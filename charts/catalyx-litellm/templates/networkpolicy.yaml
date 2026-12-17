@@ -1,4 +1,31 @@
 {{- if .Values.networkPolicy.enabled }}
+{{- /* D65: every pod here refuses incoming connections unless a policy below lets it in. A pod's own node
+(the kubelet's probes) always reaches it: that is Kubernetes' rule. Contracts between namespaces:
+docs/architecture.md#contracts-between-namespaces. */}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalyx-default-deny
+  labels: {{- include "litellm.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# LiteLLM's port from anywhere: the router reaches it (its namespace and labels differ per cluster, host
+# network on some); every call is checked against a LiteLLM key.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalyx-litellm
+  labels: {{- include "litellm.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "litellm.select" "catalyx-litellm" | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 4000 }
+---
 # Postgres accepts connections from LiteLLM only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

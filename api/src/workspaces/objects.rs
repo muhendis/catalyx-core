@@ -381,8 +381,6 @@ mod tests {
             kubeflow_url: "https://kf.example.com".into(),
             litellm_namespace: "ai-platform-poc-litellm".into(),
             gateway_principal: "cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway".into(),
-            adopt_profile: String::new(),
-            adopt_team: "poc".into(),
             reconcile_seconds: 30,
         }
     }

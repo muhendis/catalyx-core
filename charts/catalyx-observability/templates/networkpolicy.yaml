@@ -1,19 +1,45 @@
 {{- if .Values.networkPolicy.enabled }}
-# Loki, Prometheus and Alertmanager answer only this namespace: Grafana reads them, Fluent Bit writes to
-# Loki, Prometheus scrapes them and sends alerts. Nothing outside reaches the logs, metrics or silences.
-{{- range list "catalyx-loki" "catalyx-prometheus" "catalyx-alertmanager" }}
----
+{{- /* D65: every pod here refuses incoming connections unless a policy below lets it in. A pod's own node
+(the kubelet's probes) always reaches it: that is Kubernetes' rule. node-exporter runs on the node's
+network, where NetworkPolicies do not apply. Contracts between namespaces:
+docs/architecture.md#contracts-between-namespaces. */}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ . }}
-  labels: {{- include "obs.labels" $ | nindent 4 }}
+  name: catalyx-default-deny
+  labels: {{- include "obs.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Grafana's port from anywhere: the router reaches it (its namespace and labels differ per cluster, host
+# network on some); sign-in is Keycloak's, catalyx-admins only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalyx-grafana
+  labels: {{- include "obs.labels" . | nindent 4 }}
 spec:
   podSelector:
-    matchLabels: {{- include "obs.select" . | nindent 6 }}
+    matchLabels: {{- include "obs.select" "catalyx-grafana" | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 3000 }
+---
+# Everything else answers only this namespace: Grafana reads Prometheus, Loki and Alertmanager, Fluent Bit
+# writes to Loki, Prometheus scrapes kube-state-metrics, Fluent Bit and itself and sends alerts. Nothing
+# outside reaches the logs, the metrics (kube-state-metrics describes every object in the cluster) or the
+# silences.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalyx-same-namespace
+  labels: {{- include "obs.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
   policyTypes: [Ingress]
   ingress:
     - from:
         - podSelector: {}
-{{- end }}
 {{- end }}

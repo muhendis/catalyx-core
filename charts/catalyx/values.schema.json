@@ -618,7 +618,6 @@
         "replicas",
         "reconcileSeconds",
         "litellmNamespace",
-        "adopt",
         "database",
         "resources",
         "logLevel"
@@ -637,23 +636,6 @@
         },
         "litellmNamespace": {
           "$ref": "#/definitions/name"
-        },
-        "adopt": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "profile",
-            "team"
-          ],
-          "properties": {
-            "profile": {
-              "$ref": "#/definitions/name"
-            },
-            "team": {
-              "type": "string",
-              "pattern": "^[a-z]([-a-z0-9]{0,28}[a-z0-9])$"
-            }
-          }
         },
         "database": {
           "type": "object",

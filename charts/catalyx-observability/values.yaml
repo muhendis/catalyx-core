@@ -158,7 +158,8 @@ nodeExporter:
     requests: { cpu: 20m, memory: 32Mi }
     limits: { memory: 128Mi }
 
-# Loki and Prometheus accept connections from this namespace only (Grafana, Fluent Bit, Prometheus).
+# NetworkPolicies (D65): every pod refuses incoming connections by default; Grafana is open (the router
+# reaches it), everything else answers this namespace only. false: none (the cluster's own rules apply).
 networkPolicy:
   enabled: true
 
