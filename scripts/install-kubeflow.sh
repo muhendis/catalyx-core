@@ -115,8 +115,7 @@ echo "      model-serving namespace, with platform/kubeflow/models-namespace.yam
 # deleting a profile deletes its namespace with every model, notebook and volume in it.
 old_profiles="$("$K" get profiles.kubeflow.org -l "$LABEL" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | grep -vx "$PROFILE" || true)"
 for p in $old_profiles; do
-  echo "    OLD PROFILE  $p (ours, no longer used): move its models to $PROFILE, then delete it yourself:"
-  echo "                 $K delete profile $p      # deletes namespace $p and everything in it"
+  echo "    OLD PROFILE  $p (ours, no longer used): apply shows what is in it and deletes it only if you type its name"
 done
 log "cluster-wide objects that exist already (each one would be changed)"
 existing=0; shared=""
@@ -257,6 +256,22 @@ for i in $(seq 1 30); do "$K" get namespace "$PROFILE" >/dev/null 2>&1 && break;
 # The namespace's own objects; the names in the file are the defaults, replaced when they are set.
 sed -e "s/ai-platform-poc-models/$PROFILE/g" -e "s/ai-platform-poc-litellm/$LITELLM_NAMESPACE/g" \
   "$OVERLAY/models-namespace.yaml" | apply -f - >/dev/null
+
+# Migration from before D64 (remove once every cluster has moved): an old profile of ours. Its namespace,
+# with every model, notebook and volume in it, goes with it, so it is deleted only when its name is typed.
+for p in $old_profiles; do
+  log "old profile $p (before D64): what is still in it"
+  "$K" -n "$p" get inferenceservices,notebooks,pvc 2>&1 | sed 's/^/    /' || true
+  echo "    Models listed above: apply them again in $PROFILE and change their api_base in LiteLLM first."
+  printf 'Delete profile %s, its namespace and everything listed above? Type its name to delete, Enter to keep: ' "$p"
+  read -r answer
+  if [ "$answer" = "$p" ]; then
+    "$K" delete profile "$p" --wait=false
+    echo "    deleting: namespace $p goes with it (oc get ns $p shows Terminating until it is gone)"
+  else
+    echo "    kept; run apply again to be asked again"
+  fi
+done
 
 log "ready"
 echo "    Kubeflow: https://$HOST   (sign in with the Catalyx account $OWNER; others: add them as contributors in Manage Contributors)"

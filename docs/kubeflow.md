@@ -292,23 +292,21 @@ scripts/install-kubeflow.sh apply $H $ID $OWNER                    # new volumes
 
 Earlier installs made one profile, `ai-platform-poc-kubeflow`, for notebooks, runs and models. Models now
 have their own namespace, `ai-platform-poc-models`, and notebooks go to workspaces. `plan` lists the old
-profile as `OLD PROFILE`; `apply` makes the new one and never deletes the old one, because deleting a
-profile deletes its namespace with every notebook, volume and model in it.
+profile as `OLD PROFILE`. Deleting a profile deletes its namespace with every notebook, volume and model
+in it, so `apply` asks first:
 
-1. `scripts/install-kubeflow.sh plan $H $ID $OWNER`, then `apply`: the new profile and its objects.
-2. Each model: apply its `InferenceService` again with `namespace: ai-platform-poc-models` (the example:
-   `oc apply -f platform/kubeflow/examples/sklearn-iris.yaml`), wait for `READY True`, then change its
+1. Before `apply`: copy what people need from the old notebooks' volumes
+   (`oc -n ai-platform-poc-kubeflow get pvc`).
+2. `scripts/install-kubeflow.sh apply $H $ID $OWNER` makes the new profile and its objects, then shows what
+   is still in the old one (models, notebooks, volumes) and asks for its name. Enter keeps it.
+3. Before you type the name: apply each model again with `namespace: ai-platform-poc-models` (the example:
+   `oc apply -f platform/kubeflow/examples/sklearn-iris.yaml`), wait for `READY True`, and change its
    `api_base` in LiteLLM to `http://<model>-predictor.ai-platform-poc-models.svc.cluster.local/...`
-   (*Models* in LiteLLM's admin UI, or `/model/update`).
-3. Copy what people need from the old notebooks' volumes (`oc -n ai-platform-poc-kubeflow get pvc`).
-4. Then delete the old profile (its namespace goes with it):
+   (*Models* in LiteLLM's admin UI, or `/model/update`). Pressing Enter and running `apply` again later is
+   fine: it asks again.
+4. Type `ai-platform-poc-kubeflow`: the profile and its namespace are deleted.
 
-```bash
-oc -n ai-platform-poc-kubeflow get inferenceservices,notebooks,pvc     # nothing left that is needed
-```
-```bash
-oc delete profile ai-platform-poc-kubeflow
-```
+This step leaves the script once every cluster has moved.
 
 ## Not yet
 
