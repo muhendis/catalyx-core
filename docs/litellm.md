@@ -126,6 +126,21 @@ oc -n $NS exec catalyx-litellm-postgres-0 -- pg_restore -U litellm -d litellm --
 oc -n $NS scale deploy/catalyx-litellm --replicas=1
 ```
 
+**Check a backup without touching the database**: restore the newest dump into a scratch database,
+count the keys there, then drop it:
+
+```bash
+NS=ai-platform-poc-litellm
+F=$(oc -n $NS exec catalyx-litellm-postgres-0 -- sh -c 'ls -t /backup/litellm-*.dump | head -1')
+oc -n $NS exec catalyx-litellm-postgres-0 -- createdb -U litellm restore_check
+oc -n $NS exec catalyx-litellm-postgres-0 -- pg_restore -U litellm -d restore_check --no-owner --exit-on-error "$F"
+oc -n $NS exec catalyx-litellm-postgres-0 -- psql -U litellm -d restore_check -tAc 'select count(*) from "LiteLLM_VerificationToken"'
+```
+
+```bash
+oc -n ai-platform-poc-litellm exec catalyx-litellm-postgres-0 -- dropdb -U litellm restore_check
+```
+
 Delete the manual job when it is done (the CronJob's own jobs are cleaned up by Kubernetes):
 
 ```bash

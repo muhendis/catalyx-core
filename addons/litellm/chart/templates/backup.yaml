@@ -56,6 +56,7 @@ spec:
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities: { drop: [ALL] }
+                seccompProfile: { type: RuntimeDefault }
               env:
                 - { name: PGHOST, value: catalyx-litellm-postgres }
                 - { name: PGUSER, value: litellm }

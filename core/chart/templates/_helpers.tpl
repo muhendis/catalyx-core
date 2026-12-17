@@ -107,6 +107,7 @@ imagePullPolicy: {{ .Values.imagePullPolicy }}
 securityContext:
   allowPrivilegeEscalation: false
   capabilities: { drop: [ALL] }
+  seccompProfile: { type: RuntimeDefault }
 {{- end -}}
 
 {{/* Spread replicas over nodes (soft). Usage: include "catalyx.spread" (dict "name" "api" "replicas" n) */}}

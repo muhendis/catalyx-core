@@ -30,3 +30,6 @@ spec:
               denied = e.code
           print(f"readiness {ready}, /v1/models without a key {denied}")
           sys.exit(0 if ready == 200 and denied in (401, 403) else 1)
+      resources:
+        requests: { cpu: 10m, memory: 64Mi }
+        limits: { memory: 256Mi }

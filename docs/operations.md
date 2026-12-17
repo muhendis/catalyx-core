@@ -114,6 +114,22 @@ The reconciler then makes every workspace's Kubernetes objects again from the da
 notebooks' volumes are not in these dumps: they are PVCs labelled `catalyx.io/backup=true` in the workspace
 namespaces, for the platform's volume backups (OADP/Velero).
 
+**Check a backup without touching the database** (once after install, then now and again: a backup nobody
+has restored is not known to work). It restores the newest dump into a scratch database, counts
+Keycloak's users there and drops it again:
+
+```bash
+NS=ai-platform-poc
+F=$(kubectl -n $NS exec catalyx-postgres-0 -- sh -c 'ls -t /backup/keycloak-*.dump | head -1')
+kubectl -n $NS exec catalyx-postgres-0 -- createdb -U keycloak restore_check
+kubectl -n $NS exec catalyx-postgres-0 -- pg_restore -U keycloak -d restore_check --no-owner --exit-on-error "$F"
+kubectl -n $NS exec catalyx-postgres-0 -- psql -U keycloak -d restore_check -tAc 'select count(*) from user_entity'
+```
+
+```bash
+kubectl -n ai-platform-poc exec catalyx-postgres-0 -- dropdb -U keycloak restore_check
+```
+
 With `externalDatabase` there is no backup job: use the managed service's backups (snapshots, PITR).
 
 ## External database

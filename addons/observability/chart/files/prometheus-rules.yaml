@@ -74,6 +74,17 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Fluent Bit {{ $labels.pod }} cannot deliver logs to {{ $labels.name }} (loki or siem)"
+  - name: catalyx-alerting
+    rules:
+      # Alertmanager cannot hand alerts to the mail relay or Teams (address, password, webhook, network).
+      # This one may not arrive by that way either: it shows in Grafana (Alerting), and by the other way
+      # when both e-mail and Teams are set.
+      - alert: AlertsNotDelivered
+        expr: sum by (integration) (increase(alertmanager_notifications_failed_total[15m])) > 0
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "Alertmanager cannot send alerts by {{ $labels.integration }}: oc logs -n ai-platform-poc-observability catalyx-alertmanager-0; docs/observability.md"
   - name: catalyx-backup
     rules:
       # The nightly PostgreSQL backups: core/chart (CronJob catalyx-postgres-backup) and LiteLLM

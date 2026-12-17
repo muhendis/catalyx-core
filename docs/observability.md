@@ -93,7 +93,7 @@ In *Explore*, LogQL for example:
 Alerts (Grafana *Alerting*, from Prometheus): the API answering more than 5% server errors (and more than
 3 in 5 minutes) for 10 minutes, a target down for 10 minutes, a container restarting, a pod not
 running, a volume or a node's disk over 90%, a node short of memory, the workspaces reconciler stalled or a
-workspace failing, Fluent Bit unable to deliver (to Loki or the SIEM), a nightly PostgreSQL backup (Catalyx's or
+workspace failing, Fluent Bit unable to deliver (to Loki or the SIEM), Alertmanager unable to send (e-mail or Teams), a nightly PostgreSQL backup (Catalyx's or
 LiteLLM's) not done (a run failed, never succeeded, or did not start; any schedule). Alertmanager sends them on (D63), grouped by alert and namespace, again every 4 hours while they
 fire, and once more when they are resolved:
 
@@ -201,7 +201,8 @@ Teams webhook, the password and webhook read from its Secret files (19 checks in
 passes `amtool check-config` with no receiver and with both. The alert rules are
 unit-tested with `promtool test rules` (`addons/observability/tests/rules-test.yaml`: the backup alert fires
 for a failed, never successful or missed run, in either namespace, not for a good or suspended one; the API alert for many
-server errors, not for a few or at a quiet hour), and every Prometheus query of the dashboards is parsed
+server errors, not for a few or at a quiet hour; the delivery alert for sending that keeps failing, not for
+one failure), and every Prometheus query of the dashboards is parsed
 by promtool. Prometheus's
 configuration and rules pass `promtool`, Loki's `-verify-config`, Fluent Bit's `--dry-run`. Not tested here:
 scraping real kubelets and pods, node-exporter on a node, the Keycloak sign-in: `helm test` and a first look

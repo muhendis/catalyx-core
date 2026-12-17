@@ -40,6 +40,8 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
       `ai-platform-poc-models` (D64), the workspaces' rights and admission policies (D57). Then move the
       models out of `ai-platform-poc-kubeflow`; `apply` then asks for its name to delete that profile
       ([kubeflow.md](kubeflow.md#move-from-ai-platform-poc-kubeflow-installs-before-d64)).
+- [ ] Check both backups once with a restore into a scratch database ([operations.md](operations.md#backups-in-chart-postgres),
+      [litellm.md](litellm.md#backup-and-restore)): Keycloak's users and LiteLLM's keys are counted there.
 - [ ] Kubeflow removal, read-only: `addons/kubeflow/uninstall.sh plan` lists the profile, `kubeflow`,
       `oauth2-proxy`, the webhooks, the cluster-wide objects and our CRDs, and (with workspaces on) blocks
       on the workspaces' profiles and the reconciler. Run `apply` only to remove Kubeflow
@@ -69,6 +71,9 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 - Does the cluster's network plugin let a pod's own node reach it under NetworkPolicy (the Kubernetes
   rule; OVN-Kubernetes does)? The observability namespace's data ports rely on it for their probes (D65).
 - Does OpenShift's own API audit log already reach the SIEM? (Who changed our objects with `oc`, D61.)
+- Where do backups go off the cluster? The nightly dumps sit on a PVC in the same cluster (and storage):
+  OADP/Velero for the PVCs `catalyx-postgres-backup` and `catalyx-litellm-postgres-backup` (and the
+  workspaces' volumes labelled `catalyx.io/backup=true`), or a copy to object storage.
 - How long must audit records be kept? Loki keeps 30 days; the SIEM is the place for longer.
 
 ## Code that comes next

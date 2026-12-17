@@ -392,7 +392,10 @@ the script names it and stops, and nothing further is removed. Find what holds i
 
 - **Models in Catalyx:** models are made with `oc` or the *KServe Endpoints* page and registered in LiteLLM by
   hand; Catalyx screens for this come with model hosting (`catalyx-model-host`).
-- **Artifact store:** one SeaweedFS pod on a 5 GiB PVC, no backup yet. It replaces MinIO, whose image
+- **Pipelines' data:** MySQL (runs, experiments) and the artifact store, both on PVCs in `kubeflow`, have no
+  backup job; the platform's volume backups (OADP/Velero) can take them. Notebooks and models are not kept
+  there: notebooks' files are in the workspaces' volumes, and a model is loaded from its `storageUri`.
+- **Artifact store:** one SeaweedFS pod on a 5 GiB PVC. It replaces MinIO, whose image
   no longer exists (D55).
 - **Idle notebooks are not stopped** (culling is off): stop notebooks with GPUs when done.
 - **Sign-out** ends the Kubeflow session only; the Keycloak session stays, so the next sign-in needs no
