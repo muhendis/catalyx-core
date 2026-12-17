@@ -14,11 +14,13 @@ environment: ""
 hosts:
   app: ""                    # web UI and /api
   identity: ""               # Keycloak
-  # Optional: the addresses of the AI platform's Kubeflow and LiteLLM (D50). When set, the Keycloak
-  # admin job keeps a sign-in client for each in the catalyx realm (kubeflow: Kubeflow's oauth2-proxy;
-  # litellm: LiteLLM's admin UI, Catalyx admins only); "" removes that client.
+  # Optional: the addresses of the AI platform's Kubeflow, LiteLLM and Grafana (D50, D59). When set,
+  # the Keycloak admin job keeps a sign-in client for each in the catalyx realm (kubeflow: Kubeflow's
+  # oauth2-proxy; litellm: LiteLLM's admin UI and grafana: Grafana, Catalyx admins only); "" removes
+  # that client.
   kubeflow: ""               # e.g. kubeflow-ai-platform-poc.<apps-domain>
   litellm: ""                # e.g. litellm-ai-platform-poc.<apps-domain>
+  grafana: ""                # e.g. grafana-ai-platform-poc.<apps-domain> (charts/catalyx-observability)
 
 # ---------------------------------------------------------------- exposure
 
@@ -172,8 +174,8 @@ metrics:
 
 # Passwords. Production: create a Secret yourself (Vault, External Secrets, ...) and name it in
 # existingSecret; it must hold database-password, keycloak-admin-password,
-# keycloak-bootstrap-password, api-client-secret, with testUsers test-password and, with workspaces,
-# catalyx-database-password. Without existingSecret the
+# keycloak-bootstrap-password, api-client-secret, with testUsers test-password, with workspaces
+# catalyx-database-password and with hosts.kubeflow/litellm/grafana <name>-client-secret. Without existingSecret the
 # chart writes the static defaults below to Secret catalyx-secrets (laptop, POC).
 # Postgres and Keycloak take a password at first install; to change one later: docs/operations.md.
 passwords:
@@ -188,6 +190,8 @@ passwords:
                                            # value goes to Kubeflow's oauth2-proxy (platform/kubeflow)
   litellmClient: Catalyx-LiteLLM-2026      # secret of Keycloak client litellm (hosts.litellm); the same
                                            # value is charts/catalyx-litellm passwords.ssoClientSecret
+  grafanaClient: Catalyx-Grafana-2026      # secret of Keycloak client grafana (hosts.grafana); the same
+                                           # value is charts/catalyx-observability passwords.ssoClientSecret
   catalyxDatabase: Catalyx-Workspaces-2026 # database user workspaces.database.user (workspaces.enabled)
 
 # Test users dev1/admin1/both1/norole1 and the acceptance clients in the realm.

@@ -33,7 +33,8 @@ spec:
             # Sign-in clients of the AI platform (D50); an empty URL removes the client.
             - { name: KUBEFLOW_URL, value: {{ with .Values.hosts.kubeflow }}{{ printf "https://%s" . | quote }}{{ else }}""{{ end }} }
             - { name: LITELLM_URL, value: {{ with .Values.hosts.litellm }}{{ printf "https://%s" . | quote }}{{ else }}""{{ end }} }
-            {{- range $var, $key := dict "KUBEFLOW_SECRET" "kubeflow-client-secret" "LITELLM_SECRET" "litellm-client-secret" }}
+            - { name: GRAFANA_URL, value: {{ with .Values.hosts.grafana }}{{ printf "https://%s" . | quote }}{{ else }}""{{ end }} }
+            {{- range $var, $key := dict "KUBEFLOW_SECRET" "kubeflow-client-secret" "LITELLM_SECRET" "litellm-client-secret" "GRAFANA_SECRET" "grafana-client-secret" }}
             - name: {{ $var }}
               valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" $ }}, key: {{ $key }}, optional: true } }
             {{- end }}
@@ -93,6 +94,7 @@ spec:
               }
               client kubeflow "$KUBEFLOW_URL" /oauth2/callback "${KUBEFLOW_SECRET:-}"   # Kubeflow's oauth2-proxy
               client litellm "$LITELLM_URL" /sso/callback "${LITELLM_SECRET:-}"         # LiteLLM's admin UI
+              client grafana "$GRAFANA_URL" /login/generic_oauth "${GRAFANA_SECRET:-}"  # Grafana (D59)
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { memory: 384Mi }

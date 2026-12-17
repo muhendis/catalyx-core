@@ -46,7 +46,7 @@ spec:
   selector:
     matchLabels: {{- include "catalyx.select" "keycloak" | nindent 6 }}
   template:
-    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "keycloak" "annotations" (dict "checksum/realm" ($realmJson | sha256sum) "checksum/config" $config "checksum/secret" $secret)) | nindent 6 }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "keycloak" "annotations" (merge (dict "checksum/realm" ($realmJson | sha256sum) "checksum/config" $config "checksum/secret" $secret) (include "catalyx.scrape" (dict "on" .Values.metrics.enabled "port" 9000 "path" "/metrics") | fromYaml))) | nindent 6 }}
     spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
       {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}

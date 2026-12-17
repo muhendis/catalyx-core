@@ -30,7 +30,7 @@ spec:
   selector:
     matchLabels: {{- include "catalyx.select" "gateway" | nindent 6 }}
   template:
-    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "gateway" "annotations" (dict "checksum/config" ($config | sha256sum))) | nindent 6 }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "gateway" "annotations" (merge (dict "checksum/config" ($config | sha256sum)) (include "catalyx.scrape" (dict "on" true "port" 8081 "path" "/stats/prometheus") | fromYaml))) | nindent 6 }}
     spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
       {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}

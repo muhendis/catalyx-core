@@ -15,6 +15,16 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 app.kubernetes.io/name: catalyx-{{ . }}
 {{- end -}}
 
+{{/* Where a Prometheus finds a pod's metrics (the common prometheus.io annotations; D59). Usage:
+include "catalyx.scrape" (dict "on" true "port" 8081 "path" "/metrics") | fromYaml */}}
+{{- define "catalyx.scrape" -}}
+{{- if .on -}}
+prometheus.io/scrape: "true"
+prometheus.io/port: {{ .port | quote }}
+prometheus.io/path: {{ .path | quote }}
+{{- end -}}
+{{- end -}}
+
 {{/* Pod template metadata. Usage: include "catalyx.podMeta" (dict "root" $ "name" "api" "annotations" (dict ...)) */}}
 {{- define "catalyx.podMeta" -}}
 labels:
@@ -138,6 +148,7 @@ topologySpreadConstraints:
 {{- if $.Values.testUsers }}{{ $keys = append $keys "test-password" }}{{ end -}}
 {{- if $.Values.hosts.kubeflow }}{{ $keys = append $keys "kubeflow-client-secret" }}{{ end -}}
 {{- if $.Values.hosts.litellm }}{{ $keys = append $keys "litellm-client-secret" }}{{ end -}}
+{{- if $.Values.hosts.grafana }}{{ $keys = append $keys "grafana-client-secret" }}{{ end -}}
 {{- if $.Values.workspaces.enabled }}{{ $keys = append $keys "catalyx-database-password" }}{{ end -}}
 {{- range $keys }}{{ if not (hasKey ($s.data | default dict) .) }}{{ fail (printf "Secret %s has no key %s" $s.metadata.name .) }}{{ end }}{{ end -}}
 {{- end -}}

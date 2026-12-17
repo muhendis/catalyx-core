@@ -135,6 +135,9 @@
         },
         "litellm": {
           "$ref": "#/definitions/host"
+        },
+        "grafana": {
+          "$ref": "#/definitions/host"
         }
       }
     },
@@ -389,7 +392,8 @@
         "apiClient",
         "kubeflowClient",
         "litellmClient",
-        "catalyxDatabase"
+        "catalyxDatabase",
+        "grafanaClient"
       ],
       "properties": {
         "existingSecret": {
@@ -417,6 +421,9 @@
           "$ref": "#/definitions/password"
         },
         "catalyxDatabase": {
+          "$ref": "#/definitions/password"
+        },
+        "grafanaClient": {
           "$ref": "#/definitions/password"
         }
       }
