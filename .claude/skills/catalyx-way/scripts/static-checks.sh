@@ -51,9 +51,14 @@ if wrendered="$(helm template catalyx "$CHART" -n ai-platform-poc "${WSET[@]}" 2
   wkinds="$(printf '%s\n' "$wrendered" | awk '/^kind:/{print $2}' | sort -u | tr '\n' ' ')"
   wodd=""; for k in $wkinds; do [[ " $std ServiceAccount Role RoleBinding " == *" $k "* ]] || wodd="$wodd $k"; done
   [ -z "$wodd" ] && ok "renders with workspaces, standard kinds only (+ServiceAccount Role RoleBinding)" || bad "workspaces: non-standard kinds:$wodd"
-  for o in Deployment/catalyx-workspaces Job/catalyx-workspaces-database ServiceAccount/catalyx-api; do
+  for o in Deployment/catalyx-workspaces Job/catalyx-workspaces-database-1 ServiceAccount/catalyx-api; do
     grep -q "name: ${o#*/}$" <<<"$(grep -A3 "^kind: ${o%/*}" <<<"$wrendered")" || bad "workspaces: no $o"
   done
+  # A post-install/upgrade hook runs only after --wait, which waits for the reconciler, which waits for this
+  # database: the install would hang until its timeout.
+  awk 'BEGIN{RS="\n---\n"} /kind: Job/ && /name: catalyx-workspaces-database/' <<<"$wrendered" | grep -q 'helm.sh/hook' \
+    && bad "workspaces: the database Job is a Helm hook (it would wait for the reconciler that waits for it)" \
+    || ok "workspaces: the database Job is no hook, it runs beside the reconciler"
   grep -q 'CATALYX_WORKSPACES: "true"' <<<"$wrendered" && ok "workspaces: reconciler, database Job and the API's account" || bad "workspaces: CATALYX_WORKSPACES not in the API config"
 else
   bad "renders with workspaces"; printf '%s\n' "$wrendered" | tail -3

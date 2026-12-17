@@ -86,15 +86,15 @@ spec:
 # Catalyx's own database and its user in the in-chart PostgreSQL, as its superuser (the Keycloak user the
 # image made at first start). Idempotent: on every install and upgrade it makes what is missing and sets
 # the user's password from the Secret. With externalDatabase the DBA does this instead.
+# Not a Helm hook: a post-install/post-upgrade hook runs only after --wait, and --wait waits for the
+# reconciler, which is ready only once this database exists. A plain Job, one per release revision (a Job
+# cannot be changed; Helm removes the previous revision's), runs beside everything else and retries until
+# PostgreSQL answers.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: catalyx-workspaces-database
+  name: catalyx-workspaces-database-{{ .Release.Revision }}
   labels: {{- include "catalyx.labels" . | nindent 4 }}
-  annotations:
-    helm.sh/hook: post-install,post-upgrade
-    helm.sh/hook-weight: "-5"
-    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:
   backoffLimit: 6
   activeDeadlineSeconds: 600
