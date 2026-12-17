@@ -9,6 +9,8 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs \
     && rm -rf src
 
 COPY src ./src
+# sqlx::migrate! embeds the schema at compile time (src/workspaces/store.rs).
+COPY migrations ./migrations
 ARG APP_VERSION=0.1.0
 ARG GIT_COMMIT=unknown
 ENV APP_VERSION=${APP_VERSION} GIT_COMMIT=${GIT_COMMIT}

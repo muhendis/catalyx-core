@@ -285,6 +285,20 @@ for tu in false true; do
   fi
 done
 
+echo "== image sources (every committed file of core/api and core/web reaches its image build)"
+# The cargo and npm checks below build from the folder, the images from their Dockerfile: a folder the
+# code needs at compile time but the Dockerfile does not copy builds here and fails on OpenShift.
+for app in api web; do
+  df="$ROOT/core/$app/Dockerfile"
+  if grep -qE '^COPY \. ' "$df"; then ok "core/$app: Dockerfile copies the whole folder"; continue; fi
+  missing=""
+  for entry in $(git -C "$ROOT" ls-tree --name-only HEAD "core/$app/" | xargs -n1 basename); do
+    case "$entry" in Dockerfile|.dockerignore) continue ;; esac
+    grep -qE "^COPY .*(^| )$entry( |/|$)" "$df" || grep -qE "^COPY ([^ ]+ )*$entry " "$df" || missing="$missing $entry"
+  done
+  [ -z "$missing" ] && ok "core/$app: Dockerfile copies every committed entry" || bad "core/$app: Dockerfile does not copy:$missing"
+done
+
 echo "== web (type-check + build in node:22-slim)"
 mkdir -p "$CHECK_DIR/web" "$CHECK_DIR/web-node_modules"
 rsync -a --delete --exclude node_modules --exclude dist "$ROOT/core/web/" "$CHECK_DIR/web/"
