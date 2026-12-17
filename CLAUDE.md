@@ -121,6 +121,8 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
 - **Logs = JSON lines on stdout (D58)**, from every component; the app's charts run no shipper or sidecar,
   `charts/catalyx-observability` collects them (D59). The API logs one line per request (`catalyx::http`) and every change people make
   (`catalyx::audit`), answers with `x-request-id`; never tokens, secrets, passwords, query strings or bodies.
+  Keycloak logs sign-ins and admin changes with the changed object (D61). What is recorded where:
+  `docs/operations.md#what-is-recorded-and-where`.
   Levels: `api.logLevel`, `workspaces.logLevel`, `gateway.logLevel`, `keycloak.logLevel`.
 - **Observability = our own stack, no operators or CRDs (D59)**: `charts/catalyx-observability` (Prometheus,
   Loki, Fluent Bit, Grafana) relies on nothing the cluster ships and changes none of it. Pods offer metrics

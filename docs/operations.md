@@ -138,7 +138,7 @@ to the company's SIEM. Any other collector works too: the lines are plain stdout
 | Sample app `catalyx-hello` | One per request, like the API | `api.logLevel` |
 | Gateway `catalyx-gateway` | Access log (`target` `envoy.access`): timestamp, method, path, status, `flags` and `detail` (why Envoy refused), service, the token's client (`client`), subject and id, duration, `request_id`, `remote`. Envoy's own log: `target` `envoy.*` | `gateway.logLevel` (its own log; the access log is always on) |
 | Web `catalyx-web` | nginx access log (`target` `nginx.access`): method, path without the query string, status, bytes, `duration_s`, `request_id`, `remote`, `user_agent`. Health checks are not logged | — |
-| Keycloak `catalyx-keycloak` | Keycloak's JSON log; sign-ins and token grants (`loggerName` `org.keycloak.events`, `type="LOGIN"`, `"CLIENT_LOGIN"`, ...) at info, failed ones (`LOGIN_ERROR`, ...) at warn. A few plain lines at start, before Keycloak's logging begins | `keycloak.logLevel` |
+| Keycloak `catalyx-keycloak` | Keycloak's JSON log; sign-ins and token grants (`loggerName` `org.keycloak.events`, `type="LOGIN"`, `"CLIENT_LOGIN"`, ...) at info, failed ones (`LOGIN_ERROR`, ...) at warn; admin changes (`operationType`, `resourceType` such as `CLIENT_ROLE_MAPPING` or `GROUP_MEMBERSHIP`, `resourcePath`, the admin's `userId`, `ipAddress`, and `representation`: the changed object, e.g. the role's name, secrets masked) at info. A few plain lines at start, before Keycloak's logging begins | `keycloak.logLevel` |
 | LiteLLM `catalyx-litellm` | LiteLLM's JSON log (`JSON_LOGS`); prompts and answers are not logged at info | — |
 | PostgreSQL | PostgreSQL's own text lines (its JSON log writes only to files) | — |
 
@@ -162,6 +162,28 @@ The API's line for a request:
 - **Useful searches:** `target="catalyx::audit"` (who changed what); `target="catalyx::http" and status>=500`;
   Keycloak `type="LOGIN_ERROR"` (failed sign-ins); the gateway's `status=429` (rate limits) and `401/403`
   with `detail`.
+
+### What is recorded, and where
+
+Every line below is on stdout, so it is also in Loki (30 days, Grafana → *Catalyx logs*) and, when set, in
+the SIEM ([observability.md](observability.md#send-logs-to-the-siem), whose MSGID is the `target` or
+`loggerName` here). Some records are also kept by the component itself.
+
+| What happened | Who records it | In the log | Also kept in |
+| --- | --- | --- | --- |
+| Someone signs in, fails to sign in, signs out | Keycloak | `org.keycloak.events`: `type="LOGIN"`, `"LOGIN_ERROR"` (warn), `"LOGOUT"`, with user, client, IP | — |
+| A program gets a JWT with an access token | Keycloak | `org.keycloak.events`: `type="CLIENT_LOGIN"`, `"CLIENT_LOGIN_ERROR"` | Keycloak's database, 90 days (the app's *last used*) |
+| An admin grants or removes a role, changes a group, a user or a client | Keycloak | `org.keycloak.events`: `operationType`, `resourceType`, `resourcePath`, `representation` (the role's name); the admin by `userId`, and `realmName` is the realm the admin signed in to | Keycloak's database, 90 days, with the details (the *catalyx* realm's console → Events → Admin events) |
+| A service is asked for, approved or removed | API | `catalyx::audit` | Keycloak (the client `svc-<name>` and its attributes) |
+| An access token is made, given a new secret, revoked (also by Catalyx when its owner loses access), disabled when it expires, or deleted | API | `catalyx::audit` | Keycloak (the client `cred-<name>`) |
+| A workspace, notebook, plan, member, exception, image or setting changes; a deletion is asked, approved or refused | API, reconciler | `catalyx::audit` (actor, action, object, detail) | Database `catalyx`, table `audit`, kept until removed by hand and backed up nightly; Console → Workspaces → *Audit* (`GET /api/v1/admin/audit`) |
+| Every API request, refusals with their reason | API | `catalyx::http`: request id, route, status, user, client, `refused` | — |
+| Every call through the gateway, refusals with their reason | Gateway | `envoy.access`: service, status, `detail`, the token's client and subject | — |
+| Every page and file of the web app | Web | `nginx.access` | — |
+| A model call | LiteLLM | LiteLLM's own log lines | LiteLLM's database and admin UI (spend per key, model and user) |
+| A request to Kubeflow | oauth2-proxy | Its own request lines (text), with the user | — |
+| The nightly database backup | Backup CronJob | `wrote <file> (<size>)` | The backup PVC (`keepDays`); alert *BackupNotDone* when a run fails or does not start ([observability.md](observability.md#use-it)) |
+| `oc` / `kubectl` changes to our objects | OpenShift's API server | Not collected by Catalyx | OpenShift's own API audit log (the platform team's; ask whether it reaches the SIEM) |
 
 ## Metrics
 

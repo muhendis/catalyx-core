@@ -91,7 +91,8 @@ In *Explore*, LogQL for example:
 
 Alerts (Grafana *Alerting*, from Prometheus): a target down for 10 minutes, a container restarting, a pod not
 running, a volume or a node's disk over 90%, a node short of memory, the workspaces reconciler stalled or a
-workspace failing, Fluent Bit unable to deliver. There is no Alertmanager yet: nobody is paged.
+workspace failing, Fluent Bit unable to deliver (to Loki or the SIEM), the nightly PostgreSQL backup not
+done (a run failed, never succeeded, or did not start; any schedule). There is no Alertmanager yet: nobody is paged.
 
 ## Send logs to the SIEM
 
@@ -175,7 +176,9 @@ Fluent Bit reads log files in the kubelet's format with only its own ServiceAcco
 with their app, container and pod, and leaves out another namespace and Istio's proxies; JSON lines become
 fields; a request id is found; every Loki panel of the dashboards returns data through Grafana; a SIEM
 receiver over TLS (certificate from a test company CA) gets the same 7 lines as RFC 5424 syslog with the
-right header and the line as written, and nothing of the other namespace or Istio. Prometheus's
+right header and the line as written, and nothing of the other namespace or Istio. The alert rules are
+unit-tested with `promtool test rules` (`tests/observability/rules-test.yaml`: the backup alert fires
+for a failed, never successful or missed run, not for a good or suspended one). Prometheus's
 configuration and rules pass `promtool`, Loki's `-verify-config`, Fluent Bit's `--dry-run`. Not tested here:
 scraping real kubelets and pods, node-exporter on a node, the Keycloak sign-in: `helm test` and a first look
 on the cluster do that.

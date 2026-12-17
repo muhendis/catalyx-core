@@ -16,6 +16,8 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 - [ ] First look in Grafana: sign-in as a `catalyx-admins` member, the three dashboards have data, no
       target down (the kubelets, node-exporter on the real nodes and the annotated pods were only tested
       locally).
+- [ ] Logs: grant a role in Keycloak's console and find its line in Grafana (`org.keycloak.events`,
+      `CLIENT_ROLE_MAPPING`, the role's name); *BackupNotDone* is not firing after the next night.
 - [ ] SIEM: once its address is known, `fluentBit.siem.host` (and `caSecret` for a company CA); check that
       the SIEM shows `catalyx::audit` lines.
 - [ ] Workspaces (D57): `scripts/install-kubeflow.sh plan`, then `apply` (their rights and admission
@@ -38,5 +40,7 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 - GPU, LiteLLM and model (vLLM, KServe) metrics on the dashboards.
 - Loki on object storage (S3) with more than one replica, when the log volume needs it.
 - The API's own request metrics in Prometheus (today they come from its log lines through Loki).
+- Only if the security team asks (D61): the Kubernetes API audit for our namespaces, LiteLLM's usage per
+  request in the log, Kubernetes events, PostgreSQL connections and slow queries, who searched in Grafana.
 - The larger items in [overview.md](overview.md#what-comes-next): deploy by chat, app deployment, model
   hosting from Catalyx, a permissions screen, one shared image registry.
