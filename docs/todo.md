@@ -12,21 +12,30 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
       `charts/catalyx/values.yaml` afterwards.
 - [ ] Catalyx upgrade with `--set hosts.grafana=grafana-ai-platform-poc.$APPS` (Keycloak client `grafana`);
       `helm test catalyx`.
+- [ ] Before the observability install: the cluster pulls its images from `quay.io`, `docker.io` and
+      `registry.k8s.io` ([versions.md](versions.md)), or mirrors of them are set in its values.
 - [ ] Install `charts/catalyx-observability` (namespace `ai-platform-poc-observability`); `helm test observability`
       (Prometheus, Alertmanager, Loki, Grafana ready; scrapes; logs arrive).
+- [ ] Every namespace of ours matches `namespaces` in its values (`ai-platform-poc(-.+)?|kubeflow|oauth2-proxy`):
+      `oc get ns -o name | grep -E 'ai-platform-poc|kubeflow|oauth2-proxy'` lists nothing the expression
+      misses (workspace namespaces included).
 - [ ] Alerts: once the address or channel is known, set `alertmanager.email.*` or `alertmanager.teams`;
       a test alert (Grafana → Alerting) reaches it.
 - [ ] First look in Grafana: sign-in as a `catalyx-admins` member, the three dashboards have data, no
       target down (the kubelets, node-exporter on the real nodes and the annotated pods were only tested
       locally).
 - [ ] Logs: grant a role in Keycloak's console and find its line in Grafana (`org.keycloak.events`,
-      `CLIENT_ROLE_MAPPING`, the role's name); *BackupNotDone* is not firing after the next night;
+      `CLIENT_ROLE_MAPPING`, the role's name; if the name is missing, turn on *Include representation* in
+      the live realm's Realm settings → Events → Admin events settings: the realm file does not update a
+      running realm); *BackupNotDone* is not firing after the next night;
       the API's requests show on *Catalyx platform* (needs the new API image).
 - [ ] SIEM: once its address is known, `fluentBit.siem.host` (and `caSecret` for a company CA); check that
       the SIEM shows `catalyx::audit` lines.
 - [ ] Workspaces (D57): `scripts/install-kubeflow.sh plan`, then `apply` (their rights and admission
       policies), Catalyx upgrade with `--set workspaces.enabled=true`, then `tests/acceptance/workspaces.sh`.
 - [ ] After the workspaces acceptance passes: `workspaces.enabled` moves into `values.yaml`.
+- [ ] Once all of the above runs: update the status in [overview.md](overview.md) (Monitoring, Workspaces,
+      Logs: "built, not yet on a cluster" becomes what runs where).
 
 ## Decisions waiting for the owner
 
@@ -37,6 +46,14 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 | GPU metrics | Read the GPU operator's own DCGM exporter if the cluster has one; a second exporter conflicts with it |
 | Retention and disk | Metrics 15 days / 50Gi, logs 30 days / 50Gi to start; the PVC sizes are fixed at the first install |
 | Workspaces plan sizes | The defaults in the console; four eyes stays off for the POC |
+| Who else may look at Grafana | Only `catalyx-admins` for now; a read-only group later through `keycloak.viewerGroup` |
+
+## Questions for the platform and security teams
+
+- The mail relay's address (host:port), whether it wants a sign-in, and the address alerts go to.
+- The SIEM's syslog address and port, and the CA of its certificate.
+- Does OpenShift's own API audit log already reach the SIEM? (Who changed our objects with `oc`, D61.)
+- How long must audit records be kept? Loki keeps 30 days; the SIEM is the place for longer.
 
 ## Code that comes next
 
@@ -44,6 +61,8 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 - LiteLLM's metrics: in the open-source image (checked on v1.113.5), but its `/metrics` needs a LiteLLM key
   and sits on the public port, and it labels by caller IP. Needs a key for Prometheus only, copied to the
   observability namespace, and the `client_ip` label dropped. Its own UI shows usage until then.
+- Links in alert e-mails and Teams posts point at Alertmanager's own address, which nobody can open; make
+  them lead to Grafana → Alerting.
 - Loki on object storage (S3) with more than one replica, when the log volume needs it.
 - Only if the security team asks (D61): the Kubernetes API audit for our namespaces, LiteLLM's usage per
   request in the log, Kubernetes events, PostgreSQL connections and slow queries, who searched in Grafana.
