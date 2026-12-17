@@ -150,13 +150,15 @@ done < <(objects "$RENDERED" | awk '$2=="-"{print $1, $3}')
 # has an ownerReference). The Secrets that apply writes itself are not in the manifests and are kept, and
 # so is the namespace of every Profile, whoever made it (an old profile of ours included): deleting it would
 # delete every notebook, volume and model in it. Those are deleted by hand, with the Profile.
+# A cluster-scoped object of a kind kustomize does not know (Metacontroller's DecoratorController) is
+# rendered with a namespace the cluster drops: it counts as present under either.
 log "ours from an earlier install, no longer in the manifests (apply removes them)"
 profiles="$("$K" get profiles.kubeflow.org -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}' 2>/dev/null || true)"
 stale="$(
   awk '/^apiVersion:/{g=$2; sub(/\/?[^\/]*$/, "", g)} /^kind:/{print tolower($2) (g ? "." g : "")}' "$RENDERED" | sort -u |
   while read -r t; do
     "$K" get "$t" -A -l "$LABEL" -o jsonpath='{range .items[*]}{.kind}{"\t"}{.metadata.namespace}{"\t"}{.metadata.name}{"\t"}{.apiVersion}{"\t"}{.metadata.ownerReferences[0].kind}{"\n"}{end}' </dev/null 2>/dev/null || true
-  done | awk -F'\t' -v profiles=" $PROFILE $profiles " 'NR == FNR { split($0, o, " "); want[o[1] " " o[2] " " o[3]] = 1; next }
+  done | awk -F'\t' -v profiles=" $PROFILE $profiles " 'NR == FNR { split($0, o, " "); want[o[1] " " o[2] " " o[3]] = 1; want[o[1] " - " o[3]] = 1; next }
     $5 != "" { next }
     { ns = ($2 == "" ? "-" : $2) }
     ns != "-" && ns != "kubeflow" && ns != "oauth2-proxy" { next }
