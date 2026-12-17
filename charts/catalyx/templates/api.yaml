@@ -23,7 +23,7 @@ spec:
     matchLabels: {{- include "catalyx.select" "api" | nindent 6 }}
   template:
     {{- $secret := ternary (.Values.passwords | toJson) (lookup "v1" "Secret" .Release.Namespace (include "catalyx.secretName" .) | toJson) (not .Values.passwords.existingSecret) | sha256sum }}
-    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "api" "annotations" (dict "checksum/config" (include (print $.Template.BasePath "/config.yaml") . | sha256sum) "checksum/secret" $secret)) | nindent 6 }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "api" "annotations" (merge (dict "checksum/config" (include (print $.Template.BasePath "/config.yaml") . | sha256sum) "checksum/secret" $secret) (include "catalyx.scrape" (dict "on" true "port" 8081 "path" "/metrics") | fromYaml))) | nindent 6 }}
     spec:
       {{- /* With the workspaces (D57) the API manages Notebooks in workspace namespaces, as catalyx-api. */}}
       {{- include "catalyx.podSecurityWith" (dict "root" $ "token" .Values.workspaces.enabled) | nindent 6 }}

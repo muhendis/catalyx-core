@@ -146,6 +146,7 @@ async fn main() -> Result<()> {
     let health = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(readyz))
+        .route("/metrics", get(metrics))
         .with_state(state.clone());
 
     // The gateway's configuration (REST xDS), polled by Envoy; in the Service, never routed,
@@ -166,6 +167,15 @@ async fn main() -> Result<()> {
         async { axum::serve(xds_listener, xds).with_graceful_shutdown(shutdown()).await },
     )?;
     Ok(())
+}
+
+/// Prometheus metrics on the health port (D62): requests by route, method and status, and the version.
+async fn metrics() -> ([(axum::http::HeaderName, &'static str); 1], String) {
+    let mut out = logging::render_metrics();
+    out.push_str(&format!(
+        "# HELP catalyx_build_info The version that runs.\n# TYPE catalyx_build_info gauge\ncatalyx_build_info{{component=\"api\",version=\"{APP_VERSION}\",commit=\"{GIT_COMMIT}\"}} 1\n"
+    ));
+    ([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], out)
 }
 
 fn workspaces_enabled() -> bool {

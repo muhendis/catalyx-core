@@ -156,6 +156,7 @@ async fn main() -> Result<()> {
     let health = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(readyz))
+        .route("/metrics", get(|| async { logging::render_metrics() }))   // requests by route and status (D62)
         .with_state(state);
 
     tracing::info!(%listen, %health_listen, "catalyx-hello listening");

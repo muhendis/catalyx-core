@@ -20,7 +20,7 @@ spec:
   selector:
     matchLabels: {{- include "catalyx.select" "hello" | nindent 6 }}
   template:
-    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "hello" "annotations" dict) | nindent 6 }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "hello" "annotations" (include "catalyx.scrape" (dict "on" true "port" 8081 "path" "/metrics") | fromYaml)) | nindent 6 }}
     spec:
       {{- include "catalyx.podSecurity" . | nindent 6 }}
       {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}
