@@ -33,7 +33,7 @@ cd ~/kurulum/catalyx-core && git pull && git log --oneline -1
 
 **Upgrade** = the same command as the install, for each part on its own; nothing else moves.
 **Remove** goes the other way round (6 → 1): [litellm.md](litellm.md#remove),
-[observability.md](observability.md#operations), [kubeflow.md](kubeflow.md#not-yet) (by hand for now),
+[observability.md](observability.md#operations), [kubeflow.md](kubeflow.md#remove),
 [install.md](install.md#uninstall). Every chart keeps its PVCs on uninstall.
 
 ## Catalyx Core on OpenShift

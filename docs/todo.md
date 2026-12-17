@@ -40,6 +40,10 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
       `ai-platform-poc-models` (D64), the workspaces' rights and admission policies (D57). Then move the
       models out of `ai-platform-poc-kubeflow`; `apply` then asks for its name to delete that profile
       ([kubeflow.md](kubeflow.md#move-from-ai-platform-poc-kubeflow-installs-before-d64)).
+- [ ] Kubeflow removal, read-only: `addons/kubeflow/uninstall.sh plan` lists the profile, `kubeflow`,
+      `oauth2-proxy`, the webhooks, the cluster-wide objects and our CRDs, and (with workspaces on) blocks
+      on the workspaces' profiles and the reconciler. Run `apply` only to remove Kubeflow
+      ([kubeflow.md](kubeflow.md#remove)).
 - [ ] Once no cluster has `ai-platform-poc-kubeflow` any more: remove the migration step from
       `addons/kubeflow/install.sh` (marked "Migration from before D64") and the section in kubeflow.md.
 - [ ] Workspaces (D57): Catalyx upgrade with `--set workspaces.enabled=true`, then `core/tests/acceptance/workspaces.sh`.

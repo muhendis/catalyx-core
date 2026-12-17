@@ -202,6 +202,12 @@ PY
 else
   echo "  skip  no addons/kubeflow/upstream or no kubectl"
 fi
+# The removal script against a stand-in install in a throwaway K3s (needs no upstream manifests).
+if bash "$ROOT/addons/kubeflow/tests/uninstall.sh" >"$CHECK_DIR/uninstall.log" 2>&1; then
+  ok "uninstall.sh: order, blocks, kept objects, rerun ($(tail -1 "$CHECK_DIR/uninstall.log"))"
+else
+  bad "uninstall.sh (log: $CHECK_DIR/uninstall.log)"; grep -E "FAIL|passed" "$CHECK_DIR/uninstall.log" | head -10
+fi
 
 echo "== namespaces (D64, D65: names that cross namespaces agree; NetworkPolicies as a network plugin enforces them)"
 # The names are written out in each file (no computed values); this holds them equal.

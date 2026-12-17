@@ -312,6 +312,82 @@ in it, so `apply` asks first:
 
 This step leaves the script once every cluster has moved.
 
+## Remove
+
+`addons/kubeflow/uninstall.sh` removes what `install.sh` installed, found on the cluster by the label
+`app.kubernetes.io/part-of=catalyx-kubeflow`. Like the install it has a read-only `plan` and an `apply` that
+asks first. It needs no hosts and no upstream manifests.
+
+**Before:** removing Kubeflow deletes every model and notebook. So the script stops, and removes
+nothing, while workspaces could lose data:
+
+1. Delete every workspace in Catalyx (*Console → Workspaces*, an admin types each name,
+   [workspaces.md](workspaces.md#nothing-is-deleted-without-an-admin)). Copy out what should be kept
+   first.
+2. Upgrade Catalyx without `--set workspaces.enabled=true` and without `--set hosts.kubeflow=...`. This stops
+   the reconciler and removes the Keycloak client `kubeflow`.
+3. In LiteLLM, delete the models whose `api_base` points at `ai-platform-poc-models`.
+
+```bash
+addons/kubeflow/uninstall.sh plan
+```
+
+The plan lists five things:
+
+- **What it removes:** each Profile of ours, with the models, notebooks and volumes in its namespace;
+  `kubeflow` and `oauth2-proxy` with their volumes (Pipelines' MySQL and SeaweedFS); the webhooks;
+  the cluster-wide objects by kind; our CRDs.
+- **What it keeps.**
+- **What blocks it.** Each of these blocks:
+  - a Profile that is not ours (a workspace's);
+  - the workspaces reconciler still running;
+  - an object of our CRDs in a namespace that stays, such as a notebook somewhere else (deleting its
+    CRD would delete it);
+  - a `kubeflow` or `oauth2-proxy` namespace without our label.
+
+When it shows no block:
+
+```bash
+addons/kubeflow/uninstall.sh apply
+```
+
+It asks you to type `delete kubeflow`. That is a prompt, so paste the command on its own line. Then it
+removes in this order, so that Kubeflow's controllers are still running while their objects go (they clear
+the finalizers; a namespace whose controller went first stays *Terminating*):
+
+1. Our profiles: `ai-platform-poc-models`, and an older one of ours. Their namespaces go with them.
+2. The objects of our CRDs left in `kubeflow` and `oauth2-proxy`, such as pipeline schedules.
+3. Every webhook configuration whose service is in a namespace that goes, whoever made it. A webhook
+   whose service is gone can refuse pods anywhere in the cluster.
+4. The namespaces `kubeflow` and `oauth2-proxy`.
+5. The rest of ours cluster-wide: ClusterRoles and their bindings, the workspaces' admission policies, the
+   PriorityClass, the ClusterServingRuntimes.
+6. Our CRDs, last.
+
+Each step waits until its objects are gone (`WAIT`, 900 s by default). If one is still there after that,
+the script names it and stops, and nothing further is removed. Find what holds it:
+`oc get <it> -o yaml`, under `finalizers`. Then run `apply` again; it goes on from where it stopped.
+
+**Kept:**
+
+- The shared KServe objects: the CRD `clusterstoragecontainers.serving.kserve.io` and its
+  `ClusterStorageContainer` `default` (D56). Another KServe install may use them. Delete them by hand only
+  when none does:
+
+  ```bash
+  oc delete clusterstoragecontainer default
+  ```
+
+  ```bash
+  oc delete crd clusterstoragecontainers.serving.kserve.io
+  ```
+
+- The cluster's Istio and cert-manager.
+- Every other namespace.
+
+**On your machine:** `addons/kubeflow/upstream`, `addons/kubeflow/rendered.yaml` and
+`addons/kubeflow/overlay/cluster.env` are untracked; a later install reuses them.
+
 ## Not yet
 
 - **Models in Catalyx:** models are made with `oc` or the *KServe Endpoints* page and registered in LiteLLM by
@@ -321,5 +397,3 @@ This step leaves the script once every cluster has moved.
 - **Idle notebooks are not stopped** (culling is off): stop notebooks with GPUs when done.
 - **Sign-out** ends the Kubeflow session only; the Keycloak session stays, so the next sign-in needs no
   password.
-- **Removal script:** remove by hand with the label above (`oc delete` per kind), CRDs last: deleting a
-  CRD deletes every notebook and run with it.
