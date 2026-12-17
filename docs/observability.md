@@ -183,7 +183,7 @@ Another product's own protocol (Splunk HEC, Kafka, HTTP): add it as a Fluent Bit
 | Disk | The PVC sizes are set at the first install (StatefulSet `volumeClaimTemplates` cannot change). To grow one: expand the PVC itself if the StorageClass allows it (`oc patch pvc data-catalyx-loki-0 ...`) |
 | More namespaces | `namespaces` (regular expression) and `logs.paths` (`/var/log/containers/*_<namespace>_*.log`) |
 | Levels | Grafana, Loki and Prometheus log JSON at info; Fluent Bit at info |
-| Remove | `helm uninstall observability -n ai-platform-poc-observability`. The PVCs (`data-catalyx-prometheus-0`, `data-catalyx-loki-0`) and `/var/lib/catalyx-fluent-bit` on the nodes stay; delete them by hand to drop the data |
+| Remove | `helm uninstall observability -n ai-platform-poc-observability`. The PVCs (`data-catalyx-prometheus-0`, `data-catalyx-loki-0`, `data-catalyx-alertmanager-0`) and `/var/lib/catalyx-fluent-bit` on the nodes stay; delete them by hand to drop the data |
 
 ## How it was tested
 

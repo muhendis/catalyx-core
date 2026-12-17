@@ -18,6 +18,24 @@ this order; each needs only the ones above it. What runs where, and which namesp
 2, 3 and 4 can go in any order after 1. Each of our namespaces refuses incoming connections that are not
 written down (D65): after each step, sign in once to what it installed, so a missing rule shows at once.
 
+**What you need on your machine:** `git`, `oc` (with its built-in kustomize), `helm` 3.x or 4.x, `curl` and
+`jq` (the acceptance tests), and `docker` only for the browser tests. Steps 3 and 4 need a cluster admin;
+the others a namespace admin of their project.
+
+**The repository**, once, then `git pull` before every install or upgrade:
+
+```bash
+git clone https://github.com/muhendis/catalyx-core.git ~/kurulum/catalyx-core
+```
+```bash
+cd ~/kurulum/catalyx-core && git pull && git log --oneline -1
+```
+
+**Upgrade** = the same command as the install, for each part on its own; nothing else moves.
+**Remove** goes the other way round (6 → 1): [litellm.md](litellm.md#remove),
+[observability.md](observability.md#operations), [kubeflow.md](kubeflow.md#not-yet) (by hand for now),
+[install.md](install.md#uninstall). Every chart keeps its PVCs on uninstall.
+
 ## Catalyx Core on OpenShift
 
 Installing Catalyx Core on OpenShift, step by step. Same chart, templates and `values.yaml` as every other
@@ -33,7 +51,7 @@ The API and web images are built **inside OpenShift** from the same Dockerfiles 
 ```bash
 export KUBECONFIG=~/.kube/config                 # the file oc login writes
 oc login --web --server=https://api.<cluster>:6443
-oc project ai-platform-poc
+oc project ai-platform-poc                     # or, if it does not exist yet: oc new-project ai-platform-poc
 APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')   # the apps domain
 ```
 
@@ -49,7 +67,7 @@ It does on OpenShift what `core/scripts/build.sh` does on the laptop:
 
 | Step | How |
 | --- | --- |
-| Checks | Stops if `KUBECONFIG` is not an OpenShift cluster, if you may not create builds in the namespace, or if `api/` or `web/` has uncommitted changes |
+| Checks | Stops if `KUBECONFIG` is not an OpenShift cluster, if you may not create builds in the namespace, or if `core/api/` or `core/web/` has uncommitted changes |
 | Build objects | Creates or updates, per image, an ImageStream and a BuildConfig `catalyx-api` / `catalyx-web` (Docker strategy, binary source) |
 | Source | `git archive` of the committed `core/api/` and `core/web/` folders is uploaded, so each image matches a commit exactly |
 | Build | OpenShift builds the image with the repository's Dockerfile and the same build args (`APP_VERSION`, `GIT_COMMIT`); the log streams to your terminal |
@@ -125,7 +143,7 @@ The router's certificate: if it comes from a company CA that machines do not tru
 
 ## Upgrading an install from before 2026-12-17
 
-Two changes reach a running platform with the next upgrade. Nothing is deleted without being asked.
+What changes for a platform installed before 2026-12-17. Nothing is deleted without being asked.
 
 1. **NetworkPolicies (D65).** The next `helm upgrade` of Catalyx, `addons/litellm/install.sh` and the
    observability chart adds `catalyx-default-deny` and the rules beside it in their namespaces. Then the

@@ -106,6 +106,7 @@ It fetches Kubeflow's manifests (git, tag `v1.10.2`) into `addons/kubeflow/upstr
 | `cluster …, user …` | This cluster and your user |
 | `what would be created` | Objects per kind and namespace, then the Secrets and the profile that `apply` writes |
 | `cluster-wide objects that exist already` | `none that would be changed`. Before it, `SHARED` lines are fine: KServe's `clusterstoragecontainers` CRD and its `default` object, used as they are. On the test cluster both show `Helm release kserve/llmisvc-crd` |
+| `OLD PROFILE ai-platform-poc-kubeflow` | Only on an install from before D64: the old profile, which `apply` offers to delete ([move](#move-from-ai-platform-poc-kubeflow-installs-before-d64)) |
 | `ours from an earlier install, no longer in the manifests` | `none` on a first install. After an earlier `apply` of an older version, `REMOVE` lines name what this version no longer has, for example `deployment.apps/minio` and `persistentvolumeclaim/minio-pvc` from before SeaweedFS (D55); `apply` deletes them, with their data. Only objects with our label and no owner, in `kubeflow`, `oauth2-proxy` and cluster-wide |
 
 ### 6. Review (optional)
@@ -121,7 +122,8 @@ addons/kubeflow/install.sh apply $H $ID $OWNER
 ```
 
 Paste this line alone and type `yes` by hand when asked: the question reads the next line of the terminal,
-so a line pasted after it is taken as the answer (`stopped, nothing was changed`). It runs the checks of
+so a line pasted after it is taken as the answer (`stopped, nothing was changed`). The same holds for the
+old-profile question at the end, on an install from before D64. It runs the checks of
 step 5 again, stops if a cluster-wide object exists that is not ours, and asks you to type `yes`. Then, in
 this order:
 
