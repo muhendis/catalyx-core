@@ -125,10 +125,11 @@ same server (password: `catalyx-database-password`); Catalyx makes its tables it
 
 ## Logs
 
-Every component writes **one JSON object per line on stdout** (D58). Nothing in the charts collects, ships or
-keeps logs: the cluster's log collector does that for every pod (on OpenShift the Logging operator with a
-`ClusterLogForwarder` to the company's log store or SIEM; elsewhere Loki, Elastic, Splunk, ...), and its
-retention applies. Without one, `oc logs` / `kubectl logs` shows what the pods still have.
+Every component writes **one JSON object per line on stdout** (D58). The app's charts only write them;
+`charts/catalyx-observability` (D59, [observability.md](observability.md)) collects them on every node with
+Fluent Bit, keeps them 30 days in Loki, shows them in Grafana (dashboard *Catalyx logs*) and can forward them
+to the company's SIEM. Any other collector works too: the lines are plain stdout. Without one,
+`oc logs` / `kubectl logs` shows what the pods still have.
 
 | Component | Lines | Level |
 | --- | --- | --- |
@@ -168,7 +169,10 @@ Keycloak serves Prometheus metrics on its management port: Service `catalyx-keyc
 port `management` (9000), path `/metrics` (cluster-internal, never routed). The API gateway serves Envoy's
 metrics at `/stats/prometheus` on port 8081 of each pod (requests, status codes, rate-limited and
 authorization counts per route). The workspaces reconciler serves its own at `/metrics` on port 8081 of
-`catalyx-workspaces` pods (below). Point your Prometheus at them; the chart ships no ServiceMonitor.
+`catalyx-workspaces` pods (below). Each of these pods carries the annotations `prometheus.io/scrape`,
+`prometheus.io/port` and `prometheus.io/path`; `charts/catalyx-observability` scrapes them (D59,
+[observability.md](observability.md)), and so can any Prometheus that reads them. The chart ships no
+ServiceMonitor (no CRDs).
 
 ## Workspaces
 

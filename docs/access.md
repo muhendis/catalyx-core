@@ -86,7 +86,7 @@ admin ([workspaces.md](workspaces.md#nothing-is-deleted-without-an-admin)).
 
 ## Apps that sign in with Keycloak
 
-Kubeflow and LiteLLM (D50) use the same realm `catalyx`, so people sign in once. Their Keycloak clients are
+Kubeflow, LiteLLM (D50) and Grafana (D59) use the same realm `catalyx`, so people sign in once. Their Keycloak clients are
 kept by the Catalyx chart: after every install or upgrade its admin Job creates or updates them, and removes
 a client whose address is not set.
 
@@ -94,11 +94,12 @@ a client whose address is not set.
 | --- | --- | --- | --- | --- |
 | `kubeflow` | `hosts.kubeflow` is set | `https://<hosts.kubeflow>/oauth2/callback` | `kubeflow-client-secret` | Every user of the realm with an email address. What they may do is Kubeflow's own access (profiles and contributors) |
 | `litellm` | `hosts.litellm` is set | `https://<hosts.litellm>/sso/callback` | `litellm-client-secret` | Members of `catalyx-admins` only, as LiteLLM proxy admins ([litellm.md](litellm.md#sign-in-with-keycloak)) |
+| `grafana` | `hosts.grafana` is set | `https://<hosts.grafana>/login/generic_oauth` | `grafana-client-secret` | Members of `catalyx-admins` as Grafana admins, and of the observability chart's `keycloak.viewerGroup` (if set) as viewers; nobody else ([observability.md](observability.md)) |
 
-Both are confidential clients with the standard (authorization code) flow and a `groups` mapper, so their
+All are confidential clients with the standard (authorization code) flow and a `groups` mapper, so their
 tokens carry the user's groups by name (for example `"groups": ["catalyx-admins"]`). The Job sets the
 secret from the Catalyx Secret on every run; change it there, upgrade, then give the app the same value
-(LiteLLM: `passwords.ssoClientSecret`; Kubeflow: Secret `catalyx-kubeflow-oidc` in namespace
+(LiteLLM: `passwords.ssoClientSecret`; Grafana: the observability chart's `passwords.ssoClientSecret`; Kubeflow: Secret `catalyx-kubeflow-oidc` in namespace
 `oauth2-proxy`). A client created by hand with one of these names is taken over by the Job.
 
 ## MVP limit

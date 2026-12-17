@@ -43,6 +43,7 @@ The chart needs no cluster-admin rights: it creates no CRDs, no cluster roles an
 | Identity address (`hosts.identity`) | Keycloak: sign-in pages and admin console |
 | Kubeflow address (`hosts.kubeflow`, optional) | Not served by this chart: Kubeflow's own address. Set, the chart creates the Keycloak client `kubeflow` for it ([access.md](access.md#apps-that-sign-in-with-keycloak)) |
 | LiteLLM address (`hosts.litellm`, optional) | Not served by this chart: LiteLLM's address ([litellm.md](litellm.md)). Set, the chart creates the Keycloak client `litellm` |
+| Grafana address (`hosts.grafana`, optional) | Not served by this chart: the monitoring's address ([observability.md](observability.md)). Set, the chart creates the Keycloak client `grafana` |
 
 | Cluster | App address | Identity address |
 | --- | --- | --- |
@@ -141,12 +142,14 @@ helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
   --set hosts.identity=id-ai-platform-poc.$APPS \
   --set hosts.kubeflow=kubeflow-ai-platform-poc.$APPS \
   --set hosts.litellm=litellm-ai-platform-poc.$APPS \
+  --set hosts.grafana=grafana-ai-platform-poc.$APPS \
   --set imageRegistry=image-registry.openshift-image-registry.svc:5000/ai-platform-poc \
   --wait --timeout 15m
 ```
 
-The two last addresses only create the Keycloak clients for Kubeflow and LiteLLM; leave them out if
-neither is installed.
+The three last addresses only create the Keycloak clients for Kubeflow, LiteLLM and Grafana; leave out
+those not installed. Metrics and logs: [observability.md](observability.md), a chart of its own that a
+cluster admin installs.
 
 ## Upgrade
 
@@ -183,7 +186,7 @@ install starts.
 
 | What | Settings |
 | --- | --- |
-| Addresses | `hosts.app`, `hosts.identity` (given in the install command); `hosts.kubeflow`, `hosts.litellm` (optional: the Keycloak clients of those apps) |
+| Addresses | `hosts.app`, `hosts.identity` (given in the install command); `hosts.kubeflow`, `hosts.litellm`, `hosts.grafana` (optional: the Keycloak clients of those apps) |
 | Image registry | `imageRegistry` (given in the install command); `api.image`, `web.image` are `name:commit`, written by the build scripts |
 | Ingress | `ingress.className` (empty: the cluster's default), `ingress.tlsSecret` (empty: the controller's certificate), `ingress.annotations`, `ingress.caSecret` (a Secret whose key `ca.crt` is a private CA the app offers for download at `/ca.crt`; missing = nothing offered) |
 | Each component | `api`, `web`, `keycloak`, `postgres`: `image`, `replicas`, `resources` |

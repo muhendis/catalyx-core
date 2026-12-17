@@ -60,13 +60,15 @@ helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
   --set hosts.identity=id-ai-platform-poc.$APPS \
   --set hosts.kubeflow=kubeflow-ai-platform-poc.$APPS \
   --set hosts.litellm=litellm-ai-platform-poc.$APPS \
+  --set hosts.grafana=grafana-ai-platform-poc.$APPS \
   --set imageRegistry=image-registry.openshift-image-registry.svc:5000/ai-platform-poc \
   --set testUsers=true \
   --wait --timeout 15m
 ```
 
-`hosts.kubeflow` and `hosts.litellm` make Keycloak clients for Kubeflow and LiteLLM (sign-in with the
-Catalyx accounts); leave them out if neither is installed. LiteLLM: [litellm.md](litellm.md).
+`hosts.kubeflow`, `hosts.litellm` and `hosts.grafana` make Keycloak clients for Kubeflow, LiteLLM and
+Grafana (sign-in with the Catalyx accounts); leave out those not installed. LiteLLM:
+[litellm.md](litellm.md). Metrics, logs and Grafana (cluster admin): [observability.md](observability.md).
 
 **Workspaces** (notebooks from Catalyx, D57): after Kubeflow is installed ([kubeflow.md](kubeflow.md); its
 apply also installs the rights and admission policies the workspaces need), add

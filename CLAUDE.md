@@ -15,14 +15,15 @@ agreed with the owner, including the ones that look odd.
 | `web/` | React + Vite + TS SPA. `src/auth.ts` OIDC (oidc-client-ts, PKCE, tokens in memory), `src/App.tsx` landing page + app shell + panels, `src/ui.tsx` shared UI parts, `src/account.tsx` user menu + Connected systems (D39, D40), `src/credentials.tsx` Access tokens, `src/playground.tsx` Playground with curl (D44), `src/workspaces.tsx` Workspaces, `src/console-workspaces.tsx` Console → Workspaces (D57), `src/preview/` preview screens with sample data (D38), `src/theme.ts` day/night, `src/icons.tsx` SVG icons, `src/styles.css` Vodafone palette |
 | `charts/catalyx/` | The chart: `values.yaml` (the one values file for every cluster), `values.schema.json`, one template per component, `files/realm-catalyx.json` (Keycloak realm), `templates/_gateway.tpl` (Envoy config from `gateway.services`, D41) |
 | `charts/catalyx-litellm/` | LiteLLM, the model gateway (D50, D51): own chart and values file, own PostgreSQL, namespace `ai-platform-poc-litellm`; `scripts/install-litellm.sh <host> <identity host>` installs it (`docs/litellm.md`); admin UI sign-in with Keycloak, group `catalyx-admins` only (D53) |
+| `charts/catalyx-observability/` | The platform's monitoring (D59): Prometheus, Loki, Fluent Bit (logs, SIEM outputs), Grafana (Keycloak client `grafana`, `catalyx-admins` only), kube-state-metrics, node-exporter (port 9110); own values file, namespace `ai-platform-poc-observability`, installed by a cluster admin; dashboards in `files/dashboards`, alert rules in `files/prometheus-rules.yaml` (`docs/observability.md`) |
 | `platform/kubeflow/` | Kubeflow 1.10.2 overlay on the upstream manifests (D50, D52): the parts we use, OpenShift SCC (`nonroot-v2` for every account with fixed-UID pods or Istio's proxy, UID 1337 on the cluster's Istio; `static-checks.sh` checks it), no role aggregation, workers only, default requests, one label, SeaweedFS instead of MinIO (D55), oauth2-proxy in front of its own Istio gateway on the cluster's Istio, Keycloak sign-in (D53, D54; hosts from the untracked `cluster.env`), KServe 0.15 in Standard mode, models only through LiteLLM (D56); `catalyx-workspaces.yaml` the workspaces' cluster rights and admission policies (D57); `examples/sklearn-iris.yaml` a first model without a GPU; `scripts/kubeflow-preflight.sh` checks a cluster read-only, `scripts/install-kubeflow.sh plan|apply` installs it (`docs/kubeflow.md`) first |
 | `scripts/infra-k3s.sh` | K3s platform only: Traefik (default IngressClass, HTTP→HTTPS) + wildcard TLS as its default certificate |
 | `scripts/build.sh` | Build + push api/web as `<REGISTRY>/catalyx-<app>:<commit>`, write `catalyx-<app>:<commit>` into `values.yaml` |
 | `scripts/build-openshift.sh` | Same on OpenShift: ImageStream + BuildConfig per image, source = `git archive` of the commit, tagged with the commit in the internal registry, same `values.yaml` line (D35, D36) |
 | `scripts/registry-local.sh` | Dev registry on 127.0.0.1:5000 |
-| `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/gateway.sh`, `acceptance/identity.sh`, `acceptance/workspaces.sh` (needs `workspaces.enabled` + Kubeflow), `policies/workspaces.sh` (the workspaces' rights and admission policies in a throwaway API server, no cluster), `e2e/` (Playwright in a container) |
+| `tests/` | `lib.sh` reads settings from the installed release; `acceptance/api.sh`, `acceptance/gateway.sh`, `acceptance/identity.sh`, `acceptance/workspaces.sh` (needs `workspaces.enabled` + Kubeflow), `policies/workspaces.sh` (the workspaces' rights and admission policies in a throwaway API server, no cluster), `observability/pipeline.sh` (the observability chart's objects and rights, Fluent Bit → Loki → Grafana in containers, no cluster), `e2e/` (Playwright in a container) |
 | `.claude/skills/catalyx-way/` | The way of working: decide like prod, no surprises, prove it (static checks → K3s loop → UI walk → image commit). `scripts/static-checks.sh` (read-only chart/web/API checks), `scripts/ui-walk.sh` (every screen transition and preview action, screenshots) |
-| `docs/` | `README.md` (index), `overview.md` (what it does today), `architecture.md` (design, objects), `install.md`, `openshift.md`, `access.md` (roles: grant, add a new one), `gateway.md` (publish a service, give access), `operations.md` (passwords, backup/restore, external DB, metrics), `development.md` (build, tests), `decisions.md` (why), `versions.md` (pins) |
+| `docs/` | `README.md` (index), `overview.md` (what it does today), `architecture.md` (design, objects), `install.md`, `openshift.md`, `access.md` (roles: grant, add a new one), `gateway.md` (publish a service, give access), `operations.md` (passwords, backup/restore, external DB, logs, metrics), `observability.md` (monitoring, D59), `development.md` (build, tests), `decisions.md` (why), `versions.md` (pins) |
 
 ## Install
 
@@ -85,8 +86,9 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
   Keycloak 26.8's admin API accepts only tokens with the audience of client scope `kc-admin-api` (`admin-cli`, the
   console, and `catalyx-api`, which has that scope), not `catalyx-acceptance`.
 - **Keycloak clients of other apps are kept by the admin Job, not the realm file (D53)**: `hosts.kubeflow` →
-  client `kubeflow`, `hosts.litellm` → client `litellm` (confidential, `groups` claim, secrets
-  `kubeflow-client-secret` / `litellm-client-secret`); unset removes the client.
+  client `kubeflow`, `hosts.litellm` → client `litellm`, `hosts.grafana` → client `grafana` (confidential,
+  `groups` claim, secrets `kubeflow-client-secret` / `litellm-client-secret` / `grafana-client-secret`);
+  unset removes the client.
 - **Issuer = public identity URL; JWKS from the in-cluster Service** `catalyx-keycloak:8080`.
 - **API health on port 8081**, not in the Service, never routed. The gateway does the same (`/ready`, metrics on 8081; Envoy admin on 127.0.0.1 only).
 - **API gateway = Envoy in our namespace (D41)**, no Istio/kgateway/CRDs. Services at `/gateway/<name>/`; Envoy checks
@@ -116,10 +118,16 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
 - **Sample app hello** (`gateway.hello`, D44): binary `catalyx-hello` in the API image, Deployment/Service
   `catalyx-hello`, published as `hello`; `catalyx-developer` is a composite that includes `svc-hello` `invoke`.
 - **The app offers its private CA** (D45): `ingress.caSecret` key `ca.crt` (only that key, optional) → `/ca.crt`.
-- **Logs = JSON lines on stdout (D58)**, from every component; the platform collects them (no shipper or
-  sidecar in the charts). The API logs one line per request (`catalyx::http`) and every change people make
+- **Logs = JSON lines on stdout (D58)**, from every component; the app's charts run no shipper or sidecar,
+  `charts/catalyx-observability` collects them (D59). The API logs one line per request (`catalyx::http`) and every change people make
   (`catalyx::audit`), answers with `x-request-id`; never tokens, secrets, passwords, query strings or bodies.
   Levels: `api.logLevel`, `workspaces.logLevel`, `gateway.logLevel`, `keycloak.logLevel`.
+- **Observability = our own stack, no operators or CRDs (D59)**: `charts/catalyx-observability` (Prometheus,
+  Loki, Fluent Bit, Grafana) relies on nothing the cluster ships and changes none of it. Pods offer metrics
+  with the annotations `prometheus.io/scrape|port|path` (`include "catalyx.scrape"`), never a ServiceMonitor.
+  Only Fluent Bit and node-exporter touch the node (privileged SCC on OpenShift); static checks hold that.
+  `hosts.grafana` in charts/catalyx → Keycloak client `grafana` (Secret key `grafana-client-secret`, equal to
+  the observability chart's `sso-client-secret`).
 - **Rust error bodies carry `"source":"catalyx-api"`**; tests use it to tell a Rust 401/403 from the ingress controller's.
 
 ## Environment facts (dev laptop)

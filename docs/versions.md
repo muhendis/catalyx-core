@@ -22,6 +22,12 @@ Latest stable on 2026-12-14. Infrastructure pins live in `scripts/infra-k3s.sh`;
 | Playwright | 1.66.0 | `tests/e2e/package.json` |
 | Helm (laptop) | v4.3.3 | installed |
 | Kubeflow (manifests) | v1.10.2 (Pipelines 2.5.0, notebooks and dashboard v1.10.0) | `scripts/install-kubeflow.sh` `UPSTREAM_REF` |
+| Prometheus | v3.17.0 (`quay.io/prometheus/prometheus`) | `charts/catalyx-observability/values.yaml` `prometheus.image` (D59) |
+| Loki | 3.7.11 (`docker.io/grafana/loki`) | `charts/catalyx-observability` `loki.image` |
+| Fluent Bit | 5.2.2 (`docker.io/fluent/fluent-bit`) | `charts/catalyx-observability` `fluentBit.image` |
+| Grafana | 13.4.0 (`docker.io/grafana/grafana`) | `charts/catalyx-observability` `grafana.image` |
+| kube-state-metrics | v2.21.0 (`registry.k8s.io/kube-state-metrics/kube-state-metrics`) | `charts/catalyx-observability` `kubeStateMetrics.image` |
+| node-exporter | v1.13.1 (`quay.io/prometheus/node-exporter`) | `charts/catalyx-observability` `nodeExporter.image` |
 | oauth2-proxy (Kubeflow sign-in) | v7.7.1 (`quay.io/oauth2-proxy/oauth2-proxy`) | Kubeflow's manifests |
 | SeaweedFS (Pipelines' artifact store) | 3.85 (`chrislusf/seaweedfs`) | Kubeflow's `experimental/seaweedfs` (D55) |
 | KServe | 0.15.0 (`kserve/kserve-controller`), models page v0.14.0 (`ghcr.io/kserve/models-web-app`) | Kubeflow's manifests (D56) |

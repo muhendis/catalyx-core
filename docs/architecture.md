@@ -43,6 +43,12 @@ flowchart LR
     nb["Notebooks, pipeline runs<br/>ns ai-platform-poc-kubeflow"]
   end
 
+  subgraph obs["ai-platform-poc-observability (charts/catalyx-observability)"]
+    grafana["Grafana · catalyx-grafana"]
+    store[("Prometheus · Loki")]
+    collect["Fluent Bit, node-exporter<br/>on every node"]
+  end
+
   plat["The cluster's own Istio 1.19<br/>and cert-manager: used, not changed"]
 
   user --> router
@@ -62,6 +68,10 @@ flowchart LR
   proxy -. "sign-in" .-> kc
   plat -. "gateway proxy,<br/>webhook certificates" .-> kfall
   litellm -. "models (KServe)" .-> nb
+  router -- "grafana-…" --> grafana
+  grafana --> store
+  collect --> store
+  grafana -. "sign-in" .-> kc
 ```
 
 | Namespace | What runs there | Installed by | Rights needed |
@@ -71,9 +81,10 @@ flowchart LR
 | `kubeflow` | Kubeflow's core: dashboard, notebook controller and UI, Pipelines (with MySQL and SeaweedFS), KServe, profile controller, Kubeflow's own Istio gateway | `scripts/install-kubeflow.sh` (upstream manifests 1.10.2 + `platform/kubeflow`, [kubeflow.md](kubeflow.md)) | Cluster admin: CRDs, cluster roles, webhooks |
 | `oauth2-proxy` | Kubeflow's sign-in in front of it, and its Ingress | the same script | the same |
 | `ai-platform-poc-kubeflow` | The Kubeflow profile: notebooks, pipeline runs and models (KServe) | the same script (the Profile); Kubeflow's profile controller fills it | the same |
+| `ai-platform-poc-observability` | Metrics and logs of all the namespaces above: Prometheus, Loki, Fluent Bit, Grafana, kube-state-metrics, node-exporter | `helm upgrade --install observability charts/catalyx-observability` ([observability.md](observability.md)) | Cluster admin: cluster roles to read pods and nodes; on OpenShift the `privileged` SCC for the two node readers |
 | `istio-system`, `cert-manager`, `openshift-*` | The cluster's own Istio, cert-manager and router | Already there; nothing of ours is added or changed (D54) | — |
 
-Four addresses lead into the cluster, all on the router's wildcard domain (`<apps-domain>`, for example
+Five addresses lead into the cluster, all on the router's wildcard domain (`<apps-domain>`, for example
 `apps.test-genai.vodafone.local`):
 
 | Address | Leads to | Who uses it |
@@ -82,6 +93,7 @@ Four addresses lead into the cluster, all on the router's wildcard domain (`<app
 | `id-ai-platform-poc.<apps-domain>` | Keycloak: sign-in pages, account page, admin consoles, the token URL | Every browser sign-in; programs getting JWTs |
 | `litellm-ai-platform-poc.<apps-domain>` | LiteLLM: model API `/v1`, admin UI `/ui` | Programs with a LiteLLM key; Catalyx admins in the UI |
 | `kubeflow-ai-platform-poc.<apps-domain>` | Kubeflow: dashboard, notebooks `/notebook/…`, Pipelines `/pipeline` | Data scientists and developers |
+| `grafana-ai-platform-poc.<apps-domain>` | Grafana: dashboards, logs, alerts | Catalyx admins |
 
 ### One sign-in for the whole platform
 
@@ -594,12 +606,62 @@ Counted from the rendered install (`scripts/install-kubeflow.sh render`):
 - **Models are reached only through LiteLLM**, inside the cluster; there is no public address per model, and Catalyx has no screens for them yet.
 - **No removal script yet.** Install, check and removal by hand: [kubeflow.md](kubeflow.md).
 
+## Observability: metrics and logs
+
+The platform brings its own monitoring, in one chart, `charts/catalyx-observability`, in namespace
+`ai-platform-poc-observability` (D59). It uses nothing the cluster ships (no operators, no CRDs, not
+OpenShift's monitoring or logging) and changes none of it.
+
+```mermaid
+flowchart LR
+  subgraph nodes["Every node"]
+    files["/var/log/containers<br/>(the pods' stdout)"]
+    fb["Fluent Bit"]
+    ne["node-exporter :9110"]
+    kubelet["kubelet :10250<br/>cAdvisor, volumes"]
+  end
+  subgraph obsns["ai-platform-poc-observability"]
+    loki[("Loki · 30 days")]
+    prom[("Prometheus · 15 days")]
+    ksm["kube-state-metrics"]
+    graf["Grafana"]
+  end
+  pods["Annotated pods<br/>Keycloak, gateway, reconciler, ..."]
+  siem["Company SIEM<br/>(optional)"]
+  files --> fb --> loki
+  fb -.-> siem
+  prom --> ne
+  prom --> kubelet
+  prom --> ksm
+  prom --> pods
+  graf --> prom
+  graf --> loki
+  admin([Catalyx admin]) -- "grafana-… · Keycloak sign-in" --> graf
+```
+
+- **What is watched:** the namespaces matching one regular expression (Catalyx, LiteLLM, the workspaces,
+  Kubeflow, oauth2-proxy). Logs come from the containers' log files on each node, read by Fluent Bit, with
+  the pod's namespace, app and container as Loki labels; the JSON lines of D58 become fields. Metrics come
+  from the kubelets (containers' CPU and memory, volumes' fill), kube-state-metrics, node-exporter and every
+  pod with the `prometheus.io/scrape` annotations (charts/catalyx sets them on Keycloak, the gateway and the
+  reconciler).
+- **Who sees it:** only Grafana has an address; Keycloak client `grafana` (kept by the Catalyx admin Job when
+  `hosts.grafana` is set) lets `catalyx-admins` in. Loki and Prometheus answer their own namespace only.
+- **Rights:** cluster roles to read pods, nodes and the kubelets' metrics; Fluent Bit (root, privileged,
+  read-only `/var/log`) and node-exporter (host network and processes) use the node, and on OpenShift the
+  `privileged` SCC. No secrets are read.
+- **Alerts:** rules in Prometheus, shown in Grafana; no Alertmanager yet.
+
+Details, install and the SIEM output: [observability.md](observability.md).
+
 ## Built for Kubernetes and OpenShift
 
 Rules that hold for the Catalyx chart, and why. LiteLLM's chart follows the same rules: namespace-scoped
 standard objects, one values file with a schema, no fixed user ID, fixed `catalyx-litellm-*` names, health
 checks and `helm test`. Kubeflow cannot (it brings CRDs, cluster roles and webhooks); its own rules are in
-[its section](#kubeflow-workspaces-and-pipelines) and D52.
+[its section](#kubeflow-workspaces-and-pipelines) and D52. The observability chart keeps them too, except
+two it cannot: it reads pods and nodes cluster-wide (cluster roles) and its two node readers use the node's
+files (hostPath), so a cluster admin installs it (D59).
 
 | Rule | Why |
 | --- | --- |
@@ -614,7 +676,8 @@ checks and `helm test`. Kubeflow cannot (it brings CRDs, cluster roles and webho
 | Readiness and liveness checks on every long-running pod; Keycloak also has a startup check | Traffic goes only to pods that are ready; stuck pods restart; a slow Keycloak start is not mistaken for a hang |
 | With `replicas` > 1: a PodDisruptionBudget and spreading over nodes | Node maintenance never takes a component fully down |
 | `values.schema.json` checks every setting; `helm test` checks the running install | Mistakes stop before anything changes; a finished install proves itself |
-| Logs are JSON lines on stdout, one object per line, from every component (API, reconciler, hello, Envoy, nginx, Keycloak, LiteLLM); nothing in the charts collects, ships or keeps them ([operations.md](operations.md#logs), D58) | The cluster's log collector (OpenShift Logging, Loki, Splunk, ...) reads them as it reads any pod, with fields instead of text to parse; where logs go and how long they stay is the platform's choice |
+| Logs are JSON lines on stdout, one object per line, from every component (API, reconciler, hello, Envoy, nginx, Keycloak, LiteLLM); the app's charts write no files and run no log shipper or sidecar ([operations.md](operations.md#logs), D58) | Any collector reads them as it reads any pod, with fields instead of text to parse: ours (`charts/catalyx-observability`, D59) or a company one |
+| Metrics on annotated pod ports (`prometheus.io/scrape`, `port`, `path`), never in a Service or a route | Any Prometheus finds them without CRDs (no ServiceMonitor); health and metrics ports stay inside |
 
 ## All objects at a glance
 
@@ -629,7 +692,7 @@ are [in its section](#litellm-the-model-gateway), Kubeflow's [in its own](#kubef
 | Deployment, Service, ConfigMap | `catalyx-gateway`, `catalyx-gateway-config` | API gateway |
 | Deployment, Service | `catalyx-hello` | Sample app hello (with `gateway.hello.enabled`) |
 | Deployment, Service | `catalyx-keycloak`, `catalyx-keycloak-management` | Keycloak |
-| Job (after install/upgrade) | `catalyx-keycloak-admin` | Keycloak: permanent admin; clients `kubeflow` and `litellm` |
+| Job (after install/upgrade) | `catalyx-keycloak-admin` | Keycloak: permanent admin; clients `kubeflow`, `litellm` and `grafana` |
 | Deployment, ServiceAccount, Role, RoleBinding | `catalyx-workspaces`, `catalyx-workspaces-lease` | Workspaces reconciler (with `workspaces.enabled`) |
 | ServiceAccount | `catalyx-api` | The API's identity for Notebooks (with `workspaces.enabled`) |
 | Job (after install/upgrade) | `catalyx-workspaces-database` | The database `catalyx` and its user (with `workspaces.enabled` and the in-chart PostgreSQL) |
