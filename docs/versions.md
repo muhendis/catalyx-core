@@ -26,6 +26,7 @@ Latest stable on 2026-12-14. Infrastructure pins live in `scripts/infra-k3s.sh`;
 | Loki | 3.7.11 (`docker.io/grafana/loki`) | `charts/catalyx-observability` `loki.image` |
 | Fluent Bit | 5.2.2 (`docker.io/fluent/fluent-bit`) | `charts/catalyx-observability` `fluentBit.image` |
 | Grafana | 13.4.0 (`docker.io/grafana/grafana`) | `charts/catalyx-observability` `grafana.image` |
+| Alertmanager | v0.35.1 (`quay.io/prometheus/alertmanager`) | `charts/catalyx-observability` `alertmanager.image` (D63) |
 | kube-state-metrics | v2.21.0 (`registry.k8s.io/kube-state-metrics/kube-state-metrics`) | `charts/catalyx-observability` `kubeStateMetrics.image` |
 | node-exporter | v1.13.1 (`quay.io/prometheus/node-exporter`) | `charts/catalyx-observability` `nodeExporter.image` |
 | oauth2-proxy (Kubeflow sign-in) | v7.7.1 (`quay.io/oauth2-proxy/oauth2-proxy`) | Kubeflow's manifests |

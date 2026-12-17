@@ -14,6 +14,7 @@ with what is there. Status: built 2026-12-17 and tested in containers (below); n
 | Part | Kind | What it does |
 | --- | --- | --- |
 | `catalyx-prometheus` | StatefulSet, PVC 50Gi | Scrapes every 30 s, keeps 15 days (at most 45GB). Alert rules (below). No address: Grafana reads it |
+| `catalyx-alertmanager` | StatefulSet, PVC 1Gi | Sends the alerts by e-mail and to a Teams channel, when set (below); keeps silences. No address: Grafana shows it |
 | `catalyx-loki` | StatefulSet, PVC 50Gi | All of Loki in one process, one tenant, logs on the PVC, kept 30 days (the compactor deletes older ones). No address |
 | `catalyx-fluent-bit` | DaemonSet (every node) | Reads the containers' log files of the watched namespaces, adds the pod's namespace, name, container and labels, turns JSON lines into fields, sends them to Loki and, when set, to the SIEM (syslog over TLS) |
 | `catalyx-grafana` | Deployment | Dashboards and data sources from Git; sign-in with Keycloak. Address `hosts.grafana` (Ingress) |
@@ -57,8 +58,8 @@ APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
      --set hosts.identity=id-ai-platform-poc.$APPS --wait --timeout 10m
    ```
 
-3. Check: `helm test observability -n ai-platform-poc-observability --logs`. It checks that Prometheus, Loki
-   and Grafana are ready, that Prometheus scrapes kube-state-metrics, the kubelets and the annotated pods,
+3. Check: `helm test observability -n ai-platform-poc-observability --logs`. It checks that Prometheus,
+   Alertmanager, Loki and Grafana are ready, that Prometheus sends alerts to Alertmanager and scrapes kube-state-metrics, the kubelets and the annotated pods,
    and that Loki has logs from the Catalyx namespaces.
 4. Open `https://grafana-ai-platform-poc.$APPS`, *Sign in with Catalyx*. Only members of `catalyx-admins`
    get in (as Grafana admins); everyone else is refused. To let a group only look, name it in
@@ -93,7 +94,24 @@ Alerts (Grafana *Alerting*, from Prometheus): the API answering more than 5% ser
 3 in 5 minutes) for 10 minutes, a target down for 10 minutes, a container restarting, a pod not
 running, a volume or a node's disk over 90%, a node short of memory, the workspaces reconciler stalled or a
 workspace failing, Fluent Bit unable to deliver (to Loki or the SIEM), the nightly PostgreSQL backup not
-done (a run failed, never succeeded, or did not start; any schedule). There is no Alertmanager yet: nobody is paged.
+done (a run failed, never succeeded, or did not start; any schedule). Alertmanager sends them on (D63), grouped by alert and namespace, again every 4 hours while they
+fire, and once more when they are resolved:
+
+```bash
+# e-mail through the company's mail relay
+helm upgrade observability charts/catalyx-observability -n ai-platform-poc-observability --reuse-values \
+  --set alertmanager.email.to=ai-platform-ops@example.com --set alertmanager.email.from=catalyx-alerts@example.com \
+  --set alertmanager.email.smarthost=smtp.example.com:587
+# add --set alertmanager.email.username=<user> --set passwords.smtpPassword=<password> if the relay wants a sign-in
+
+# a Teams channel: its Workflows webhook ("Post to a channel when a webhook request is received")
+helm upgrade observability charts/catalyx-observability -n ai-platform-poc-observability --reuse-values \
+  --set alertmanager.teams.enabled=true --set passwords.teamsWebhookUrl='https://...'
+```
+
+With neither, nothing is sent and the alerts are only shown. To quiet an alert during planned work:
+Grafana → Alerting → Silences, data source *Alertmanager*. In production put `smtp-password` and
+`teams-webhook-url` in the Secret named by `passwords.existingSecret` instead.
 
 ## Send logs to the SIEM
 
@@ -177,7 +195,10 @@ Fluent Bit reads log files in the kubelet's format with only its own ServiceAcco
 with their app, container and pod, and leaves out another namespace and Istio's proxies; JSON lines become
 fields; a request id is found; every Loki panel of the dashboards returns data through Grafana; a SIEM
 receiver over TLS (certificate from a test company CA) gets the same 7 lines as RFC 5424 syslog with the
-right header and the line as written, and nothing of the other namespace or Istio. The alert rules are
+right header and the line as written, and nothing of the other namespace or Istio; Alertmanager, as an
+arbitrary UID, e-mails an alert through a test relay that wants a sign-in (Mailpit) and posts it to a test
+Teams webhook, the password and webhook read from its Secret files (19 checks in all). Its configuration
+passes `amtool check-config` with no receiver and with both. The alert rules are
 unit-tested with `promtool test rules` (`tests/observability/rules-test.yaml`: the backup alert fires
 for a failed, never successful or missed run, not for a good or suspended one; the API alert for many
 server errors, not for a few or at a quiet hour), and every Prometheus query of the dashboards is parsed
@@ -188,7 +209,6 @@ on the cluster do that.
 
 ## Not yet
 
-- Alertmanager (paging, e-mail, Teams): the alerts are only shown.
+- Paging by phone (on-call tools such as PagerDuty or Opsgenie): Alertmanager has receivers for them.
 - GPU metrics (NVIDIA DCGM exporter), LiteLLM's and the models' (vLLM) metrics on the dashboards.
 - Loki on object storage (S3) and in several replicas, for more volume and no single disk.
-- The API's own request metrics (today from its log lines, through Loki).

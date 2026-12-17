@@ -45,7 +45,7 @@ flowchart LR
 
   subgraph obs["ai-platform-poc-observability (charts/catalyx-observability)"]
     grafana["Grafana · catalyx-grafana"]
-    store[("Prometheus · Loki")]
+    store[("Prometheus · Alertmanager · Loki")]
     collect["Fluent Bit, node-exporter<br/>on every node"]
   end
 
@@ -624,6 +624,7 @@ flowchart LR
   subgraph obsns["ai-platform-poc-observability"]
     loki[("Loki · 30 days")]
     prom[("Prometheus · 15 days")]
+    am["Alertmanager"]
     ksm["kube-state-metrics"]
     graf["Grafana"]
   end
@@ -637,6 +638,8 @@ flowchart LR
   prom --> pods
   graf --> prom
   graf --> loki
+  prom --> am
+  am -. "e-mail, Teams<br/>(when set)" .-> ops([Operations])
   admin([Catalyx admin]) -- "grafana-… · Keycloak sign-in" --> graf
 ```
 
@@ -651,7 +654,8 @@ flowchart LR
 - **Rights:** cluster roles to read pods, nodes and the kubelets' metrics; Fluent Bit (root, privileged,
   read-only `/var/log`) and node-exporter (host network and processes) use the node, and on OpenShift the
   `privileged` SCC. No secrets are read.
-- **Alerts:** rules in Prometheus, shown in Grafana; no Alertmanager yet.
+- **Alerts:** rules in Prometheus, shown in Grafana; Alertmanager e-mails them and posts them to a Teams
+  channel when those are set (D63).
 
 Details, install and the SIEM output: [observability.md](observability.md).
 

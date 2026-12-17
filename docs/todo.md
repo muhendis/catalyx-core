@@ -12,7 +12,10 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
       `charts/catalyx/values.yaml` afterwards.
 - [ ] Catalyx upgrade with `--set hosts.grafana=grafana-ai-platform-poc.$APPS` (Keycloak client `grafana`);
       `helm test catalyx`.
-- [ ] Install `charts/catalyx-observability` (namespace `ai-platform-poc-observability`); `helm test observability`.
+- [ ] Install `charts/catalyx-observability` (namespace `ai-platform-poc-observability`); `helm test observability`
+      (Prometheus, Alertmanager, Loki, Grafana ready; scrapes; logs arrive).
+- [ ] Alerts: once the address or channel is known, set `alertmanager.email.*` or `alertmanager.teams`;
+      a test alert (Grafana → Alerting) reaches it.
 - [ ] First look in Grafana: sign-in as a `catalyx-admins` member, the three dashboards have data, no
       target down (the kubelets, node-exporter on the real nodes and the annotated pods were only tested
       locally).
@@ -30,15 +33,17 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 | Question | Recommendation |
 | --- | --- |
 | SIEM product, address, its CA | The form is decided (syslog RFC 5424 over TLS, D60); only the address and CA are needed |
-| Alertmanager and where alerts go (e-mail, Teams, ...) | Yes, e-mail first; the 9 alert rules exist and are only shown in Grafana today |
+| Where alerts go: an address and the mail relay, and/or a Teams channel | Alertmanager is built (D63); give the address (`alertmanager.email.*`) or the channel's webhook (`alertmanager.teams`) |
 | GPU metrics | Read the GPU operator's own DCGM exporter if the cluster has one; a second exporter conflicts with it |
 | Retention and disk | Metrics 15 days / 50Gi, logs 30 days / 50Gi to start; the PVC sizes are fixed at the first install |
 | Workspaces plan sizes | The defaults in the console; four eyes stays off for the POC |
 
 ## Code that comes next
 
-- Alertmanager in the observability chart (after the decision above).
-- GPU, LiteLLM and model (vLLM, KServe) metrics on the dashboards.
+- GPU and model (vLLM, KServe) metrics on the dashboards.
+- LiteLLM's metrics: in the open-source image (checked on v1.113.5), but its `/metrics` needs a LiteLLM key
+  and sits on the public port, and it labels by caller IP. Needs a key for Prometheus only, copied to the
+  observability namespace, and the `client_ip` label dropped. Its own UI shows usage until then.
 - Loki on object storage (S3) with more than one replica, when the log volume needs it.
 - Only if the security team asks (D61): the Kubernetes API audit for our namespaces, LiteLLM's usage per
   request in the log, Kubernetes events, PostgreSQL connections and slow queries, who searched in Grafana.
