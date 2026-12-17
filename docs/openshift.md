@@ -79,7 +79,7 @@ It does inside OpenShift what `core/scripts/build.sh` does with Docker and a reg
 Then commit `values.yaml`. Pods in the same namespace pull from the internal registry without a pull secret.
 The script prints the registry to give the install command.
 
-Settings, as environment variables: `NAMESPACE` (default `ai-platform-poc`), `BUILD_MEMORY` (memory limit of a
+Settings, as environment variables: `CATALYX_NAMESPACE` (required, step 1), `BUILD_MEMORY` (memory limit of a
 build pod, default `4Gi`, the Rust build needs it), `BUILD_TIMEOUT` (seconds per build, default 3600).
 
 What the cluster must allow (usual defaults; ask the cluster admins if a check fails):
@@ -96,13 +96,13 @@ See the builds: `oc get builds`, `oc logs -f build/<name>`, `oc get istag`.
 ### 3. Install
 
 ```bash
-helm upgrade --install catalyx core/chart -n ai-platform-poc \
+helm upgrade --install catalyx core/chart -n $CATALYX_NAMESPACE \
   --set hosts.app=catalyx-ai-platform-poc.$APPS \
   --set hosts.identity=id-ai-platform-poc.$APPS \
   --set hosts.kubeflow=kubeflow-ai-platform-poc.$APPS \
   --set hosts.litellm=litellm-ai-platform-poc.$APPS \
   --set hosts.grafana=grafana-ai-platform-poc.$APPS \
-  --set imageRegistry=image-registry.openshift-image-registry.svc:5000/ai-platform-poc \
+  --set imageRegistry=image-registry.openshift-image-registry.svc:5000/$CATALYX_NAMESPACE \
   --set testUsers=true \
   --wait --timeout 15m
 ```
@@ -125,7 +125,7 @@ automated tests need it). Without built images, replace the `imageRegistry` line
 ### 4. Check
 
 ```bash
-helm test catalyx -n ai-platform-poc
+helm test catalyx -n $CATALYX_NAMESPACE
 core/tests/acceptance/identity.sh        # CA_CERT=<file> if the router certificate is not publicly trusted
 core/tests/acceptance/api.sh             # every 401 must come from the API
 core/tests/acceptance/gateway.sh         # the gateway, hello, access tokens (waits up to 5 min for the owner check)
