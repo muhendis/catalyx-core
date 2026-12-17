@@ -1,0 +1,142 @@
+{{- if .Values.workspaces.enabled -}}
+{{- /*
+Workspaces (D57, docs/workspaces.md). Only namespaced objects: the cluster-wide rights of the two
+accounts below (Profiles, the workspace namespaces' RBAC and Istio policies, Notebooks) and the
+admission policies that narrow them come with Kubeflow, in platform/kubeflow/catalyx-workspaces.yaml.
+*/ -}}
+# The API's account: it manages Notebooks in workspace namespaces (a RoleBinding the reconciler makes in
+# each one) and reads them across workspaces for admins; nothing else.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: catalyx-api
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+---
+# The reconciler's account: the powerful rights, on a pod with no Service and no Ingress.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: catalyx-workspaces
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+---
+# Leader election: with more than one replica, the holder of this Lease works, the others wait.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: catalyx-workspaces-lease
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [catalyx-workspaces]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalyx-workspaces-lease
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: catalyx-workspaces-lease }
+subjects:
+  - { kind: ServiceAccount, name: catalyx-workspaces, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalyx-workspaces
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.workspaces.replicas }}
+  selector:
+    matchLabels: {{- include "catalyx.select" "workspaces" | nindent 6 }}
+  template:
+    {{- $secret := ternary (.Values.passwords | toJson) (lookup "v1" "Secret" .Release.Namespace (include "catalyx.secretName" .) | toJson) (not .Values.passwords.existingSecret) | sha256sum }}
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "workspaces" "annotations" (dict "checksum/config" (include (print $.Template.BasePath "/config.yaml") . | sha256sum) "checksum/secret" $secret)) | nindent 6 }}
+    spec:
+      {{- include "catalyx.podSecurityWith" (dict "root" $ "token" true) | nindent 6 }}
+      serviceAccountName: catalyx-workspaces
+      {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}
+      {{- include "catalyx.spread" (dict "name" "workspaces" "replicas" .Values.workspaces.replicas) | nindent 6 }}
+      containers:
+        - name: reconciler
+          image: {{ include "catalyx.appImage" (dict "root" $ "image" .Values.api.image) }}
+          args: [workspaces]
+          {{- include "catalyx.containerSecurity" . | nindent 10 }}
+            readOnlyRootFilesystem: true
+          ports:
+            - { name: health, containerPort: 8081 }   # /healthz, /readyz, /metrics; no Service
+          envFrom:
+            - configMapRef: { name: catalyx-api-config }
+          env:
+            - name: CATALYX_API_CLIENT_SECRET   # the team groups in Keycloak, as the API's service account
+              valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: api-client-secret } }
+            {{- include "catalyx.workspacesEnv" . | nindent 12 }}
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8081 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8081 }   # ready once the database answers
+            periodSeconds: 10
+          resources: {{- toYaml .Values.workspaces.resources | nindent 12 }}
+{{- if .Values.postgres.enabled }}
+---
+# Catalyx's own database and its user in the in-chart PostgreSQL, as its superuser (the Keycloak user the
+# image made at first start). Idempotent: on every install and upgrade it makes what is missing and sets
+# the user's password from the Secret. With externalDatabase the DBA does this instead.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: catalyx-workspaces-database
+  labels: {{- include "catalyx.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  template:
+    metadata: {{- include "catalyx.podMeta" (dict "root" $ "name" "workspaces-database") | nindent 6 }}
+    spec:
+      restartPolicy: Never
+      {{- include "catalyx.podCommon" . | nindent 6 }}
+      # Same rule as the Postgres pod: the official image, no fixed UID.
+      {{- with .Values.podSecurityContext }}
+      securityContext: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "catalyx.affinity" (dict "root" $) | nindent 6 }}
+      containers:
+        - name: psql
+          image: {{ .Values.postgres.image }}
+          {{- include "catalyx.containerSecurity" . | nindent 10 }}
+          envFrom:
+            - configMapRef: { name: catalyx-database }
+          env:
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: database-password } }
+            - name: CATALYX_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: catalyx-database-password } }
+            - { name: CATALYX_DB_NAME, value: {{ .Values.workspaces.database.name | quote }} }
+            - { name: CATALYX_DB_USER, value: {{ .Values.workspaces.database.user | quote }} }
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              # A new pod can start before the CNI allows its traffic (NetworkPolicy): wait.
+              for i in $(seq 1 30); do pg_isready -q && break; sleep 2; done
+              pg_isready
+              psql -v ON_ERROR_STOP=1 -v usr="$CATALYX_DB_USER" -v db="$CATALYX_DB_NAME" -v pw="$CATALYX_DB_PASSWORD" <<'SQL'
+              SELECT format('CREATE ROLE %I LOGIN', :'usr') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'usr') \gexec
+              ALTER ROLE :"usr" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'pw';
+              SELECT format('CREATE DATABASE %I OWNER %I', :'db', :'usr') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
+              REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+              GRANT CONNECT, TEMPORARY ON DATABASE :"db" TO :"usr";
+              SQL
+              echo "database $CATALYX_DB_NAME and user $CATALYX_DB_USER are in place"
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+{{- end }}
+{{- end }}

@@ -15,7 +15,8 @@
     "backup",
     "metrics",
     "ingress",
-    "gateway"
+    "gateway",
+    "workspaces"
   ],
   "definitions": {
     "host": {
@@ -377,7 +378,8 @@
         "testUsers",
         "apiClient",
         "kubeflowClient",
-        "litellmClient"
+        "litellmClient",
+        "catalyxDatabase"
       ],
       "properties": {
         "existingSecret": {
@@ -402,6 +404,9 @@
           "$ref": "#/definitions/password"
         },
         "litellmClient": {
+          "$ref": "#/definitions/password"
+        },
+        "catalyxDatabase": {
           "$ref": "#/definitions/password"
         }
       }
@@ -575,6 +580,73 @@
               }
             }
           }
+        }
+      }
+    },
+    "workspaces": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "replicas",
+        "reconcileSeconds",
+        "litellmNamespace",
+        "adopt",
+        "database",
+        "resources"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "replicas": {
+          "$ref": "#/definitions/replicas"
+        },
+        "reconcileSeconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600
+        },
+        "litellmNamespace": {
+          "$ref": "#/definitions/name"
+        },
+        "adopt": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "profile",
+            "team"
+          ],
+          "properties": {
+            "profile": {
+              "$ref": "#/definitions/name"
+            },
+            "team": {
+              "type": "string",
+              "pattern": "^[a-z]([-a-z0-9]{0,28}[a-z0-9])$"
+            }
+          }
+        },
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "user"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z_][a-z0-9_]{0,62}$"
+            },
+            "user": {
+              "type": "string",
+              "pattern": "^[a-z_][a-z0-9_]{0,62}$"
+            }
+          }
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
         }
       }
     }

@@ -47,4 +47,18 @@ data:
   # Services from values gateway.services (and the sample app hello): always published.
   CATALYX_GATEWAY_STATIC: {{ (include "catalyx.gatewayServices" . | fromJson).services | toJson | quote }}
   {{- end }}
+  {{- if .Values.workspaces.enabled }}
+  # Workspaces (D57): Catalyx's own database on the same PostgreSQL, Kubeflow's address, the reconciler.
+  CATALYX_WORKSPACES: "true"
+  CATALYX_DB_HOST: {{ $db.host | quote }}
+  CATALYX_DB_PORT: {{ $db.port | int | quote }}
+  CATALYX_DB_NAME: {{ .Values.workspaces.database.name | quote }}
+  CATALYX_DB_USER: {{ .Values.workspaces.database.user | quote }}
+  CATALYX_DB_SSLMODE: {{ $db.sslMode | quote }}
+  CATALYX_KUBEFLOW_URL: "https://{{ .Values.hosts.kubeflow }}"
+  CATALYX_LITELLM_NAMESPACE: {{ .Values.workspaces.litellmNamespace | quote }}
+  CATALYX_WORKSPACES_ADOPT: {{ .Values.workspaces.adopt.profile | quote }}
+  CATALYX_WORKSPACES_ADOPT_TEAM: {{ .Values.workspaces.adopt.team | quote }}
+  CATALYX_RECONCILE_SECONDS: {{ .Values.workspaces.reconcileSeconds | quote }}
+  {{- end }}
 {{- end }}

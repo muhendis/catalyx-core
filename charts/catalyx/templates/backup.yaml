@@ -53,6 +53,8 @@ spec:
                 - name: PGPASSWORD
                   valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: database-password } }
                 - { name: KEEP_DAYS, value: {{ .Values.backup.keepDays | quote }} }
+                # Keycloak's database, and Catalyx's own with the workspaces (D57).
+                - { name: DATABASES, value: {{ ternary (printf "%s %s" (include "catalyx.db" . | fromJson).database .Values.workspaces.database.name) (include "catalyx.db" . | fromJson).database .Values.workspaces.enabled | quote }} }
               command: ["/bin/bash", "-c"]
               args:
                 - |
@@ -60,12 +62,14 @@ spec:
                   # A new pod can start before the CNI allows its traffic (NetworkPolicy): wait.
                   for i in $(seq 1 30); do pg_isready -q && break; sleep 2; done
                   pg_isready
-                  f="/backup/$PGDATABASE-$(date -u +%Y%m%dT%H%M%SZ).dump"
-                  trap 'rm -f "$f.part"' EXIT
-                  pg_dump --format=custom --no-owner --file="$f.part"
-                  mv "$f.part" "$f"
-                  echo "wrote $f ($(du -h "$f" | cut -f1))"
-                  find /backup -name "$PGDATABASE-*.dump" -mtime +"$KEEP_DAYS" -print -delete
+                  for db in $DATABASES; do
+                    f="/backup/$db-$(date -u +%Y%m%dT%H%M%SZ).dump"
+                    trap 'rm -f "$f.part"' EXIT
+                    pg_dump --format=custom --no-owner --dbname="$db" --file="$f.part"
+                    mv "$f.part" "$f"
+                    echo "wrote $f ($(du -h "$f" | cut -f1))"
+                    find /backup -name "$db-*.dump" -mtime +"$KEEP_DAYS" -print -delete
+                  done
               resources: {{- toYaml .Values.backup.resources | nindent 16 }}
               volumeMounts:
                 - { name: backup, mountPath: /backup }

@@ -1,5 +1,6 @@
 {{- if and .Values.networkPolicy.enabled .Values.postgres.enabled }}
-# Postgres accepts connections from Keycloak and the backup job only.
+# Postgres accepts connections from Keycloak and the backup job only, and with the workspaces (D57) from
+# the API, the reconciler and the Job that makes their database.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -15,6 +16,12 @@ spec:
             matchLabels: {{- include "catalyx.select" "keycloak" | nindent 14 }}
         - podSelector:
             matchLabels: {{- include "catalyx.select" "postgres-backup" | nindent 14 }}
+        {{- if .Values.workspaces.enabled }}
+        {{- range list "api" "workspaces" "workspaces-database" }}
+        - podSelector:
+            matchLabels: {{- include "catalyx.select" . | nindent 14 }}
+        {{- end }}
+        {{- end }}
       ports:
         - { protocol: TCP, port: 5432 }
 {{- end }}

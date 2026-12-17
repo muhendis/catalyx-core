@@ -46,20 +46,25 @@ http://catalyx-keycloak.{{ .Release.Namespace }}.svc.cluster.local:8080
 http://catalyx-keycloak.{{ .Release.Namespace }}.svc.cluster.local:8080/realms/catalyx/protocol/openid-connect/certs
 {{- end -}}
 
-{{/* Pod settings for every pod: no service account token (no pod talks to the
-Kubernetes API), pull secrets and scheduling. */}}
+{{/* Pod settings for every pod: no service account token (only the API and the workspaces reconciler
+talk to the Kubernetes API, D57: they use catalyx.podSecurityWith), pull secrets and scheduling. */}}
 {{- define "catalyx.podCommon" -}}
-automountServiceAccountToken: false
-{{- with .Values.imagePullSecrets }}
+{{ include "catalyx.podCommonWith" (dict "root" . "token" false) }}
+{{- end -}}
+
+{{/* Usage: include "catalyx.podCommonWith" (dict "root" $ "token" true|false) */}}
+{{- define "catalyx.podCommonWith" -}}
+automountServiceAccountToken: {{ .token }}
+{{- with .root.Values.imagePullSecrets }}
 imagePullSecrets: {{- toYaml . | nindent 2 }}
 {{- end }}
-{{- with .Values.priorityClassName }}
+{{- with .root.Values.priorityClassName }}
 priorityClassName: {{ . }}
 {{- end }}
-{{- with .Values.nodeSelector }}
+{{- with .root.Values.nodeSelector }}
 nodeSelector: {{- toYaml . | nindent 2 }}
 {{- end }}
-{{- with .Values.tolerations }}
+{{- with .root.Values.tolerations }}
 tolerations: {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- end -}}
@@ -77,9 +82,14 @@ OpenShift restricted-v2 and plain Kubernetes accept the same spec; podSecurityCo
 adds e.g. fsGroup where the storage needs it.
 */}}
 {{- define "catalyx.podSecurity" -}}
-{{ include "catalyx.podCommon" . }}
+{{ include "catalyx.podSecurityWith" (dict "root" . "token" false) }}
+{{- end -}}
+
+{{/* Usage: include "catalyx.podSecurityWith" (dict "root" $ "token" true|false) */}}
+{{- define "catalyx.podSecurityWith" -}}
+{{ include "catalyx.podCommonWith" . }}
 {{- $base := dict "runAsNonRoot" true "seccompProfile" (dict "type" "RuntimeDefault") }}
-securityContext: {{- merge (deepCopy .Values.podSecurityContext) $base | toYaml | nindent 2 }}
+securityContext: {{- merge (deepCopy .root.Values.podSecurityContext) $base | toYaml | nindent 2 }}
 {{- end -}}
 
 {{- define "catalyx.containerSecurity" -}}
@@ -115,6 +125,12 @@ topologySpreadConstraints:
 {{- if and (not .Values.postgres.enabled) (not .Values.externalDatabase.host) -}}
 {{- fail "postgres.enabled is false: set externalDatabase.host" -}}
 {{- end -}}
+{{- if and .Values.workspaces.enabled (not .Values.api.enabled) -}}
+{{- fail "workspaces.enabled needs api.enabled: people make notebooks through the API" -}}
+{{- end -}}
+{{- if and .Values.workspaces.enabled (not .Values.hosts.kubeflow) -}}
+{{- fail "workspaces.enabled needs hosts.kubeflow: notebooks open at https://<hosts.kubeflow>/notebook/... (docs/workspaces.md)" -}}
+{{- end -}}
 {{- with .Values.passwords.existingSecret -}}
 {{- $s := lookup "v1" "Secret" $.Release.Namespace . -}}
 {{- if $s -}}
@@ -122,6 +138,7 @@ topologySpreadConstraints:
 {{- if $.Values.testUsers }}{{ $keys = append $keys "test-password" }}{{ end -}}
 {{- if $.Values.hosts.kubeflow }}{{ $keys = append $keys "kubeflow-client-secret" }}{{ end -}}
 {{- if $.Values.hosts.litellm }}{{ $keys = append $keys "litellm-client-secret" }}{{ end -}}
+{{- if $.Values.workspaces.enabled }}{{ $keys = append $keys "catalyx-database-password" }}{{ end -}}
 {{- range $keys }}{{ if not (hasKey ($s.data | default dict) .) }}{{ fail (printf "Secret %s has no key %s" $s.metadata.name .) }}{{ end }}{{ end -}}
 {{- end -}}
 {{- end -}}
@@ -144,4 +161,14 @@ topologySpreadConstraints:
 {{- else -}}
 {{- .Values.externalDatabase | toJson -}}
 {{- end -}}
+{{- end -}}
+
+{{/* Environment the API and the workspaces reconciler share (D57), besides catalyx-api-config. */}}
+{{- define "catalyx.workspacesEnv" -}}
+- name: CATALYX_DB_PASSWORD
+  valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: catalyx-database-password } }
+- name: POD_NAMESPACE
+  valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+- name: POD_NAME
+  valueFrom: { fieldRef: { fieldPath: metadata.name } }
 {{- end -}}

@@ -134,6 +134,33 @@ backup:
     size: 5Gi
     className: ""            # "" = the cluster's default StorageClass
 
+# Workspaces (D57, docs/workspaces.md): personal and team workspaces in Kubeflow, JupyterLab and VS Code
+# notebooks opened from the app, plans and limits set in the admin console, volumes per person and per
+# team, data deleted only when an admin approves it. Needs api.enabled, hosts.kubeflow and Kubeflow
+# installed with platform/kubeflow, whose catalyx-workspaces.yaml grants the API and the reconciler
+# their rights (the chart itself makes only namespaced objects). Off by default.
+workspaces:
+  enabled: false
+  # The reconciler (Deployment catalyx-workspaces): makes every workspace's objects from the database
+  # and Keycloak. Start with 1; with more, one works and the others stand by (a Kubernetes Lease).
+  replicas: 1
+  reconcileSeconds: 30        # how often it compares and repairs; membership changes show up within this
+  litellmNamespace: ai-platform-poc-litellm   # the only namespace that reaches a team's models (D56)
+  # A Kubeflow profile made before the workspaces (scripts/install-kubeflow.sh) becomes the first team,
+  # with its owner as lead. Nothing in it moves. "" = none.
+  adopt:
+    profile: ai-platform-poc-kubeflow
+    team: poc
+  # Catalyx's own database (plans, workspaces, exceptions, deletions, audit), in the same PostgreSQL as
+  # Keycloak: with postgres.enabled a hook Job makes it and its user; with externalDatabase the DBA makes
+  # them on externalDatabase.host. Password: key catalyx-database-password of the passwords Secret.
+  database:
+    name: catalyx
+    user: catalyx
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
 # Keycloak metrics on its management port (9000, /metrics), Service catalyx-keycloak-management.
 metrics:
   enabled: true
@@ -155,6 +182,7 @@ passwords:
                                            # value goes to Kubeflow's oauth2-proxy (platform/kubeflow)
   litellmClient: Catalyx-LiteLLM-2026      # secret of Keycloak client litellm (hosts.litellm); the same
                                            # value is charts/catalyx-litellm passwords.ssoClientSecret
+  catalyxDatabase: Catalyx-Workspaces-2026 # database user workspaces.database.user (workspaces.enabled)
 
 # Test users dev1/admin1/both1/norole1 and the acceptance clients in the realm.
 # tests/acceptance and tests/e2e need them. Keep off in production.
