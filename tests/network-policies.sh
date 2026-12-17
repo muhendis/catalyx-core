@@ -47,25 +47,28 @@ pod() {
   for p in "$@"; do serve="$serve && httpd -p $p -h /w"; done
   k -n "$ns" run "$name" --image=$IMG --restart=Never --labels="$label" -- sh -c "$serve && sleep 3600" >/dev/null
 }
-pod $CORE web        app.kubernetes.io/name=catalyx-web        8080
-pod $CORE api        app.kubernetes.io/name=catalyx-api        8080 8081 8082
-pod $CORE gateway    app.kubernetes.io/name=catalyx-gateway    8080 8081
-pod $CORE hello      app.kubernetes.io/name=catalyx-hello      8080 8081
-pod $CORE keycloak   app.kubernetes.io/name=catalyx-keycloak   8080 9000 7800
-pod $CORE keycloak2  app.kubernetes.io/name=catalyx-keycloak   8080 9000 7800
-pod $CORE workspaces app.kubernetes.io/name=catalyx-workspaces 8081
-pod $CORE postgres   app.kubernetes.io/name=catalyx-postgres   5432
-pod $CORE backup     app.kubernetes.io/name=catalyx-postgres-backup
-pod $CORE intruder   app.kubernetes.io/name=catalyx-new        8080
-pod $LLM  litellm    app.kubernetes.io/name=catalyx-litellm    4000
-pod $LLM  litellmdb  app.kubernetes.io/name=catalyx-litellm-postgres 5432
-pod $LLM  litellmbackup app.kubernetes.io/name=catalyx-litellm-postgres-backup
-pod $OBS  grafana    app.kubernetes.io/name=catalyx-grafana    3000
-pod $OBS  prometheus app.kubernetes.io/name=catalyx-prometheus 9090
-pod $OBS  loki       app.kubernetes.io/name=catalyx-loki       3100
-pod $OBS  ksm        app.kubernetes.io/name=catalyx-kube-state-metrics 8080 8081
-pod $OBS  fluentbit  app.kubernetes.io/name=catalyx-fluent-bit 2020
+pod $CORE web        app.kubernetes.io/name=catalyx-web,app.kubernetes.io/part-of=catalyx        8080
+pod $CORE api        app.kubernetes.io/name=catalyx-api,app.kubernetes.io/part-of=catalyx        8080 8081 8082
+pod $CORE gateway    app.kubernetes.io/name=catalyx-gateway,app.kubernetes.io/part-of=catalyx    8080 8081
+pod $CORE hello      app.kubernetes.io/name=catalyx-hello,app.kubernetes.io/part-of=catalyx      8080 8081
+pod $CORE keycloak   app.kubernetes.io/name=catalyx-keycloak,app.kubernetes.io/part-of=catalyx   8080 9000 7800
+pod $CORE keycloak2  app.kubernetes.io/name=catalyx-keycloak,app.kubernetes.io/part-of=catalyx   8080 9000 7800
+pod $CORE workspaces app.kubernetes.io/name=catalyx-workspaces,app.kubernetes.io/part-of=catalyx 8081
+pod $CORE postgres   app.kubernetes.io/name=catalyx-postgres,app.kubernetes.io/part-of=catalyx   5432
+pod $CORE backup     app.kubernetes.io/name=catalyx-postgres-backup,app.kubernetes.io/part-of=catalyx
+pod $CORE intruder   app.kubernetes.io/name=catalyx-new,app.kubernetes.io/part-of=catalyx        8080
+pod $LLM  litellm    app.kubernetes.io/name=catalyx-litellm,app.kubernetes.io/part-of=catalyx    4000
+pod $LLM  litellmdb  app.kubernetes.io/name=catalyx-litellm-postgres,app.kubernetes.io/part-of=catalyx 5432
+pod $LLM  litellmbackup app.kubernetes.io/name=catalyx-litellm-postgres-backup,app.kubernetes.io/part-of=catalyx
+pod $OBS  grafana    app.kubernetes.io/name=catalyx-grafana,app.kubernetes.io/part-of=catalyx-observability    3000
+pod $OBS  prometheus app.kubernetes.io/name=catalyx-prometheus,app.kubernetes.io/part-of=catalyx-observability 9090
+pod $OBS  loki       app.kubernetes.io/name=catalyx-loki,app.kubernetes.io/part-of=catalyx-observability       3100
+pod $OBS  ksm        app.kubernetes.io/name=catalyx-kube-state-metrics,app.kubernetes.io/part-of=catalyx-observability 8080 8081
+pod $OBS  fluentbit  app.kubernetes.io/name=catalyx-fluent-bit,app.kubernetes.io/part-of=catalyx-observability 2020
 pod $MOD  model      serving.kserve.io/inferenceservice=m      8080
+# Another team's pods in the Catalyx namespace (GitLab on the test cluster): our policies leave them alone (D70).
+pod $CORE gitlab     app=gitlab 8080
+pod $CORE gitlab2    app=gitlab
 pod elsewhere outsider app=outsider
 k wait --for=condition=Ready pod --all -A --timeout=180s >/dev/null || { k get pods -A; exit 2; }
 sleep 5   # kube-router writes the rules a moment after the pods start
@@ -118,6 +121,11 @@ expect deny  $OUT $CORE/postgres 5432
 expect deny  $LLM/litellm $CORE/postgres 5432
 expect deny  $OUT $CORE/intruder 8080
 expect deny  $CORE/web $CORE/intruder 8080
+echo "== another team's pods in the Catalyx namespace: untouched (D70)"
+expect allow $CORE/gitlab2 $CORE/gitlab 8080
+expect allow $OUT $CORE/gitlab 8080
+expect deny  $CORE/gitlab $CORE/postgres 5432
+expect deny  $CORE/gitlab $CORE/api 8082
 echo "== LiteLLM"
 expect allow $LLM/litellm $LLM/litellmdb 5432
 expect allow $LLM/litellmbackup $LLM/litellmdb 5432

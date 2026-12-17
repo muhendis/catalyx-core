@@ -1,5 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
-{{- /* D65: every pod here refuses incoming connections unless a policy below lets it in. A pod's own node
+{{- /* D65: every pod of this chart refuses incoming connections unless a policy below lets it in (only
+the chart's pods, label app.kubernetes.io/part-of: catalyx-observability, D70). A pod's own node
 (the kubelet's probes) always reaches it: that is Kubernetes' rule. node-exporter runs on the node's
 network, where NetworkPolicies do not apply. Contracts between namespaces:
 docs/architecture.md#contracts-between-namespaces. */}}
@@ -9,7 +10,8 @@ metadata:
   name: catalyx-default-deny
   labels: {{- include "obs.labels" . | nindent 4 }}
 spec:
-  podSelector: {}
+  podSelector:
+    matchLabels: { app.kubernetes.io/part-of: catalyx-observability }
   policyTypes: [Ingress]
 ---
 # Grafana's port from anywhere: the router reaches it (its namespace and labels differ per cluster, host
@@ -37,9 +39,11 @@ metadata:
   name: catalyx-same-namespace
   labels: {{- include "obs.labels" . | nindent 4 }}
 spec:
-  podSelector: {}
+  podSelector:
+    matchLabels: { app.kubernetes.io/part-of: catalyx-observability }
   policyTypes: [Ingress]
   ingress:
     - from:
-        - podSelector: {}
+        - podSelector:
+            matchLabels: { app.kubernetes.io/part-of: catalyx-observability }
 {{- end }}

@@ -1,5 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
-{{- /* D65: every pod here refuses incoming connections unless a policy below lets it in. A pod's own node
+{{- /* D65: every pod of this chart refuses incoming connections unless a policy below lets it in (only
+the chart's pods, label app.kubernetes.io/part-of: catalyx, D70). A pod's own node
 (the kubelet's probes) always reaches it: that is Kubernetes' rule. Contracts between namespaces:
 docs/architecture.md#contracts-between-namespaces. */}}
 apiVersion: networking.k8s.io/v1
@@ -8,7 +9,8 @@ metadata:
   name: catalyx-default-deny
   labels: {{- include "litellm.labels" . | nindent 4 }}
 spec:
-  podSelector: {}
+  podSelector:
+    matchLabels: { app.kubernetes.io/part-of: catalyx }
   policyTypes: [Ingress]
 ---
 # LiteLLM's port from anywhere: the router reaches it (its namespace and labels differ per cluster, host

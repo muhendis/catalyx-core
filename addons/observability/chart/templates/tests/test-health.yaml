@@ -29,6 +29,8 @@ spec:
           check "Alertmanager ready" "wget -qO- http://catalyx-alertmanager:9093/-/ready"
           check "Prometheus sends alerts to Alertmanager" "wget -qO- $P/api/v1/alertmanagers | grep -q catalyx-alertmanager"
           check "Grafana healthy" "wget -qO- $G/api/health"
+          # A fresh install scrapes each target within one scrape interval; give it two.
+          for i in 1 2 3 4 5 6; do up kube-state-metrics && up kubelet-cadvisor && up pods && break; sleep 10; done
           check "scrapes kube-state-metrics" "up kube-state-metrics"
           check "scrapes the kubelets (containers)" "up kubelet-cadvisor"
           check "scrapes annotated pods" "up pods"

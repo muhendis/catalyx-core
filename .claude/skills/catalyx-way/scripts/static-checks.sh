@@ -285,6 +285,29 @@ for tu in false true; do
   fi
 done
 
+echo "== NetworkPolicies select only the charts' own pods (D70): every pod carries the label they select"
+partof() { python3 -I -c '
+import sys, yaml
+want = sys.argv[1]; bad = []; n = 0
+for d in yaml.safe_load_all(sys.stdin):
+    if not d or "kind" not in d: continue
+    k = d["kind"]; t = None
+    if k in ("Deployment", "StatefulSet", "DaemonSet", "Job"): t = d["spec"]["template"]["metadata"]
+    elif k == "CronJob": t = d["spec"]["jobTemplate"]["spec"]["template"]["metadata"]
+    elif k == "Pod": t = d["metadata"]
+    if t is None: continue
+    n += 1
+    if (t.get("labels") or {}).get("app.kubernetes.io/part-of") != want: bad.append(k + "/" + d["metadata"]["name"])
+print(n, " ".join(bad)); sys.exit(1 if bad or not n else 0)' "$1"; }
+for spec in "core|catalyx|$(helm template catalyx "$ROOT/core/chart" -n ai-platform-poc "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=k.example.com 2>/dev/null)" \
+            "litellm|catalyx|$(helm template litellm "$ROOT/addons/litellm/chart" -n ai-platform-poc-litellm --set hosts.litellm=l.example.com 2>/dev/null)" \
+            "observability|catalyx-observability|$(helm template observability "$ROOT/addons/observability/chart" -n ai-platform-poc-observability --set hosts.grafana=g.example.com --set hosts.identity=i.example.com 2>/dev/null)"; do
+  chart="${spec%%|*}"; rest="${spec#*|}"; label="${rest%%|*}"; out="$(printf '%s' "${rest#*|}" | partof "$label")"
+  if [ $? -eq 0 ]; then ok "$chart: every pod (${out% *}) has app.kubernetes.io/part-of=$label"; else bad "$chart: pods without app.kubernetes.io/part-of=$label: $out"; fi
+done
+grep -q 'podSelector: {}' "$ROOT/core/chart/templates/networkpolicy.yaml" "$ROOT"/addons/{litellm,observability}/chart/templates/networkpolicy.yaml \
+  && bad "a chart NetworkPolicy selects every pod of the namespace (podSelector: {})" || ok "no chart NetworkPolicy selects every pod of the namespace"
+
 echo "== image sources (every committed file of core/api and core/web reaches its image build)"
 # The cargo and npm checks below build from the folder, the images from their Dockerfile: a folder the
 # code needs at compile time but the Dockerfile does not copy builds here and fails on OpenShift.

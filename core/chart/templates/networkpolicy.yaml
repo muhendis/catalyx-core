@@ -1,5 +1,7 @@
 {{- if .Values.networkPolicy.enabled }}
-{{- /* D65: every pod in the namespace refuses incoming connections unless a policy below lets it in.
+{{- /* D65: every pod of this chart refuses incoming connections unless a policy below lets it in. The
+policies select only the chart's pods (label app.kubernetes.io/part-of: catalyx, D70): another team's pods in
+the same namespace keep their own network rules.
 The contracts between namespaces: docs/architecture.md#contracts-between-namespaces. A pod's own node
 (the kubelet's probes) always reaches it: that is Kubernetes' rule, not one of these policies.
 A rule with ports and no "from" admits every source. Open from anywhere: the public port 8080, which the
@@ -12,7 +14,8 @@ metadata:
   name: catalyx-default-deny
   labels: {{- include "catalyx.labels" . | nindent 4 }}
 spec:
-  podSelector: {}
+  podSelector:
+    matchLabels: { app.kubernetes.io/part-of: catalyx }
   policyTypes: [Ingress]
 {{- $pol := list }}
 {{- if .Values.web.enabled }}

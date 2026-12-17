@@ -73,6 +73,8 @@ Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.ap
   runs, LiteLLM only). What runs where and the contracts: `docs/architecture.md#namespaces-and-what-runs-in-them`.
 - **Default-deny NetworkPolicies (D65)** in our three charts (`networkPolicy.enabled`): a new pod or port is
   closed until a policy opens it, and a new cross-namespace connection is a new row in the contracts table.
+  They select only the chart's own pods (`app.kubernetes.io/part-of`, D70), never `podSelector: {}`: another
+  team's pods in the same namespace (GitLab on the test cluster) keep their own rules.
   `tests/network-policies.sh` proves the contracts in a throwaway K3s.
 - **Every name follows the Catalyx namespace (D69).** The one input is the namespace of `core/chart` (`helm -n`;
   `CATALYX_NAMESPACE` for every script and test, required, no default). LiteLLM lives in `<ns>-litellm`,
