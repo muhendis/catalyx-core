@@ -1,5 +1,25 @@
 # OpenShift (`ai-platform-poc`)
 
+## The whole platform, in order
+
+Each part has its own namespace and its own install command, and is upgraded alone (D64). Install them in
+this order; each needs only the ones above it. What runs where, and which namespace may talk to which:
+[architecture.md](architecture.md#namespaces-and-what-runs-in-them).
+
+| # | Part | Namespace | How | Rights |
+| --- | --- | --- | --- | --- |
+| 1 | Catalyx Core | `ai-platform-poc` | This page: build the images, then `helm upgrade --install catalyx` with `hosts.kubeflow`, `hosts.litellm`, `hosts.grafana` (the add-ons' Keycloak clients) | Namespace admin |
+| 2 | LiteLLM | `ai-platform-poc-litellm` | `scripts/install-litellm.sh` ([litellm.md](litellm.md)) | Namespace admin |
+| 3 | Observability | `ai-platform-poc-observability` | `helm upgrade --install observability` ([observability.md](observability.md)) | Cluster admin |
+| 4 | Kubeflow, and the model-serving namespace | `kubeflow`, `oauth2-proxy`, `ai-platform-poc-models` | `scripts/install-kubeflow.sh plan`, then `apply` ([kubeflow.md](kubeflow.md)) | Cluster admin |
+| 5 | Workspaces | `ai-platform-poc-u-*`, `ai-platform-poc-ws-*` (made by Catalyx) | Step 1 again with `--set workspaces.enabled=true` ([below](#3-install), [workspaces.md](workspaces.md)) | Namespace admin (the cluster rights came with step 4) |
+| 6 | Models | `ai-platform-poc-models` | An `InferenceService`, then registered in LiteLLM ([kubeflow.md](kubeflow.md#12-serve-a-first-model-and-give-it-to-litellm)) | Contributor of the profile |
+
+2, 3 and 4 can go in any order after 1. Each of our namespaces refuses incoming connections that are not
+written down (D65): after each step, sign in once to what it installed, so a missing rule shows at once.
+
+## Catalyx Core on OpenShift
+
 Installing Catalyx Core on OpenShift, step by step. Same chart, templates and `values.yaml` as every other
 cluster; only the addresses and the image registry come from the install command. The chart's Ingresses become edge Routes on the
 router certificate (D32). Namespace-admin is enough: no CRDs, no cluster objects, no fixed UIDs. The general
@@ -8,18 +28,18 @@ install guide is [install.md](install.md).
 The API and web images are built **inside OpenShift** from the same Dockerfiles as on the laptop
 (`scripts/build-openshift.sh`, D35). Keycloak and PostgreSQL use their official public images.
 
-## 1. Log in
+### 1. Log in
 
 ```bash
-export KUBECONFIG=~/.kube/openshift
+export KUBECONFIG=~/.kube/config                 # the file oc login writes
 oc login --web --server=https://api.<cluster>:6443
 oc project ai-platform-poc
 APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')   # the apps domain
 ```
 
-A separate kubeconfig keeps OpenShift and the laptop's K3s apart.
+On a machine that also runs a local cluster, give OpenShift its own file (`KUBECONFIG=~/.kube/openshift`).
 
-## 2. Build the API and web images on OpenShift
+### 2. Build the API and web images on OpenShift
 
 ```bash
 scripts/build-openshift.sh
@@ -52,7 +72,7 @@ What the cluster must allow (usual defaults; ask the cluster admins if a check f
 
 See the builds: `oc get builds`, `oc logs -f build/<name>`, `oc get istag`.
 
-## 3. Install
+### 3. Install
 
 ```bash
 helm upgrade --install catalyx charts/catalyx -n ai-platform-poc \
@@ -81,7 +101,7 @@ that makes the database `catalyx`. Once it is accepted on the cluster, the switc
 automated tests need it). Without built images, replace the `imageRegistry` line with
 `--set api.enabled=false --set web.enabled=false` to install only Keycloak and PostgreSQL.
 
-## 4. Check
+### 4. Check
 
 ```bash
 helm test catalyx -n ai-platform-poc
@@ -93,9 +113,29 @@ oc get routes                       # one edge Route per Ingress path, http redi
 oc get pod -o custom-columns=NAME:.metadata.name,SCC:.metadata.annotations.openshift\.io/scc   # restricted-v2
 ```
 
+The NetworkPolicies (D65): `oc get networkpolicy` lists `catalyx-default-deny` and one per component.
+Sign in once to Catalyx, and, if installed, to LiteLLM's `/ui`, Kubeflow and Grafana: each signs in through
+Keycloak's port 8080, which is open to every namespace. A pod that stays not ready after an upgrade, or a
+sign-in that hangs, points at a missing rule: `oc describe networkpolicy` and the contracts table in
+[architecture.md](architecture.md#contracts-between-namespaces).
+
 The router's certificate: if it comes from a company CA that machines do not trust by default, create Secret
 `catalyx-ingress-tls` with that CA in key `ca.crt` (nothing else is needed in it); the app then offers it at
 `/ca.crt` beside the Playground's curl (`ingress.caSecret`, D45).
+
+## Upgrading an install from before 2026-12-17
+
+Two changes reach a running platform with the next upgrade. Nothing is deleted without being asked.
+
+1. **NetworkPolicies (D65).** The next `helm upgrade` of Catalyx, `scripts/install-litellm.sh` and the
+   observability chart adds `catalyx-default-deny` and the rules beside it in their namespaces. Then the
+   checks of step 4 above, and a model call through LiteLLM.
+2. **Models move to `ai-platform-poc-models` (D64).** `scripts/install-kubeflow.sh plan`, then `apply`: it
+   makes the new namespace, lists the old profile `ai-platform-poc-kubeflow` with what is still in it,
+   and deletes it only when you type its name. Move the models first:
+   [kubeflow.md](kubeflow.md#move-from-ai-platform-poc-kubeflow-installs-before-d64).
+3. `workspaces.adopt` no longer exists: an install command or values file that sets it is refused by the
+   schema; leave it out.
 
 ## Laptop and OpenShift share one values.yaml
 

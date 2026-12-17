@@ -133,6 +133,7 @@ this order:
 | `removing ours that the manifests no longer have` | Only if step 5 listed `REMOVE` lines: deletes those objects | Seconds |
 | `waiting for the pods …` | Waits until every Deployment in `oauth2-proxy` and `kubeflow` is available; images are pulled the first time | 5-20 minutes |
 | `profile ai-platform-poc-models …` | The model-serving profile for `OWNER`, its namespace, and there `models-namespace.yaml`: the `istio-cni` network, `nonroot-v2` for model pods, the serving-only quota, `catalyx-models-from-litellm` | Seconds |
+| `old profile ai-platform-poc-kubeflow …` | Only on an install from before D64: what is still in the old profile, then a question. Its name deletes it with its namespace; Enter keeps it ([move](#move-from-ai-platform-poc-kubeflow-installs-before-d64)) | Seconds |
 | `ready` | The address and what to do next | |
 
 Running `apply` again is safe at any point: it continues where it stopped and keeps the Secrets' values.
@@ -252,6 +253,7 @@ oc -n ai-platform-poc-models delete inferenceservice sklearn-iris
 | 8 | `ml-pipeline` in `CrashLoopBackOff`, its log ends at `Initializing DB client` | MySQL refuses the password. `oc -n kubeflow exec deploy/mysql -c mysql -- mysql -uroot -e 'select 1'` works: MySQL was created without a password by an earlier install; [Reset Pipelines' data](#reset-pipelines-data) |
 | 9 | Keycloak says *Invalid parameter: redirect_uri* | Step 3: the client `kubeflow` has another address |
 | 9 | `403` after signing in | The user is not owner or contributor of the profile (step 10) |
+| 9 | Sign-in hangs, or `Jwks doesn't have key` / `jwks fetch` errors in Istio | Kubeflow reads Keycloak over `catalyx-keycloak.ai-platform-poc.svc:8080` from `oauth2-proxy` and `istio-system`. Catalyx's NetworkPolicy `catalyx-keycloak` opens that port to every namespace (D65); check `oc -n ai-platform-poc get networkpolicy catalyx-keycloak` |
 | 12, 13 | The InferenceService stays not ready | `oc -n ai-platform-poc-models describe inferenceservice <name>`, then the pod's logs: `storage-initializer` (the download), `kserve-container` (the server). `Pending`: no free GPU |
 | 12, 13 | LiteLLM answers 500, or the call from its pod a connection error | The model's pods are not ready, or the call does not come from `ai-platform-poc-litellm` (NetworkPolicy `catalyx-models-from-litellm`) |
 

@@ -35,6 +35,14 @@ The chart installs the application. The cluster provides the basics around it, s
 
 The chart needs no cluster-admin rights: it creates no CRDs, no cluster roles and no cluster-wide objects.
 
+Its NetworkPolicies (D65) refuse every incoming connection that is not written down, and open the public
+port 8080 and the health and metrics ports from anywhere. They work on any network plugin that enforces
+NetworkPolicy and lets a pod's own node reach it (the Kubernetes rule; OpenShift's OVN-Kubernetes and K3s
+do). On a cluster without such a plugin they have no effect.
+
+Catalyx is the core of a larger platform: LiteLLM, observability and Kubeflow are add-ons, each in its own
+namespace with its own install. The order: [openshift.md](openshift.md#the-whole-platform-in-order).
+
 ## 2. Choose the addresses and the image registry
 
 | Address | Serves |
@@ -196,11 +204,11 @@ install starts.
 | Passwords | `passwords.existingSecret`, or the defaults under `passwords` |
 | Backup | `backup.enabled`, `backup.schedule`, `backup.keepDays` |
 | Where pods run | `nodeSelector`, `tolerations`, `affinity`, `priorityClassName` |
-| Security | `networkPolicy`, `podSecurityContext` (leave empty unless your storage needs an `fsGroup`; never on OpenShift) |
+| Security | `networkPolicy` (on: every pod refuses incoming connections that are not written down, D65), `podSecurityContext` (leave empty unless your storage needs an `fsGroup`; never on OpenShift) |
 | Images | `imagePullPolicy`, `imagePullSecrets` |
 | Labels | `commonLabels`, `podAnnotations` |
 | Test users | `testUsers` (off by default) |
-| Workspaces | `workspaces.enabled` (off by default; needs `hosts.kubeflow`, the API and Kubeflow with `platform/kubeflow/catalyx-workspaces.yaml`), `workspaces.replicas`, `reconcileSeconds`, `adopt`, `database`, `resources` ([workspaces.md](workspaces.md)) |
+| Workspaces | `workspaces.enabled` (off by default; needs `hosts.kubeflow`, the API and Kubeflow with `platform/kubeflow/catalyx-workspaces.yaml`), `workspaces.replicas`, `reconcileSeconds`, `litellmNamespace`, `database`, `resources` ([workspaces.md](workspaces.md)) |
 | Metrics | `metrics.enabled` |
 | Name shown in the admin console | `environment` (empty: the app address) |
 
