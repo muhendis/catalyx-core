@@ -242,6 +242,25 @@ mn = read("addons/kubeflow/models-namespace.yaml")
 for d in yaml.safe_load_all(mn):
     if d["metadata"]["namespace"] != models: bad.append(f"models-namespace.yaml: {d['kind']} in {d['metadata']['namespace']} (want {models})")
 if f"kubernetes.io/metadata.name: {llm} " not in mn: bad.append(f"models-namespace.yaml: callers not from {llm}")
+# Defaults of the scripts, the log files Fluent Bit reads, the dashboards' queries, the helm test, the web's hint
+for f, pat, exp in (
+    ("addons/kubeflow/uninstall.sh", r'CATALYX_NAMESPACE="\$\{CATALYX_NAMESPACE:-([^}]+)\}"', core),
+    ("core/scripts/build-openshift.sh", r'NAMESPACE="\$\{NAMESPACE:-([^}]+)\}"', core),
+    ("addons/kubeflow/preflight.sh", r'for ns in kubeflow oauth2-proxy ([a-z0-9-]+); do', models),
+):
+    m = re.search(pat, read(f))
+    if not m or m.group(1) != exp: bad.append(f"{f}: {m.group(1) if m else '(not found)'} (want {exp})")
+if not any(f"*_{core}*_" in p for p in obs["logs"]["paths"]): bad.append(f"addons/observability/chart logs.paths: no *_{core}*_ file")
+import glob, json, os
+for f in sorted(glob.glob(f"{sys.argv[1]}/addons/observability/chart/files/dashboards/*.json")):
+    text = open(f).read(); name = os.path.basename(f)
+    for ns in set(re.findall(r'namespace=\\"([a-z0-9-]+)\\"', text)):
+        if ns != core: bad.append(f"dashboard {name}: namespace=\"{ns}\" (want {core})")
+    for v in json.loads(text).get("templating", {}).get("list", []):
+        if v.get("name") == "namespace" and v.get("current", {}).get("value") not in (None, core):
+            bad.append(f"dashboard {name}: default namespace {v['current']['value']} (want {core})")
+if f"'\"{core}" not in read("addons/observability/chart/templates/tests/test-health.yaml"): bad.append(f"observability helm test: does not look for {core}")
+if f"{core}-ws-&lt;name&gt;" not in read("core/web/src/console-workspaces.tsx"): bad.append(f"console-workspaces.tsx: the hint is not {core}-ws-<name>")
 watched = re.compile(f"^(?:{obs['namespaces']})$")
 for ns in (core, llm, models, f"{core}-observability", "kubeflow", "oauth2-proxy", f"{core}-u-ali", f"{core}-ws-data"):
     if not watched.match(ns): bad.append(f"addons/observability/chart namespaces does not watch {ns}")
