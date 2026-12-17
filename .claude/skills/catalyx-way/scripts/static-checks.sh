@@ -98,6 +98,30 @@ lodd=""; for k in $lkinds; do [[ " $std " == *" $k "* ]] || lodd="$lodd $k"; don
 [ -z "$lodd" ] && ok "only standard kinds ($lkinds)" || bad "non-standard kinds:$lodd"
 if grep -Eq '^\s*(runAsUser|fsGroup):' <<<"$lrendered"; then bad "a fixed runAsUser/fsGroup is rendered by default"; else ok "no fixed UID/fsGroup by default"; fi
 
+echo "== chart catalyx-observability (Prometheus, Loki, Fluent Bit, Grafana; namespace ai-platform-poc-observability)"
+OCHART="$ROOT/charts/catalyx-observability"
+OSET=(--set hosts.grafana=grafana.example.com --set hosts.identity=id.example.com)
+oexpect_fail() {
+  local name="$1"; shift
+  if helm template observability "$OCHART" -n ai-platform-poc-observability "$@" >/dev/null 2>&1; then bad "rejects $name"; else ok "rejects $name"; fi
+}
+if helm lint "$OCHART" "${OSET[@]}" >/dev/null 2>&1; then ok "helm lint"; else bad "helm lint"; fi
+orendered="$(helm template observability "$OCHART" -n ai-platform-poc-observability "${OSET[@]}" 2>&1)" && ok "renders with the install flags" || { bad "renders"; printf '%s\n' "$orendered" | tail -3; }
+oexpect_fail "a missing hostname"
+oexpect_fail "a placeholder hostname"   --set 'hosts.grafana=grafana.<apps-domain>'
+oexpect_fail "node-exporter on 9100 (taken by other exporters)" "${OSET[@]}" --set nodeExporter.port=9100
+oexpect_fail "an unknown top-level key" "${OSET[@]}" --set replicaz=2
+oexpect_fail "a SIEM output without a name" "${OSET[@]}" --set 'fluentBit.siemOutputs[0].host=siem.example.com'
+okinds="$(printf '%s\n' "$orendered" | awk '/^kind:/{print $2}' | sort -u | tr '\n' ' ')"
+oodd=""; for k in $okinds; do [[ " $std ServiceAccount ClusterRole ClusterRoleBinding RoleBinding DaemonSet " == *" $k "* ]] || oodd="$oodd $k"; done
+[ -z "$oodd" ] && ok "standard kinds only, no CRDs ($okinds)" || bad "non-standard kinds:$oodd"
+# Only the two node readers may be privileged or use the node's network and files.
+priv="$(printf '%s\n' "$orendered" | awk '/^kind:/{k=$2} /^  name:/{if(!n)n=$2} /^---/{n=""} /privileged: true|hostNetwork: true|hostPath:/{print n}' | sort -u | tr '\n' ' ')"
+[ "$priv" = "catalyx-fluent-bit catalyx-node-exporter " ] && ok "only Fluent Bit and node-exporter touch the node ($priv)" || bad "node access in: $priv"
+grep -q 'GF_PLUGINS_PREINSTALL_DISABLED: "true"' <<<"$orendered" && grep -q 'reporting_enabled: false' <<<"$orendered" \
+  && ok "nothing from the internet (Grafana plugins, Loki reports)" || bad "Grafana or Loki may reach the internet"
+if out="$(bash "$ROOT/tests/observability/pipeline.sh" 2>&1)"; then ok "pipeline in containers ($(tail -1 <<<"$out"))"
+else bad "pipeline in containers"; printf '%s\n' "$out" | grep -v '^  ok' | tail -12; fi
 echo "== platform/kubeflow (only with the upstream manifests in platform/upstream: install-kubeflow.sh plan fetches them)"
 if [ -d "$ROOT/platform/upstream/.git" ] && command -v kubectl >/dev/null; then
   if [ -f "$ROOT/platform/kubeflow/cluster.env" ]; then kenv=""; else kenv="$ROOT/platform/kubeflow/cluster.env"

@@ -1,0 +1,62 @@
+# Alerts of the Catalyx AI platform (D59). Shown in Grafana (Alerting) and Prometheus; there is no
+# Alertmanager yet, so nobody is paged.
+groups:
+  - name: catalyx-platform
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.job }} {{ $labels.namespace }}/{{ $labels.pod }} cannot be scraped"
+      - alert: PodRestarting
+        expr: increase(kube_pod_container_status_restarts_total[1h]) > 3
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) restarted {{ $value | humanize }} times in an hour"
+      - alert: PodNotReady
+        expr: sum by (namespace, pod) (kube_pod_status_phase{phase=~"Pending|Unknown|Failed"}) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} has not been running for 15 minutes"
+      - alert: VolumeAlmostFull
+        expr: kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes < 0.10
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is over 90% full"
+      - alert: NodeDiskAlmostFull
+        expr: node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes < 0.10
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.node }}: {{ $labels.mountpoint }} is over 90% full"
+      - alert: NodeMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.node }} has less than 10% memory available"
+  - name: catalyx-workspaces
+    rules:
+      - alert: WorkspacesReconcilerStalled
+        expr: time() - max(catalyx_workspaces_last_success_timestamp_seconds) > 600
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "the workspaces reconciler has not finished a run for 10 minutes"
+      - alert: WorkspaceNeedsAttention
+        expr: max(catalyx_workspaces{state="failed"}) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} workspace(s) need attention in Console → Workspaces"
+  - name: catalyx-logs
+    rules:
+      - alert: LogsNotDelivered
+        expr: sum by (pod) (rate(fluentbit_output_errors_total[15m])) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Fluent Bit {{ $labels.pod }} cannot deliver logs"

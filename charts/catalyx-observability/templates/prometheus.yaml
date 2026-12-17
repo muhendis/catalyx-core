@@ -1,0 +1,173 @@
+{{- include "obs.validate" . -}}
+{{- $config := include "obs.prometheusConfig" . -}}
+{{- $rules := .Files.Get "files/prometheus-rules.yaml" -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalyx-prometheus
+  labels: {{- include "obs.labels" . | nindent 4 }}
+data:
+  prometheus.yaml: {{ $config | quote }}
+  rules.yaml: {{ $rules | quote }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: catalyx-prometheus
+  labels: {{- include "obs.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+# Finds the pods to scrape and reads the kubelets' metrics (containers, volumes); nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalyx-prometheus
+  labels: {{- include "obs.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [nodes, pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [nodes/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: catalyx-prometheus
+  labels: {{- include "obs.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: catalyx-prometheus }
+subjects:
+  - { kind: ServiceAccount, name: catalyx-prometheus, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalyx-prometheus
+  labels: {{- include "obs.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "obs.select" "catalyx-prometheus" | nindent 4 }}
+  ports:
+    - { name: http, port: 9090, targetPort: 9090 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: catalyx-prometheus
+  labels: {{- include "obs.labels" . | nindent 4 }}
+spec:
+  serviceName: catalyx-prometheus
+  replicas: 1
+  # The data PVC outlives the StatefulSet and helm uninstall; delete it by hand to drop the data.
+  persistentVolumeClaimRetentionPolicy: { whenDeleted: Retain, whenScaled: Retain }
+  selector:
+    matchLabels: {{- include "obs.select" "catalyx-prometheus" | nindent 6 }}
+  template:
+    metadata: {{- include "obs.podMeta" (dict "root" $ "name" "catalyx-prometheus" "port" 9090 "path" "/metrics" "annotations" (dict "checksum/config" (print $config $rules | sha256sum))) | nindent 6 }}
+    spec:
+      serviceAccountName: catalyx-prometheus
+      {{- include "obs.podCommon" (dict "root" $ "token" true) | nindent 6 }}
+      {{- include "obs.podSecurity" . | nindent 6 }}
+      terminationGracePeriodSeconds: 120   # time to write its head block
+      containers:
+        - name: prometheus
+          image: {{ .Values.prometheus.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          {{- include "obs.containerSecurity" . | nindent 10 }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yaml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time={{ .Values.prometheus.retention }}
+            - --storage.tsdb.retention.size={{ .Values.prometheus.retentionSize }}
+            - --log.format=json
+          ports:
+            - { name: http, containerPort: 9090 }
+          readinessProbe:
+            httpGet: { path: /-/ready, port: 9090 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /-/healthy, port: 9090 }
+            periodSeconds: 30
+            failureThreshold: 6
+          startupProbe:                  # replaying a large write-ahead log after a restart takes a while
+            httpGet: { path: /-/ready, port: 9090 }
+            periodSeconds: 10
+            failureThreshold: 60
+          resources: {{- toYaml .Values.prometheus.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus, readOnly: true }
+            - { name: data, mountPath: /prometheus }
+      volumes:
+        - name: config
+          configMap: { name: catalyx-prometheus }
+  volumeClaimTemplates:
+    - metadata:
+        name: data   # volumeClaimTemplates cannot change after install: size/className are set once
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.prometheus.storage.className }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.prometheus.storage.size }}
+{{- define "obs.prometheusConfig" -}}
+{{- $ns := printf "(%s)" .Values.namespaces -}}
+{{- $sa := "/var/run/secrets/kubernetes.io/serviceaccount" -}}
+global:
+  scrape_interval: {{ .Values.prometheus.scrapeInterval }}
+  evaluation_interval: {{ .Values.prometheus.scrapeInterval }}
+  external_labels:
+    cluster: {{ .Values.prometheus.cluster | quote }}
+rule_files:
+  - /etc/prometheus/rules.yaml
+scrape_configs:
+  # Pods with the prometheus.io annotations (scrape, port, path) in the watched namespaces: Catalyx
+  # (Keycloak, gateway, reconciler), this chart's own parts, Istio's proxies in Kubeflow, ...
+  - job_name: pods
+    kubernetes_sd_configs: [{ role: pod }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_namespace], regex: {{ $ns | quote }}, action: keep }
+      - { source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape], regex: "true", action: keep }
+      - { source_labels: [__meta_kubernetes_pod_phase], regex: "Pending|Succeeded|Failed", action: drop }
+      - { source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path], regex: "(.+)", target_label: __metrics_path__ }
+      - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        regex: '([^:]+)(?::\d+)?;(\d+)'
+        replacement: "$1:$2"
+        target_label: __address__
+      - { source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scheme], regex: "(https?)", target_label: __scheme__ }
+      - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
+      - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+      - { source_labels: [__meta_kubernetes_pod_node_name], target_label: node }
+      - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], target_label: app }
+  # The kubelets: CPU, memory and network of every container (cAdvisor), and how full each volume is.
+  - job_name: kubelet-cadvisor
+    scheme: https
+    metrics_path: /metrics/cadvisor
+    tls_config: { ca_file: {{ $sa }}/ca.crt, insecure_skip_verify: true }   # kubelets' serving certificates are per node
+    authorization: { credentials_file: {{ $sa }}/token }
+    kubernetes_sd_configs: [{ role: node }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_node_name], target_label: node }
+    metric_relabel_configs:
+      - { source_labels: [namespace], regex: {{ $ns | quote }}, action: keep }
+      - { source_labels: [__name__], regex: "container_(cpu_usage_seconds_total|cpu_cfs_throttled_periods_total|cpu_cfs_periods_total|memory_working_set_bytes|memory_rss|network_receive_bytes_total|network_transmit_bytes_total|fs_reads_bytes_total|fs_writes_bytes_total|oom_events_total)", action: keep }
+  - job_name: kubelet-volumes
+    scheme: https
+    metrics_path: /metrics
+    tls_config: { ca_file: {{ $sa }}/ca.crt, insecure_skip_verify: true }
+    authorization: { credentials_file: {{ $sa }}/token }
+    kubernetes_sd_configs: [{ role: node }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_node_name], target_label: node }
+    metric_relabel_configs:
+      - { source_labels: [__name__], regex: "kubelet_volume_stats_.+", action: keep }
+      - { source_labels: [namespace], regex: {{ $ns | quote }}, action: keep }
+  # Kubernetes objects; its own labels (namespace, pod) name the objects, so they are kept as they are.
+  - job_name: kube-state-metrics
+    honor_labels: true
+    static_configs:
+      - targets: ["catalyx-kube-state-metrics.{{ .Release.Namespace }}.svc:8080"]
+    metric_relabel_configs:
+      - { source_labels: [namespace], regex: {{ printf "%s?" $ns | quote }}, action: keep }   # watched namespaces, and nodes
+{{- end }}

@@ -1,0 +1,144 @@
+# Metrics and logs of the Catalyx AI platform (D59): the one values file for every cluster. Every key is
+# checked by values.schema.json. Only the cluster's hostnames come from the install command:
+#
+#   helm upgrade --install observability charts/catalyx-observability -n ai-platform-poc-observability \
+#     --create-namespace --set hosts.grafana=grafana-ai-platform-poc.<apps-domain> \
+#     --set hosts.identity=id-ai-platform-poc.<apps-domain>
+#   helm test observability -n ai-platform-poc-observability
+#
+# Everything is installed here, nothing of the cluster's own monitoring or logging is used or changed:
+# no operators and no CRDs, so it cannot clash with one the cluster has (OpenShift's Prometheus Operator).
+# It has cluster-wide read rights (pods, nodes, logs' metadata) and, on OpenShift, two privileged pods
+# (Fluent Bit and node-exporter read the nodes): a cluster admin installs it. docs/observability.md.
+
+# This cluster's public DNS names; set them at install.
+hosts:
+  grafana: ""                # Grafana, the only part with an address
+  # The Catalyx Keycloak (charts/catalyx hosts.identity): Grafana signs in there (client grafana, kept by
+  # charts/catalyx when its hosts.grafana is set). "" = only the break-glass user admin.
+  identity: ""
+
+# Catalyx's Keycloak inside the cluster: Grafana redeems the sign-in code and reads the user there, not
+# through the public address (no router certificate to trust). The browser uses hosts.identity.
+keycloak:
+  internalUrl: http://catalyx-keycloak.ai-platform-poc.svc.cluster.local:8080
+  realm: catalyx
+  adminGroup: catalyx-admins # members sign in as Grafana admins; nobody else gets in
+  viewerGroup: ""            # e.g. an operations group that may only look; "" = none
+
+# What is watched. A regular expression on namespace names, used for metrics (pods with the
+# prometheus.io annotations, containers, volumes, Kubernetes objects) and logs alike. Other namespaces
+# on the cluster are neither scraped nor collected.
+namespaces: "ai-platform-poc(-.+)?|kubeflow|oauth2-proxy"
+# Logs: the same namespaces as file names under /var/log/containers (<pod>_<namespace>_<container>-<id>.log).
+logs:
+  paths:
+    - /var/log/containers/*_ai-platform-poc*_*.log
+    - /var/log/containers/*_kubeflow_*.log
+    - /var/log/containers/*_oauth2-proxy_*.log
+  # Istio's proxies log every request of Kubeflow's pods; Envoy's own access log is kept anyway.
+  excludePaths:
+    - /var/log/containers/*_istio-proxy-*.log
+    - /var/log/containers/*_istio-init-*.log
+
+# Standard Kubernetes Ingress, as in charts/catalyx: on OpenShift the router makes it an edge Route.
+ingress:
+  className: ""              # "" = the cluster's default IngressClass
+  tlsSecret: ""              # "" = the controller's default certificate (wildcard, router cert)
+  annotations:
+    route.openshift.io/termination: edge   # OpenShift; other controllers ignore it
+
+# Passwords live only in a Secret. Production names its own Secret here (keys: grafana-admin-password,
+# sso-client-secret); otherwise the chart writes the static defaults below to catalyx-observability-secrets
+# (laptop/POC, like charts/catalyx).
+passwords:
+  existingSecret: ""
+  grafanaAdmin: Catalyx-Grafana-Admin-2026 # break-glass user "admin" of Grafana
+  ssoClientSecret: Catalyx-Grafana-2026    # secret of Keycloak client grafana: the same value as
+                                           # charts/catalyx passwords.grafanaClient
+
+# Prometheus: one replica, its data on a PVC. Scrapes every 30 s.
+prometheus:
+  image: quay.io/prometheus/prometheus:v3.17.0   # docs/versions.md
+  retention: 15d             # how long samples are kept
+  retentionSize: 45GB        # and at most this much (below storage.size, so the disk never fills)
+  scrapeInterval: 30s
+  cluster: ai-platform-poc   # label "cluster" on every series, to tell clusters apart later
+  resources:
+    requests: { cpu: 200m, memory: 1Gi }
+    limits: { memory: 4Gi }
+  storage:                   # a PVC on the default StorageClass, set once at first install
+    size: 50Gi
+    className: ""
+
+# Loki: one replica (all of Loki in one process), logs on a PVC. Single tenant.
+loki:
+  image: docker.io/grafana/loki:3.7.11   # docs/versions.md
+  retention: 720h            # 30 days, then the compactor deletes them
+  resources:
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { memory: 2Gi }
+  storage:                   # a PVC on the default StorageClass, set once at first install
+    size: 50Gi
+    className: ""
+
+# Fluent Bit: one pod per node (DaemonSet). Reads the containers' log files of the namespaces above,
+# adds the pod's name and labels, sends them to Loki and, when set, to the SIEM.
+fluentBit:
+  image: docker.io/fluent/fluent-bit:5.2.2   # docs/versions.md
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  # The company's SIEM: Fluent Bit outputs (https://docs.fluentbit.io/manual/pipeline/outputs), each a
+  # map as in Fluent Bit's YAML config, e.g. syslog over TLS, Splunk HEC, HTTP or Kafka. Every collected
+  # line goes to each of them unless it has its own match. Empty = Loki only.
+  siemOutputs: []
+  # - name: syslog
+  #   match: "kube.*"
+  #   host: siem.example.com
+  #   port: 6514
+  #   mode: tls
+  #   syslog_format: rfc5424
+  #   syslog_message_key: log
+
+# Grafana: dashboards and data sources come from this chart (Git), nothing is kept in Grafana itself.
+grafana:
+  image: docker.io/grafana/grafana:13.4.0   # docs/versions.md
+  # One replica: sign-in sessions live in Grafana's own small database (on an emptyDir, rebuilt from
+  # this chart and Keycloak at every start). More replicas need a shared database first.
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+# kube-state-metrics: the state of Kubernetes objects (pods, deployments, PVCs, ...).
+kubeStateMetrics:
+  image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0   # docs/versions.md
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+# node-exporter: one pod per node with the node's CPU, memory, disks and network. Listens on the node's
+# network, on a port away from the 9100/9101 that other exporters (OpenShift's) use.
+nodeExporter:
+  enabled: true
+  image: quay.io/prometheus/node-exporter:v1.13.1   # docs/versions.md
+  port: 9110
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+# Loki and Prometheus accept connections from this namespace only (Grafana, Fluent Bit, Prometheus).
+networkPolicy:
+  enabled: true
+
+imagePullPolicy: IfNotPresent
+imagePullSecrets: []
+# Pod securityContext additions for Prometheus, Loki and Grafana (e.g. fsGroup on Kubernetes storage that
+# needs it); never on OpenShift.
+podSecurityContext: {}
+nodeSelector: {}             # Prometheus, Loki, Grafana, kube-state-metrics
+tolerations: []
+# Fluent Bit and node-exporter run on every node, also tainted ones (GPU nodes); narrow it here.
+daemonSetTolerations:
+  - operator: Exists
+commonLabels: {}

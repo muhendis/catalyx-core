@@ -1,0 +1,358 @@
+{
+ "uid": "catalyx-platform",
+ "title": "Catalyx platform",
+ "description": "Requests, refusals, sign-ins, the gateway, workspaces and changes people made (D58, D59).",
+ "tags": [
+  "catalyx"
+ ],
+ "timezone": "browser",
+ "schemaVersion": 39,
+ "version": 1,
+ "editable": false,
+ "refresh": "1m",
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "templating": {
+  "list": []
+ },
+ "panels": [
+  {
+   "id": 1,
+   "title": "API requests by status",
+   "type": "timeseries",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "expr": "sum by (status) (count_over_time({namespace=\"ai-platform-poc\", app=\"catalyx-api\"} | json | target=\"catalyx::http\" [$__auto]))",
+     "queryType": "range",
+     "legendFormat": "{{status}}",
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "description": "One log line per API request (target catalyx::http)."
+  },
+  {
+   "id": 2,
+   "title": "API refusals and errors",
+   "type": "timeseries",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "expr": "sum by (span_refused) (count_over_time({namespace=\"ai-platform-poc\", app=\"catalyx-api\"} | json | target=\"catalyx::http\" | span_refused!=\"\" [$__auto]))",
+     "queryType": "range",
+     "legendFormat": "{{span_refused}}",
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    },
+    {
+     "expr": "sum(count_over_time({namespace=\"ai-platform-poc\", app=\"catalyx-api\"} | json | target=\"catalyx::http\" | status>=500 [$__auto]))",
+     "queryType": "range",
+     "legendFormat": "5xx",
+     "refId": "B",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "description": "Why the API said no (401, 403, limits) and server errors; search a request id in the Logs dashboard."
+  },
+  {
+   "id": 3,
+   "title": "API slowest requests (p95, ms)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "expr": "quantile_over_time(0.95, {namespace=\"ai-platform-poc\", app=\"catalyx-api\"} | json | target=\"catalyx::http\" | unwrap duration_ms [$__auto]) by (span_route)",
+     "queryType": "range",
+     "legendFormat": "{{span_route}}",
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 4,
+   "title": "Sign-ins (Keycloak events)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "expr": "sum by (event) (count_over_time({namespace=\"ai-platform-poc\", app=\"catalyx-keycloak\"} | json | loggerName=\"org.keycloak.events\" | line_format \"{{.message}}\" | regexp \"type=\\\"(?P<event>[A-Z_]+)\\\"\" [$__auto]))",
+     "queryType": "range",
+     "legendFormat": "{{event}}",
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "description": "LOGIN, CLIENT_LOGIN (access tokens), REFRESH_TOKEN ... and the failures (LOGIN_ERROR)."
+  },
+  {
+   "id": 5,
+   "title": "Gateway requests by service and class",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "expr": "sum by (envoy_cluster_name, envoy_response_code_class) (rate(envoy_cluster_upstream_rq_xx{namespace=\"ai-platform-poc\"}[5m]))",
+     "range": true,
+     "instant": false,
+     "legendFormat": "{{envoy_cluster_name}} {{envoy_response_code_class}}xx",
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 6,
+   "title": "Gateway refusals (access log)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "expr": "sum by (status) (count_over_time({namespace=\"ai-platform-poc\", app=\"catalyx-gateway\"} | json | status>=400 [$__auto]))",
+     "queryType": "range",
+     "legendFormat": "{{status}}",
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "title": "Workspaces by state",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 24,
+    "w": 8,
+    "h": 6
+   },
+   "targets": [
+    {
+     "expr": "max by (state) (catalyx_workspaces)",
+     "range": false,
+     "instant": true,
+     "legendFormat": "{{state}}",
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "title": "Awaiting deletion",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 24,
+    "w": 4,
+    "h": 6
+   },
+   "targets": [
+    {
+     "expr": "max(catalyx_workspaces_awaiting_deletion)",
+     "range": false,
+     "instant": true,
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "description": "Decide in Console \u2192 Workspaces \u2192 Awaiting deletion."
+  },
+  {
+   "id": 9,
+   "title": "Reconciler: seconds since its last good run",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 24,
+    "w": 6,
+    "h": 6
+   },
+   "targets": [
+    {
+     "expr": "time() - max(catalyx_workspaces_last_success_timestamp_seconds)",
+     "range": false,
+     "instant": true,
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 10,
+   "title": "Targets that cannot be scraped",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 24,
+    "w": 6,
+    "h": 6
+   },
+   "targets": [
+    {
+     "expr": "count(up == 0) or vector(0)",
+     "range": false,
+     "instant": true,
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "title": "Changes people made (audit)",
+   "type": "logs",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 30,
+    "w": 24,
+    "h": 10
+   },
+   "targets": [
+    {
+     "expr": "{namespace=\"ai-platform-poc\"} | json | target=\"catalyx::audit\"",
+     "queryType": "range",
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending",
+    "enableLogDetails": true
+   }
+  }
+ ]
+}

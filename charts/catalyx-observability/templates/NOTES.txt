@@ -1,0 +1,7 @@
+Grafana: https://{{ .Values.hosts.grafana }}
+{{- if .Values.hosts.identity }}
+  Sign in with Catalyx (members of {{ .Values.keycloak.adminGroup }}{{ with .Values.keycloak.viewerGroup }}, and {{ . }} as viewers{{ end }}).
+  Needs charts/catalyx installed with --set hosts.grafana={{ .Values.hosts.grafana }} (Keycloak client grafana).
+{{- end }}
+  Break-glass: user admin, password key grafana-admin-password of Secret {{ include "obs.secretName" . }}.
+Check it: helm test {{ .Release.Name }} -n {{ .Release.Namespace }}

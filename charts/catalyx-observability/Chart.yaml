@@ -1,0 +1,6 @@
+apiVersion: v2
+name: catalyx-observability
+description: Metrics and logs of the Catalyx AI platform (Prometheus, Loki, Fluent Bit, Grafana with Keycloak sign-in), installed by us and independent of what the cluster ships. Own namespace ai-platform-poc-observability.
+type: application
+version: 0.1.0
+appVersion: "prometheus-v3.17.0"

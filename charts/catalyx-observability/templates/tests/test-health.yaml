@@ -1,0 +1,36 @@
+# helm test: Prometheus, Loki and Grafana are ready; Prometheus scrapes kube-state-metrics and the
+# kubelets; Loki has received logs from Fluent Bit.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: catalyx-observability-test
+  labels: {{- include "obs.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation   # kept, so `helm test --logs` can read it
+spec:
+  {{- include "obs.podCommon" (dict "root" $) | nindent 2 }}
+  restartPolicy: Never
+  securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+  containers:
+    - name: test
+      image: {{ .Values.prometheus.image }}    # has a shell and wget
+      imagePullPolicy: {{ .Values.imagePullPolicy }}
+      securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          P=http://catalyx-prometheus:9090 L=http://catalyx-loki:3100 G=http://catalyx-grafana:3000
+          fail=0
+          check() { if eval "$2" >/dev/null 2>&1; then echo "ok    $1"; else echo "FAIL  $1"; fail=1; fi; }
+          up() { wget -qO- --post-data "query=max(up{job=\"$1\"})" "$P/api/v1/query" | grep -q '"value":\[[0-9.]*,"1"\]'; }
+          check "Prometheus ready" "wget -qO- $P/-/ready"
+          check "Loki ready" "wget -qO- $L/ready"
+          check "Grafana healthy" "wget -qO- $G/api/health"
+          check "scrapes kube-state-metrics" "up kube-state-metrics"
+          check "scrapes the kubelets (containers)" "up kubelet-cadvisor"
+          check "scrapes annotated pods" "up pods"
+          # Fluent Bit sends within seconds of a line; give a fresh install a minute.
+          for i in 1 2 3 4 5 6; do wget -qO- "$L/loki/api/v1/label/namespace/values" | grep -q '"ai-platform-poc' && break; sleep 10; done
+          check "Loki has logs from the Catalyx namespaces" "wget -qO- $L/loki/api/v1/label/namespace/values | grep -q '\"ai-platform-poc'"
+          exit $fail

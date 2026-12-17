@@ -1,0 +1,138 @@
+{
+ "uid": "catalyx-logs",
+ "title": "Catalyx logs",
+ "description": "Every line of the watched namespaces; search a request id from an error message (D58, D59).",
+ "tags": [
+  "catalyx"
+ ],
+ "timezone": "browser",
+ "schemaVersion": 39,
+ "version": 1,
+ "editable": false,
+ "refresh": "1m",
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "templating": {
+  "list": [
+   {
+    "name": "namespace",
+    "label": "Namespace",
+    "type": "query",
+    "datasource": {
+     "type": "loki",
+     "uid": "loki"
+    },
+    "query": {
+     "label": "namespace",
+     "refId": "ns",
+     "stream": "",
+     "type": 1
+    },
+    "refresh": 2,
+    "sort": 1,
+    "current": {
+     "text": "ai-platform-poc",
+     "value": "ai-platform-poc"
+    }
+   },
+   {
+    "name": "app",
+    "label": "App",
+    "type": "query",
+    "datasource": {
+     "type": "loki",
+     "uid": "loki"
+    },
+    "query": {
+     "label": "app",
+     "refId": "app",
+     "stream": "{namespace=\"$namespace\"}",
+     "type": 1
+    },
+    "refresh": 2,
+    "sort": 1,
+    "includeAll": true,
+    "allValue": ".*",
+    "multi": true,
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    }
+   },
+   {
+    "name": "search",
+    "label": "Text or request id",
+    "type": "textbox",
+    "query": "",
+    "current": {
+     "text": "",
+     "value": ""
+    }
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": 1,
+   "title": "Lines by level",
+   "type": "timeseries",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 7
+   },
+   "targets": [
+    {
+     "expr": "sum by (level) (count_over_time({namespace=\"$namespace\", app=~\"$app\"} |= \"$search\" | json | level!=\"\" [$__auto]))",
+     "queryType": "range",
+     "legendFormat": "{{level}}",
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "Logs",
+   "type": "logs",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 7,
+    "w": 24,
+    "h": 20
+   },
+   "targets": [
+    {
+     "expr": "{namespace=\"$namespace\", app=~\"$app\"} |= \"$search\"",
+     "queryType": "range",
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     }
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending",
+    "enableLogDetails": true,
+    "prettifyLogMessage": false
+   }
+  }
+ ]
+}

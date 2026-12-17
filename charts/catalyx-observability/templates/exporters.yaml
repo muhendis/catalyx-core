@@ -1,0 +1,142 @@
+{{- $ksm := list "pods" "deployments" "statefulsets" "daemonsets" "replicasets" "jobs" "cronjobs" "persistentvolumeclaims" "persistentvolumes" "nodes" "namespaces" "services" "resourcequotas" -}}
+# kube-state-metrics: the state of Kubernetes objects. Only reads, and only these kinds.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: catalyx-kube-state-metrics
+  labels: {{- include "obs.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalyx-kube-state-metrics
+  labels: {{- include "obs.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, persistentvolumeclaims, persistentvolumes, nodes, namespaces, services, resourcequotas]
+    verbs: [list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: catalyx-kube-state-metrics
+  labels: {{- include "obs.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: catalyx-kube-state-metrics }
+subjects:
+  - { kind: ServiceAccount, name: catalyx-kube-state-metrics, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalyx-kube-state-metrics
+  labels: {{- include "obs.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "obs.select" "catalyx-kube-state-metrics" | nindent 4 }}
+  ports:
+    - { name: http, port: 8080, targetPort: 8080 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalyx-kube-state-metrics
+  labels: {{- include "obs.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "obs.select" "catalyx-kube-state-metrics" | nindent 6 }}
+  template:
+    metadata: {{- include "obs.podMeta" (dict "root" $ "name" "catalyx-kube-state-metrics" "port" 8081 "path" "/metrics") | nindent 6 }}
+    spec:
+      serviceAccountName: catalyx-kube-state-metrics
+      {{- include "obs.podCommon" (dict "root" $ "token" true) | nindent 6 }}
+      {{- include "obs.podSecurity" . | nindent 6 }}
+      containers:
+        - name: kube-state-metrics
+          image: {{ .Values.kubeStateMetrics.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          {{- include "obs.containerSecurity" . | nindent 10 }}
+          args:
+            - --port=8080            # the objects' metrics (job kube-state-metrics)
+            - --telemetry-port=8081  # its own
+            - --resources={{ join "," $ksm }}
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: telemetry, containerPort: 8081 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8081 }
+          livenessProbe:
+            httpGet: { path: /livez, port: 8080 }
+            initialDelaySeconds: 10
+          resources: {{- toYaml .Values.kubeStateMetrics.resources | nindent 12 }}
+{{- if .Values.nodeExporter.enabled }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: catalyx-node-exporter
+  labels: {{- include "obs.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+# The node's network and processes, and its file systems read-only: OpenShift's privileged SCC allows
+# that (hostNetwork, hostPID, hostPath); the container itself is not privileged.
+{{ include "obs.scc" (dict "root" $ "sa" "catalyx-node-exporter" "scc" "privileged") }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: catalyx-node-exporter
+  labels: {{- include "obs.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "obs.select" "catalyx-node-exporter" | nindent 6 }}
+  updateStrategy:
+    rollingUpdate: { maxUnavailable: 1 }
+  template:
+    metadata: {{- include "obs.podMeta" (dict "root" $ "name" "catalyx-node-exporter" "port" .Values.nodeExporter.port "path" "/metrics") | nindent 6 }}
+    spec:
+      serviceAccountName: catalyx-node-exporter
+      {{- include "obs.podCommon" (dict "root" $ "daemon" true) | nindent 6 }}
+      hostNetwork: true
+      hostPID: true
+      priorityClassName: system-node-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534             # nobody; reads only what every user may read
+        seccompProfile: { type: RuntimeDefault }
+        seLinuxOptions: { type: spc_t }   # SELinux (OpenShift): may read the node's file systems
+      containers:
+        - name: node-exporter
+          image: {{ .Values.nodeExporter.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          {{- include "obs.containerSecurity" . | nindent 10 }}
+          args:
+            - --web.listen-address=:{{ .Values.nodeExporter.port }}
+            - --path.procfs=/host/proc
+            - --path.sysfs=/host/sys
+            - --path.rootfs=/host/root
+            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containers/.+|var/lib/(containers|docker|kubelet)/.+|var/lib/containers/storage/.+)($|/)
+            - --log.format=json
+          ports:
+            - { name: http, containerPort: {{ .Values.nodeExporter.port }} }
+          readinessProbe:
+            httpGet: { path: /, port: {{ .Values.nodeExporter.port }} }
+          livenessProbe:
+            httpGet: { path: /, port: {{ .Values.nodeExporter.port }} }
+            initialDelaySeconds: 10
+          resources: {{- toYaml .Values.nodeExporter.resources | nindent 12 }}
+          volumeMounts:
+            - { name: proc, mountPath: /host/proc, readOnly: true }
+            - { name: sys, mountPath: /host/sys, readOnly: true }
+            - { name: root, mountPath: /host/root, readOnly: true, mountPropagation: HostToContainer }
+      volumes:
+        - { name: proc, hostPath: { path: /proc } }
+        - { name: sys, hostPath: { path: /sys } }
+        - { name: root, hostPath: { path: / } }
+{{- end }}
