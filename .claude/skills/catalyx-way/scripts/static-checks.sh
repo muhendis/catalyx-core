@@ -45,6 +45,22 @@ if grep -Eq '^\s*(runAsUser|fsGroup):' <<<"$rendered"; then bad "a fixed runAsUs
 # Two objects of the same kind and name: one silently replaces the other at install.
 dups="$(printf '%s\n' "$rendered" | awk '/^---/{k=""; m=0} /^kind:/{k=$2} /^metadata:/{m=1; next} m && /^  name:/{print k "/" $2; m=0} /^[a-z]/{m=0}' | sort | uniq -d | tr '\n' ' ')"
 [ -z "$dups" ] && ok "every object is rendered once" || bad "rendered twice: $dups"
+# Workspaces (D57): the reconciler and its database Job, only with the API and a Kubeflow host.
+WSET=("${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=kubeflow.example.com)
+if wrendered="$(helm template catalyx "$CHART" -n ai-platform-poc "${WSET[@]}" 2>&1)"; then
+  wkinds="$(printf '%s\n' "$wrendered" | awk '/^kind:/{print $2}' | sort -u | tr '\n' ' ')"
+  wodd=""; for k in $wkinds; do [[ " $std ServiceAccount Role RoleBinding " == *" $k "* ]] || wodd="$wodd $k"; done
+  [ -z "$wodd" ] && ok "renders with workspaces, standard kinds only (+ServiceAccount Role RoleBinding)" || bad "workspaces: non-standard kinds:$wodd"
+  for o in Deployment/catalyx-workspaces Job/catalyx-workspaces-database ServiceAccount/catalyx-api; do
+    grep -q "name: ${o#*/}$" <<<"$(grep -A3 "^kind: ${o%/*}" <<<"$wrendered")" || bad "workspaces: no $o"
+  done
+  grep -q 'CATALYX_WORKSPACES: "true"' <<<"$wrendered" && ok "workspaces: reconciler, database Job and the API's account" || bad "workspaces: CATALYX_WORKSPACES not in the API config"
+else
+  bad "renders with workspaces"; printf '%s\n' "$wrendered" | tail -3
+fi
+if grep -q 'catalyx-database-password' <<<"$rendered"; then bad "a workspaces password key without workspaces"; else ok "no workspaces objects or keys when off"; fi
+expect_fail "workspaces without hosts.kubeflow" "${SET[@]}" --set workspaces.enabled=true
+expect_fail "workspaces without the API" "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=kubeflow.example.com --set api.enabled=false --set gateway.enabled=false
 
 echo "== chart catalyx-litellm (LiteLLM, namespace ai-platform-poc-litellm)"
 LCHART="$ROOT/charts/catalyx-litellm"
@@ -101,6 +117,12 @@ PY
     bad "renders"; kubectl kustomize "$ROOT/platform/kubeflow" 2>&1 | tail -3
   fi
   [ -n "$kenv" ] && unlink "$kenv"
+  # The workspaces' rights and admission policies in a throwaway API server (no cluster touched).
+  if bash "$ROOT/tests/policies/workspaces.sh" >"$CHECK_DIR/policies.log" 2>&1; then
+    ok "workspaces rights and admission policies ($(tail -1 "$CHECK_DIR/policies.log"))"
+  else
+    bad "workspaces rights and admission policies (log: $CHECK_DIR/policies.log)"; grep -E "FAIL|passed" "$CHECK_DIR/policies.log" | head -10
+  fi
 else
   echo "  skip  no platform/upstream or no kubectl"
 fi
@@ -132,13 +154,22 @@ fi
 if [ "${1:-}" = "--api" ]; then
   echo "== api (cargo build + test in rust:1-slim-trixie)"
   mkdir -p "$CHECK_DIR/cargo"
+  # The workspaces store's tests run against a real PostgreSQL (the chart's version), thrown away after.
+  pg_image="$(awk '/^postgres:/{f=1} f && /^  image:/{print $2; exit}' "$CHART/values.yaml")"
+  dbnet="catalyx-checks-$$"; dbpw="$(openssl rand -hex 12)"
+  docker network create "$dbnet" >/dev/null
+  docker run -d --rm --name "$dbnet-pg" --network "$dbnet" -e POSTGRES_USER=catalyx -e POSTGRES_DB=catalyx \
+    -e POSTGRES_PASSWORD="$dbpw" "$pg_image" >/dev/null
+  for _ in $(seq 1 30); do docker exec "$dbnet-pg" pg_isready -U catalyx -h 127.0.0.1 >/dev/null 2>&1 && break; sleep 1; done
   if docker run --rm -u "$(id -u):$(id -g)" -e CARGO_HOME=/cargo -v "$CHECK_DIR/cargo:/cargo" \
-      -v "$ROOT/api:/src" -e CARGO_TARGET_DIR=/cargo/target -w /src rust:1-slim-trixie \
+      -v "$ROOT/api:/src" -e CARGO_TARGET_DIR=/cargo/target -w /src --network "$dbnet" \
+      -e CATALYX_TEST_DB_HOST="$dbnet-pg" -e CATALYX_TEST_DB_PASSWORD="$dbpw" rust:1-slim-trixie \
       sh -c 'cargo build && cargo test' >"$CHECK_DIR/api.log" 2>&1; then
-    ok "api build + test"
+    ok "api build + test ($(grep -o '[0-9]* passed' "$CHECK_DIR/api.log" | awk '{n+=$1} END{print n}') tests, with PostgreSQL $pg_image)"
   else
     bad "api build + test (log: $CHECK_DIR/api.log)"; grep -E "^error|panicked|FAILED" "$CHECK_DIR/api.log" | head -20
   fi
+  docker stop "$dbnet-pg" >/dev/null 2>&1; docker network rm "$dbnet" >/dev/null 2>&1
 fi
 
 echo

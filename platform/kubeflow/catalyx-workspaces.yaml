@@ -1,0 +1,251 @@
+# Catalyx workspaces (D57, docs/workspaces.md): the rights of the two Catalyx accounts in Kubeflow and
+# the admission policies that hold the limits, whatever made the request (Catalyx, Kubeflow's own
+# notebooks page or kubectl).
+#
+#   catalyx-workspaces (ServiceAccount ai-platform-poc/catalyx-workspaces, the reconciler): makes the
+#     Profiles, their namespace's objects and the volumes. Policy catalyx-workspaces-scope keeps every
+#     change it makes inside the workspace namespaces.
+#   catalyx-api (ServiceAccount ai-platform-poc/catalyx-api): reads Notebooks everywhere (the admin
+#     list); manages them only in a workspace namespace, through the RoleBinding catalyx-api-notebooks the
+#     reconciler makes there (ClusterRole catalyx-notebooks).
+#   catalyx-notebooks (policy): a Notebook in a workspace namespace uses an allowed image and stays within
+#     the per-notebook ceiling the reconciler writes on the namespace (annotations catalyx.io/*).
+#
+# Notebook culling (stopping idle notebooks) stays off: Kubeflow's culler sees activity only through
+# Jupyter's /api/kernels, which VS Code (code-server) does not serve, so it would stop VS Code notebooks
+# that are in use. Turn it on only after that is verified on the cluster (docs/workspaces.md).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalyx-workspaces
+rules:
+  - apiGroups: [kubeflow.org]
+    resources: [profiles]
+    verbs: [get, list, watch, create, patch, delete]
+  # The profile controller makes the namespace; the reconciler adds its label and annotations.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, watch, create, patch, delete]
+  - apiGroups: [""]
+    resources: [limitranges]
+    verbs: [get, list, create, patch, delete]
+  - apiGroups: [""]
+    resources: [resourcequotas]
+    verbs: [get, list]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [get, list, create, patch, delete]
+  - apiGroups: [security.istio.io]
+    resources: [authorizationpolicies]
+    verbs: [get, list, create, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, create, patch, delete]
+  - apiGroups: [k8s.cni.cncf.io]
+    resources: [network-attachment-definitions]
+    verbs: [get, list, create, patch, delete]
+  # Stops notebooks of people who left and of archived workspaces (annotation kubeflow-resource-stopped).
+  - apiGroups: [kubeflow.org]
+    resources: [notebooks]
+    verbs: [get, list, watch, patch]
+  # The roles its RoleBindings name: members (KFAM's format), the API, OpenShift's nonroot-v2 for the
+  # notebook images. Nothing else can be bound.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    verbs: [bind]
+    resourceNames: [kubeflow-admin, kubeflow-edit, kubeflow-view, catalyx-notebooks, "system:openshift:scc:nonroot-v2"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: catalyx-workspaces
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: catalyx-workspaces
+subjects:
+  - { kind: ServiceAccount, name: catalyx-workspaces, namespace: ai-platform-poc }
+---
+# Bound per workspace namespace by the reconciler (RoleBinding catalyx-api-notebooks), never cluster-wide.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalyx-notebooks
+rules:
+  - apiGroups: [kubeflow.org]
+    resources: [notebooks]
+    verbs: [get, list, watch, create, patch, delete]
+  - apiGroups: [""]
+    resources: [resourcequotas, persistentvolumeclaims]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalyx-api-read
+rules:
+  - apiGroups: [kubeflow.org]
+    resources: [notebooks]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: catalyx-api-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: catalyx-api-read
+subjects:
+  - { kind: ServiceAccount, name: catalyx-api, namespace: ai-platform-poc }
+---
+# The reconciler changes things only in workspace namespaces (and their Profiles and Namespaces), so a
+# fault in it cannot touch the rest of the cluster. Reads are not admission requests and stay as RBAC
+# allows. Its Lease lives in ai-platform-poc and is not one of these resources.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalyx-workspaces-scope
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [namespaces, persistentvolumeclaims, limitranges]
+      - apiGroups: [kubeflow.org]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [profiles, notebooks]
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [rolebindings]
+      - apiGroups: [security.istio.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [authorizationpolicies]
+      - apiGroups: [networking.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [networkpolicies]
+      - apiGroups: [k8s.cni.cncf.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [network-attachment-definitions]
+  matchConditions:
+    - name: reconciler
+      expression: request.userInfo.username == 'system:serviceaccount:ai-platform-poc:catalyx-workspaces'
+  variables:
+    # A Profile and a Namespace are named after the namespace; everything else lives in it. A request
+    # for a cluster-wide object has no namespace field at all.
+    - name: target
+      expression: "has(request.namespace) && request.namespace != '' ? request.namespace : request.name"
+  validations:
+    - expression: >-
+        variables.target.startsWith('ai-platform-poc-u-') ||
+        variables.target.startsWith('ai-platform-poc-ws-') ||
+        variables.target == 'ai-platform-poc-kubeflow'
+      messageExpression: >-
+        'catalyx-workspaces changes only workspace namespaces (ai-platform-poc-u-*, ai-platform-poc-ws-*,
+        ai-platform-poc-kubeflow), not ' + variables.target
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalyx-workspaces-scope
+spec:
+  policyName: catalyx-workspaces-scope
+  validationActions: [Deny]
+---
+# A Notebook in a workspace namespace: allowed images only, CPU and memory requests within the ceiling,
+# limits at most 1.2 times the ceiling (Kubeflow's own limit factor; 1m and 1Ki of slack for rounding,
+# 9.6Gi is not a whole number of bytes), GPUs within the ceiling. The
+# reconciler writes the ceiling on the namespace: the plan, the workspace's exception or the largest
+# person exception, whichever is higher (the API checks each person's own limit before this). Stopping
+# and starting change only annotations, so they are never refused.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalyx-notebooks
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: catalyx.io/workspace, operator: Exists }
+    resourceRules:
+      - apiGroups: [kubeflow.org]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [notebooks]
+  matchConditions:
+    - name: spec-changed
+      expression: request.operation == 'CREATE' || object.spec != oldObject.spec
+  variables:
+    - name: ann
+      expression: "has(namespaceObject.metadata.annotations) ? namespaceObject.metadata.annotations : {}"
+    - name: ready
+      expression: >-
+        ['catalyx.io/images', 'catalyx.io/max-cpu', 'catalyx.io/max-memory', 'catalyx.io/max-gpu']
+        .all(k, k in variables.ann)
+    - name: images
+      expression: "variables.ready ? variables.ann['catalyx.io/images'].split(',') : []"
+    - name: containers
+      expression: >-
+        object.spec.template.spec.containers +
+        (has(object.spec.template.spec.initContainers) ? object.spec.template.spec.initContainers : [])
+    - name: maxCpu
+      expression: "variables.ready ? quantity(variables.ann['catalyx.io/max-cpu']) : quantity('0')"
+    - name: maxMemory
+      expression: "variables.ready ? quantity(variables.ann['catalyx.io/max-memory']) : quantity('0')"
+    - name: maxGpu
+      expression: "variables.ready ? quantity(variables.ann['catalyx.io/max-gpu']) : quantity('0')"
+  validations:
+    - expression: variables.ready
+      message: this workspace is not ready yet (Catalyx has not written its limits); try again in a minute
+      reason: Forbidden
+    - expression: variables.containers.all(c, c.image in variables.images)
+      messageExpression: >-
+        'image not allowed in this workspace: ' +
+        variables.containers.filter(c, !(c.image in variables.images)).map(c, c.image).join(', ')
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c, has(c.resources) &&
+          has(c.resources.requests) && 'cpu' in c.resources.requests && 'memory' in c.resources.requests &&
+          has(c.resources.limits) && 'cpu' in c.resources.limits && 'memory' in c.resources.limits)
+      message: every container needs CPU and memory requests and limits
+      reason: Invalid
+    - expression: >-
+        variables.containers.all(c,
+          quantity(string(c.resources.requests.cpu)).compareTo(variables.maxCpu) <= 0 &&
+          quantity(string(c.resources.limits.cpu)).asApproximateFloat() <= variables.maxCpu.asApproximateFloat() * 1.2 + 0.001)
+      messageExpression: "'CPU above the ceiling of this workspace: ' + variables.ann['catalyx.io/max-cpu']"
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c,
+          quantity(string(c.resources.requests.memory)).compareTo(variables.maxMemory) <= 0 &&
+          quantity(string(c.resources.limits.memory)).asApproximateFloat() <= variables.maxMemory.asApproximateFloat() * 1.2 + 1024.0)
+      messageExpression: "'Memory above the ceiling of this workspace: ' + variables.ann['catalyx.io/max-memory']"
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c, !has(c.resources) ||
+          ((!has(c.resources.limits) || !('nvidia.com/gpu' in c.resources.limits) ||
+            quantity(string(c.resources.limits['nvidia.com/gpu'])).compareTo(variables.maxGpu) <= 0) &&
+           (!has(c.resources.requests) || !('nvidia.com/gpu' in c.resources.requests) ||
+            quantity(string(c.resources.requests['nvidia.com/gpu'])).compareTo(variables.maxGpu) <= 0)))
+      messageExpression: "'GPUs above the ceiling of this workspace: ' + variables.ann['catalyx.io/max-gpu']"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalyx-notebooks
+spec:
+  policyName: catalyx-notebooks
+  validationActions: [Deny]

@@ -39,6 +39,7 @@ resources:
   - istio-cni.yaml
   - openshift-scc.yaml
   - limitranges.yaml
+  - catalyx-workspaces.yaml   # Catalyx workspaces: rights and admission policies (D57)
 
 configMapGenerator:
   # Keycloak instead of Dex (the upstream file is written for Dex).
