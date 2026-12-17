@@ -91,9 +91,9 @@ membership does. Deleting a notebook never deletes a volume.
 
 | Volume | PVC | Where | Mounted at, in every notebook there | Lives until |
 | --- | --- | --- | --- | --- |
-| Personal home | `home-<user>` | Personal workspace | `/home/jovyan` | The personal workspace is deleted (after the leaver's retention period) |
-| Member home in a team | `home-<user>` | Team workspace, one per member | `/home/jovyan` | The person leaves the team, plus the retention period |
-| Team shared | `team-shared` | Team workspace, one per team | `/home/jovyan/shared` | The team workspace is deleted |
+| Personal home | `home-<user>` | Personal workspace | `/home/jovyan` | An admin approves its deletion ([no automatic deletion](#nothing-is-deleted-without-an-admin)) |
+| Member home in a team | `home-<user>` | Team workspace, one per member | `/home/jovyan` | An admin approves its deletion, after the person left the team |
+| Team shared | `team-shared` | Team workspace, one per team | `/home/jovyan/shared` | An admin approves deleting the team workspace |
 
 - **Sizes come from the plan.** An admin can grow a volume in the console, or with an exception, if the
   StorageClass allows expansion. Volumes never shrink. The workspace's ResourceQuota counts every volume
@@ -225,13 +225,42 @@ When the Keycloak user is disabled or deleted, the reconciler, in its next loop:
 
 1. Stops all their notebooks, in every workspace.
 2. Removes their RoleBindings and AuthorizationPolicies everywhere.
-3. Archives their personal workspace: notebooks stopped, access removed, data kept.
-4. After the retention period (default 30 days, set in the console), deletes the personal workspace and
-   its home volume. An admin can delete it earlier, or extend it.
-5. Their home volume in each team is kept for the same period, so a lead can ask an admin to move
-   what the team needs into `team-shared`, then deleted.
+3. Archives their personal workspace: notebooks stopped, access removed, **data kept**.
+4. Puts their personal workspace and their home volume in each team on the console's **Awaiting
+   deletion** list, with the reason (*user disabled*, *user deleted in Keycloak*), and raises the warning.
+   Nothing is deleted.
 
-What they made in team workspaces stays with the team.
+What they made in team workspaces stays with the team. If the user is enabled again before an admin
+decides, the reconciler gives back their access and their notebooks can be started again: nothing was lost.
+
+### Nothing is deleted without an admin
+
+**Catalyx never deletes a person's or a team's data on its own:** not on a timer, not when a user is
+deleted in Keycloak, not when someone leaves a team. Data here means a workspace and its volumes.
+Deleting a notebook is different: it deletes no data, because the volumes are not the notebook's.
+
+```mermaid
+flowchart LR
+  ev["User disabled or deleted,<br/>member removed from a team,<br/>team archived,<br/>or a lead asks to delete"] --> pend["Awaiting deletion<br/>access removed, notebooks stopped,<br/>data kept"]
+  pend --> warn["Warning: console badge and banner,<br/>metric for alerts"]
+  pend -- "admin: Keep (with a note)" --> kept["Kept, archived"]
+  pend -- "user enabled again" --> back["Access restored"]
+  pend -- "admin: Delete, types the name" --> del["Deleted: Profile, namespace, volumes<br/>audit entry: who, when, why"]
+```
+
+- **Warning.** The console shows a badge with the number of items awaiting deletion, and a banner on the
+  admin's start page. Each item shows the owner, the reason, since when it has waited, its volumes and
+  their sizes, when it was last used, and whether an off-cluster backup exists. The metric
+  `catalyx_workspaces_awaiting_deletion` lets the platform's alerting tell admins as well. The docs give an
+  example alert for items that have waited more than 30 days.
+- **Approval.** Only a Catalyx admin can delete. The admin types the workspace's name to confirm and gives
+  a reason, which goes to the audit trail. A team lead can only *ask* to delete their team's workspace or a
+  former member's home, and the request joins the same list. An optional console setting, *four eyes*
+  (off at the start), makes a second admin approve what the first one asked for.
+- **Keep.** An admin can keep an item with a note, for example "legal hold" or "handed over to Ayşe". It
+  leaves the list and stays archived until an admin deletes it.
+- **Before deleting**, the admin can let a team lead copy what the team needs into `team-shared`: the
+  archived home can be mounted read-only in a lead's notebook.
 
 ## Data model (database `catalyx`)
 
@@ -239,9 +268,10 @@ What they made in team workspaces stays with the team.
 | --- | --- |
 | `plans` | Name, per-notebook sizes, GPU allowed and how many, allowed images, per-person counts, workspace totals |
 | `workspaces` | Kind (personal/team), name, namespace (fixed once made), Keycloak group or owner user ID, plan, state (creating, ready, failed, archived, deleting), timestamps |
+| `deletions` | What (a workspace, or a member's home volume), why (user disabled or deleted, left the team, team archived, a lead's request), asked by and when, decision (delete or keep) by whom, when, and the reason; the second approver when *four eyes* is on |
 | `exceptions` | Workspace, optional person, the limits that differ, reason, who set it, until when |
 | `images` | Display name, kind (JupyterLab, VS Code), image reference with digest, enabled |
-| `settings` | Retention days, reconcile interval and other console settings |
+| `settings` | *Four eyes* on or off, reconcile interval, culling time and other console settings |
 | `audit` | When, who (user ID and email), action, target, before and after (JSON) |
 
 Notebooks are not in the database (rule 2). Users and memberships stay in Keycloak.
@@ -265,7 +295,9 @@ Every path is under `/api/v1`. Errors carry `"source":"catalyx-api"` and a machi
 | Developer | `GET /images` | Images I may choose |
 | Team lead | `GET/PUT/DELETE /workspaces/{ws}/members/{user}` | Members and their role |
 | Admin | `/admin/plans`, `/admin/images`, `/admin/exceptions`, `/admin/settings` | Everything in the console |
-| Admin | `/admin/workspaces` (`POST` team, `POST …/archive`, `DELETE`) | Teams and the life of every workspace |
+| Admin | `/admin/workspaces` (`POST` team, `POST …/archive`) | Teams and the life of every workspace |
+| Admin | `GET /admin/deletions`, `POST /admin/deletions/{id}/delete` (with the typed name and a reason), `POST …/{id}/keep` | The *Awaiting deletion* list; the only way any data is deleted |
+| Team lead | `POST /workspaces/{ws}/deletion-requests` | Ask an admin to delete the team or a former member's home |
 | Admin | `GET /admin/notebooks`, stop or delete any | Every notebook on the platform |
 | Admin | `GET /admin/audit` | The audit trail, filtered |
 
@@ -275,7 +307,8 @@ Every path is under `/api/v1`. Errors carry `"source":"catalyx-api"` and a machi
   notebooks with status, image, size and owner, *New notebook*, *Open*, *Stop*, *Start*, *Delete*, and a
   bar of what is used against the limits.
 - **Console → Workspaces** (admins): plans, teams (new, plan, members, archive), exceptions, images,
-  retention, totals per workspace and for the cluster, every notebook, and the audit trail.
+  *Awaiting deletion* (with its badge), totals per workspace and for the cluster, every notebook, and the
+  audit trail.
 
 Kubeflow's own pages stay available for what Catalyx does not show (Pipelines, KServe, advanced notebook
 options). The same quotas and admission policy apply there.
@@ -301,7 +334,7 @@ options). The same quotas and admission policy apply there.
 
 | Phase | Delivers | Done when |
 | --- | --- | --- |
-| 1 | Database `catalyx` and migrations; reconciler; personal and team workspaces; plans, exceptions, images; quotas and the two admission policies; notebooks from Catalyx (JupyterLab, VS Code); console; adopt `ai-platform-poc-kubeflow`; offboarding; audit; metrics | Acceptance on the test cluster: a file written in a notebook is still there after its pod is killed, after stop and start, after the notebook is deleted and a new one made, and a teammate sees files in `team-shared`; limits refuse at the API **and** at Kubernetes (Kubeflow's page, `oc`); a team member opens a teammate's notebook and an outsider gets 403; a disabled user's notebooks stop within one loop; killing the reconciler leader hands over; restore from backup rebuilds a deleted workspace's objects; UI walk clean in both themes |
+| 1 | Database `catalyx` and migrations; reconciler; personal and team workspaces; plans, exceptions, images; quotas and the two admission policies; notebooks from Catalyx (JupyterLab, VS Code); console; adopt `ai-platform-poc-kubeflow`; offboarding; audit; metrics | Acceptance on the test cluster: a file written in a notebook is still there after its pod is killed, after stop and start, after the notebook is deleted and a new one made, and a teammate sees files in `team-shared`; limits refuse at the API **and** at Kubernetes (Kubeflow's page, `oc`); a team member opens a teammate's notebook and an outsider gets 403; a disabled user's notebooks stop within one loop, their workspace waits on *Awaiting deletion*, and nothing is deleted until an admin confirms it; killing the reconciler leader hands over; restore from backup rebuilds a deleted workspace's objects; UI walk clean in both themes |
 | 2 | LiteLLM teams from the same plan (budget, TPM/RPM, models); models published per team | A team's LiteLLM key stops at its budget; a model belongs to exactly one team |
 | 3 | Usage and cost per workspace; GPU request and approval; GPU queue (Kueue) and sharing (MIG or time-slicing); SeaweedFS backup | Agreed then |
 
@@ -319,7 +352,9 @@ Each has a recommendation. A "yes" accepts all of them.
 5. **Limits enforced by Kubernetes too.** ResourceQuota and admission policies, not only Catalyx. **Yes.**
 6. **Catalyx gets its own database** in the same PostgreSQL. D42 and D48 stay as they are. **Yes.**
 7. **A separate reconciler Deployment** with the powerful rights, while the API keeps few. **Yes.**
-8. **Leavers.** Notebooks stop at once; the personal workspace is kept 30 days. **Yes.**
+8. **No automatic deletion.** Leavers' notebooks stop and their access goes at once. Their data waits
+   on *Awaiting deletion*, with a warning, until an admin deletes it (typing the name and giving a reason)
+   or keeps it. Leads may only ask. *Four eyes* is optional. **Yes.**
 9. **Persistent volumes per person and per team**, made by Catalyx and independent of notebooks:
    `home-<user>` (in the personal workspace, and one per member in each team) and `team-shared`. Nightly
    snapshots where the StorageClass supports them; off-cluster backup through OADP when the platform team
