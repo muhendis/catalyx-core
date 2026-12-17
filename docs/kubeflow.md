@@ -102,7 +102,7 @@ It fetches Kubeflow's manifests (git, tag `v1.10.2`) into `platform/upstream`, b
 
 | Line | Must show |
 | --- | --- |
-| `rendered … objects` | 304 |
+| `rendered … objects` | 313 (304 for Kubeflow, 9 for the Catalyx workspaces) |
 | `cluster …, user …` | This cluster and your user |
 | `what would be created` | Objects per kind and namespace, then the Secrets and the profile that `apply` writes |
 | `cluster-wide objects that exist already` | `none that would be changed`. Before it, `SHARED` lines are fine: KServe's `clusterstoragecontainers` CRD and its `default` object, used as they are. On the test cluster both show `Helm release kserve/llmisvc-crd` |
