@@ -52,6 +52,9 @@ api:
   enabled: true
   image: catalyx-api:cf16fbfa52b9
   replicas: 1
+  # Logs of the API and the sample service hello: JSON lines on stdout (D58, docs/operations.md#logs).
+  # error, warn, info, debug or trace; debug and trace are for a short look at a problem.
+  logLevel: info
   resources:
     requests: { cpu: 50m, memory: 32Mi }
     limits: { memory: 128Mi }
@@ -74,6 +77,7 @@ gateway:
   enabled: true
   image: docker.io/envoyproxy/envoy:distroless-v1.40.2
   replicas: 1
+  logLevel: info             # Envoy's own log (error, warn, info, debug, trace); its access log is always on
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
@@ -144,6 +148,7 @@ workspaces:
   # The reconciler (Deployment catalyx-workspaces): makes every workspace's objects from the database
   # and Keycloak. Start with 1; with more, one works and the others stand by (a Kubernetes Lease).
   replicas: 1
+  logLevel: info              # the reconciler's log: error, warn, info, debug or trace
   reconcileSeconds: 30        # how often it compares and repairs; membership changes show up within this
   litellmNamespace: ai-platform-poc-litellm   # the only namespace that reaches a team's models (D56)
   # A Kubeflow profile made before the workspaces (scripts/install-kubeflow.sh) becomes the first team,

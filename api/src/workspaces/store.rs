@@ -819,9 +819,11 @@ impl Store {
             .bind(actor.name)
             .bind(action)
             .bind(target)
-            .bind(Json(detail))
+            .bind(Json(&detail))
             .execute(&self.pool)
             .await?;
+        // Also a log line, so a SIEM sees workspace changes with the others (D58).
+        tracing::info!(target: "catalyx::audit", actor = actor.name, action, object = target, detail = %detail, "workspace change");
         Ok(())
     }
 

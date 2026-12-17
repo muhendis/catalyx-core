@@ -71,6 +71,7 @@ spec:
           envFrom:
             - configMapRef: { name: catalyx-api-config }
           env:
+            - { name: RUST_LOG, value: {{ .Values.workspaces.logLevel | quote }} }   # over the API's, from envFrom
             - name: CATALYX_API_CLIENT_SECRET   # the team groups in Keycloak, as the API's service account
               valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: api-client-secret } }
             {{- include "catalyx.workspacesEnv" . | nindent 12 }}

@@ -177,7 +177,8 @@
         "enabled",
         "image",
         "replicas",
-        "resources"
+        "resources",
+        "logLevel"
       ],
       "properties": {
         "image": {
@@ -191,6 +192,15 @@
         },
         "replicas": {
           "$ref": "#/definitions/replicas"
+        },
+        "logLevel": {
+          "enum": [
+            "error",
+            "warn",
+            "info",
+            "debug",
+            "trace"
+          ]
         }
       }
     },
@@ -503,7 +513,8 @@
         "replicas",
         "resources",
         "services",
-        "hello"
+        "hello",
+        "logLevel"
       ],
       "properties": {
         "enabled": {
@@ -580,6 +591,15 @@
               }
             }
           }
+        },
+        "logLevel": {
+          "enum": [
+            "error",
+            "warn",
+            "info",
+            "debug",
+            "trace"
+          ]
         }
       }
     },
@@ -593,7 +613,8 @@
         "litellmNamespace",
         "adopt",
         "database",
-        "resources"
+        "resources",
+        "logLevel"
       ],
       "properties": {
         "enabled": {
@@ -647,6 +668,15 @@
         },
         "resources": {
           "$ref": "#/definitions/resources"
+        },
+        "logLevel": {
+          "enum": [
+            "error",
+            "warn",
+            "info",
+            "debug",
+            "trace"
+          ]
         }
       }
     }

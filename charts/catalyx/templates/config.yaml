@@ -27,6 +27,9 @@ data:
   KC_HEALTH_ENABLED: "true"
   KC_METRICS_ENABLED: {{ .Values.metrics.enabled | quote }}
   KC_LOG_LEVEL: {{ .Values.keycloak.logLevel | quote }}
+  KC_LOG_CONSOLE_OUTPUT: json            # JSON lines on stdout, like every Catalyx component (D58)
+  # Sign-ins and token grants as log lines at info (failures are logged at warn anyway), for a SIEM.
+  KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL: info
   KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
   CATALYX_ADMIN_USERNAME: catalyx-kc-admin   # permanent admin, created by the admin job
   CATALYX_WEB_URL: "https://{{ .Values.hosts.app }}"   # used by the realm import
@@ -41,6 +44,7 @@ data:
   OIDC_ISSUER: {{ include "catalyx.issuer" . | quote }}
   OIDC_JWKS_URL: {{ include "catalyx.jwksUrl" . | quote }}
   CATALYX_ENV: {{ include "catalyx.environment" . | quote }}
+  RUST_LOG: {{ .Values.api.logLevel | quote }}   # JSON lines on stdout (D58); the reconciler sets its own
   KEYCLOAK_URL: {{ include "catalyx.keycloakUrl" . | quote }}   # admin calls of the API's service account
   CATALYX_APP_URL: "https://{{ .Values.hosts.app }}"   # browser origin allowed to get access tokens' JWTs (Playground)
   {{- if .Values.gateway.enabled }}

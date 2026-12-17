@@ -69,7 +69,7 @@ static_resources:
                       "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
                       log_format:
                         json_format:
-                          time: "%START_TIME%"
+                          timestamp: "%START_TIME%"
                           method: "%REQ(:METHOD)%"
                           path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"
                           status: "%RESPONSE_CODE%"
@@ -81,6 +81,8 @@ static_resources:
                           token: "%DYNAMIC_METADATA(envoy.filters.http.jwt_authn:payload:jti)%"
                           duration_ms: "%DURATION%"
                           request_id: "%REQ(X-REQUEST-ID)%"
+                          target: envoy.access
+                          remote: "%REQ(X-FORWARDED-FOR)%"
                 # Envoy's own errors (401, 403, 404, 429, 503) are JSON marked with their source,
                 # like the API's ("source":"catalyx-api"); a service's answers pass unchanged.
                 local_reply_config:

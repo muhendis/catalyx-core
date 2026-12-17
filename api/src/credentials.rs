@@ -220,7 +220,7 @@ pub fn client_limits(creds: &[Credential], now: u64) -> Vec<(String, u32)> {
 pub async fn disable_expired(kc: &Keycloak, creds: &[Credential]) {
     for c in creds.iter().filter(|c| c.enabled && c.status == CredStatus::Expired) {
         match kc.update_client(&c.keycloak_id, Some(false), &HashMap::new()).await {
-            Ok(()) => tracing::info!(token = %c.name, "access token expired: disabled"),
+            Ok(()) => tracing::info!(target: "catalyx::audit", token = %c.name, "access token expired: disabled"),
             Err(e) => tracing::warn!(token = %c.name, error = %format!("{e:#}"), "could not disable expired access token"),
         }
     }
@@ -351,7 +351,7 @@ impl Gateway {
                 return Err(unavailable(e));
             }
         };
-        tracing::info!(token = %req.name, owner = ?user.username, services = ?req.services, days, rpm, "access token created");
+        tracing::info!(target: "catalyx::audit", token = %req.name, owner = ?user.username, services = ?req.services, days, rpm, "access token created");
         Ok(self.issued(self.credential(&req.name, user).await?, secret))
     }
 
@@ -370,7 +370,7 @@ impl Gateway {
         // Tokens made before D48 get the settings new ones are made with.
         kc.set_machine_settings(&c.keycloak_id, &self.web_origins, JWT_SECONDS).await.map_err(unavailable)?;
         let secret = kc.regenerate_secret(&c.keycloak_id).await.map_err(unavailable)?;
-        tracing::info!(token = %name, by = ?user.username, "access token secret renewed");
+        tracing::info!(target: "catalyx::audit", token = %name, by = ?user.username, "access token secret renewed");
         Ok(self.issued(c, secret))
     }
 
@@ -391,7 +391,7 @@ impl Gateway {
             set.insert(format!("{ATTR}revokedReason"), r.to_string());
         }
         kc.update_client(&c.keycloak_id, Some(false), &set).await?;
-        tracing::info!(token = %c.name, by, reason, "access token revoked");
+        tracing::info!(target: "catalyx::audit", token = %c.name, by, reason, "access token revoked");
         self.refresh().await
     }
 
@@ -411,7 +411,7 @@ impl Gateway {
             return Err(ApiError::Conflict(format!("it can be deleted from {}", rfc3339(safe))));
         }
         kc.delete_client(&c.keycloak_id).await.map_err(unavailable)?;
-        tracing::info!(token = %name, by = ?user.username, "access token deleted");
+        tracing::info!(target: "catalyx::audit", token = %name, by = ?user.username, "access token deleted");
         self.refresh().await.map_err(unavailable)
     }
 

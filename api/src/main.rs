@@ -5,6 +5,7 @@ mod gateway;
 mod jwks;
 mod keycloak;
 mod kube;
+mod logging;
 mod quantity;
 mod workspaces;
 
@@ -20,7 +21,6 @@ use axum::{
 };
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, sync::OnceCell};
-use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::{ApiError, AuthUser, ROLE_ADMIN, ROLE_DEVELOPER, ROLE_MODEL_HOST},
@@ -63,12 +63,7 @@ impl AppState {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,tower_http=info".into()),
-        )
-        .init();
+    logging::init();
 
     // `catalyx-api workspaces`: the reconciler (Deployment catalyx-workspaces), not the API.
     if std::env::args().nth(1).as_deref() == Some("workspaces") {
@@ -144,7 +139,7 @@ async fn main() -> Result<()> {
         .route("/api/credentials/{name}/secret", post(rotate_credential))
         .merge(workspaces::api::routes())
         .fallback(not_found)
-        .layer(TraceLayer::new_for_http())
+        .layer(axum::middleware::from_fn(logging::requests))
         .with_state(state.clone());
 
     // Probes live on their own port, which is not in the Service and never routed.

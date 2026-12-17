@@ -3,6 +3,8 @@ export interface ApiResult {
   body: unknown;
   /** Round-trip time in milliseconds. */
   ms: number;
+  /** The API's id for this request (header x-request-id), the key to its log lines (D58). */
+  requestId?: string;
 }
 
 /** Calls the same-origin API with the access token. Never throws on HTTP errors. */
@@ -19,7 +21,7 @@ export async function callApi(path: string, accessToken: string): Promise<ApiRes
   } catch {
     /* errors from an ingress or router can be plain text */
   }
-  return { status: res.status, body, ms };
+  return { status: res.status, body, ms, requestId: res.headers.get("x-request-id") ?? undefined };
 }
 
 /** Body of GET /api/admin/status (api/src/main.rs, admin_status). */
@@ -50,18 +52,25 @@ export async function sendApi(method: "POST" | "PUT" | "DELETE", path: string, a
   } catch {
     /* plain text from a proxy */
   }
-  return { status: res.status, body: parsed, ms: Math.round(performance.now() - started) };
+  return {
+    status: res.status,
+    body: parsed,
+    ms: Math.round(performance.now() - started),
+    requestId: res.headers.get("x-request-id") ?? undefined,
+  };
 }
 
-/** The message of an API error body ({"message": ...}), or the HTTP status. */
+/** The message of an API error body ({"message": ...}), or the HTTP status. A server error carries
+ *  the request's reference, so a person can quote it and an operator can find its log lines. */
 export function errorText(r: ApiResult): string {
+  const ref = r.status >= 500 && r.requestId ? ` (reference ${r.requestId})` : "";
   const b = r.body as { message?: string; error?: string; required_role?: string } | null;
   if (b && typeof b === "object") {
-    if (b.message) return b.message;
+    if (b.message) return b.message + ref;
     if (b.required_role) return `Needs the role ${b.required_role}`;
-    if (b.error) return `${b.error} (HTTP ${r.status})`;
+    if (b.error) return `${b.error} (HTTP ${r.status})${ref}`;
   }
-  return `HTTP ${r.status}`;
+  return `HTTP ${r.status}${ref}`;
 }
 
 /** A service behind the API gateway (api/src/gateway.rs, Service). */

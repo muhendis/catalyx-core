@@ -59,6 +59,15 @@ else
   bad "renders with workspaces"; printf '%s\n' "$wrendered" | tail -3
 fi
 if grep -q 'catalyx-database-password' <<<"$rendered"; then bad "a workspaces password key without workspaces"; else ok "no workspaces objects or keys when off"; fi
+# Logs (D58): JSON lines from every component, levels from values.
+if grep -q 'RUST_LOG: "info"' <<<"$rendered" && grep -q 'KC_LOG_CONSOLE_OUTPUT: json' <<<"$rendered" \
+  && grep -q '"info"' <<<"$(grep -A1 -- '- --log-level' <<<"$rendered")" && grep -q -- '- --log-format' <<<"$rendered"; then ok "logs: JSON settings and levels rendered"
+else bad "logs: JSON settings or levels missing"; fi
+lvl="$(helm template catalyx "$CHART" -n ai-platform-poc "${WSET[@]}" --set api.logLevel=debug --set workspaces.logLevel=warn --set gateway.logLevel=warn 2>&1)"
+if grep -q 'RUST_LOG: "debug"' <<<"$lvl" && grep -q 'name: RUST_LOG, value: "warn"' <<<"$lvl" && grep -q '"warning"' <<<"$(grep -A1 -- '- --log-level' <<<"$lvl")"; then
+  ok "logs: each component's level (Envoy's warn is warning)"
+else bad "logs: levels"; fi
+expect_fail "an unknown log level" "${SET[@]}" --set api.logLevel=verbose
 expect_fail "workspaces without hosts.kubeflow" "${SET[@]}" --set workspaces.enabled=true
 expect_fail "workspaces without the API" "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=kubeflow.example.com --set api.enabled=false --set gateway.enabled=false
 
@@ -77,6 +86,7 @@ lexpect_fail "a master key without sk-"    "${LSET[@]}" --set passwords.masterKe
 lexpect_fail "two replicas (the proxy migrates at start)" "${LSET[@]}" --set litellm.replicas=2
 lexpect_fail "an unknown top-level key"    "${LSET[@]}" --set replicaz=2
 lexpect_fail "a placeholder identity host" "${LSET[@]}" --set 'hosts.identity=id.<apps-domain>'
+grep -q 'name: JSON_LOGS, value: "True"' <<<"$lrendered" && ok "JSON logs (D58)" || bad "no JSON_LOGS"
 # Keycloak sign-in (D53): only with hosts.identity, and then only for the admin group.
 if grep -q 'GENERIC_CLIENT_ID' <<<"$lrendered"; then bad "SSO settings rendered without hosts.identity"; else ok "no SSO without hosts.identity"; fi
 lsso="$(helm template litellm "$LCHART" -n ai-platform-poc-litellm "${LSET[@]}" --set hosts.identity=id.example.com 2>&1)"

@@ -14,6 +14,9 @@
 #[path = "../jwks.rs"]
 #[allow(dead_code)]
 mod jwks;
+#[path = "../logging.rs"]
+#[allow(dead_code)]
+mod logging;
 
 use std::{env, net::SocketAddr, sync::Arc, time::SystemTime};
 
@@ -52,6 +55,7 @@ struct Claims {
 struct Caller(Claims);
 
 fn refuse(reason: &str) -> Response {
+    logging::refused(reason);
     (
         StatusCode::UNAUTHORIZED,
         Json(json!({ "error": "unauthorized", "reason": reason, "source": "catalyx-hello" })),
@@ -80,6 +84,7 @@ impl FromRequestParts<AppState> for Caller {
         v.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         v.leeway = 5;
         let claims = decode::<Claims>(token, &key, &v).map_err(|_| refuse("invalid token"))?.claims;
+        logging::caller(claims.preferred_username.as_deref().unwrap_or(&claims.sub), claims.azp.as_deref());
         Ok(Caller(claims))
     }
 }
@@ -130,9 +135,7 @@ fn var(name: &str) -> Result<String> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .init();
+    logging::init();
     let jwks = JwksCache::new(var("OIDC_JWKS_URL")?);
     jwks.spawn_refresher();
     let state = AppState {
@@ -148,6 +151,7 @@ async fn main() -> Result<()> {
         .route("/hello/{name}", get(greet))
         .route("/echo", post(echo))
         .fallback(not_found)
+        .layer(axum::middleware::from_fn(logging::requests))
         .with_state(state.clone());
     let health = Router::new()
         .route("/healthz", get(|| async { "ok" }))

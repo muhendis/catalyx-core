@@ -70,6 +70,24 @@ expect "both roles -> /api/core/status"                 /api/core/status  "$BOTH
 expect "both roles -> /api/admin/status"                /api/admin/status "$BOTH"   200
 expect "no role -> /api/core/status"                    /api/core/status  "$NOROLE" 403
 
+echo "Logs (D58)"
+call /api/core/status "$DEV"
+rid="$(awk 'tolower($1)=="x-request-id:"{print $2}' "$TMP/headers" | tr -d '\r')"
+result "every answer carries a request id" "$([[ "$rid" =~ ^[0-9a-f]{32}$ ]] && echo 1 || echo 0)" "x-request-id: ${rid:-none}"
+given="acc-$(date +%s)-$RANDOM"
+"${CURL[@]}" -o /dev/null -D "$TMP/headers" -H "x-request-id: $given" -H "Authorization: Bearer $DEV" "$APP_URL/api/core/status?probe=secret-$given"
+rid="$(awk 'tolower($1)=="x-request-id:"{print $2}' "$TMP/headers" | tr -d '\r')"
+result "a caller's request id is kept" "$([ "$rid" = "$given" ] && echo 1 || echo 0)" "x-request-id: ${rid:-none}"
+# The API's line for it: JSON, the caller, the route, the status; never the query string.
+line=""
+for _ in 1 2 3 4 5; do
+  line="$(kubectl -n "$NAMESPACE" logs -l app.kubernetes.io/name=catalyx-api --since=2m --tail=-1 2>/dev/null | grep -F "\"request_id\":\"$given\"" | head -1)"
+  [ -n "$line" ] && break; sleep 2
+done
+ok=0; jq -e '.target=="catalyx::http" and .status==200 and .span.user=="dev1" and .span.route=="/api/core/status"' <<<"$line" >/dev/null 2>&1 && ok=1
+result "the API logs it as one JSON line with the caller" "$ok" "$(jq -c '{status, user: .span.user, route: .span.route}' <<<"$line" 2>/dev/null || echo none)"
+result "the query string is not logged" "$(grep -q "secret-$given" <<<"$line" && echo 0 || echo 1)" ""
+
 echo "Permissions (a Catalyx admin grants catalyx-model-host in Keycloak)"
 KC_ADMIN="$ID_URL/admin/realms/catalyx"
 # Keycloak's admin API accepts tokens from its own admin clients (admin-cli here, the admin

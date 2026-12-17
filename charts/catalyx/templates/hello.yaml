@@ -37,6 +37,7 @@ spec:
             - { name: OIDC_ISSUER, value: {{ include "catalyx.issuer" . | quote }} }
             - { name: OIDC_JWKS_URL, value: {{ include "catalyx.jwksUrl" . | quote }} }
             - { name: HELLO_AUDIENCE, value: svc-hello }
+            - { name: RUST_LOG, value: {{ .Values.api.logLevel | quote }} }
           livenessProbe:
             httpGet: { path: /healthz, port: 8081 }
           readinessProbe:

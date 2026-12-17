@@ -52,6 +52,7 @@ spec:
           ports:
             - { name: http, containerPort: 4000 }
           env:
+            - { name: JSON_LOGS, value: "True" }   # JSON lines on stdout, like Catalyx (D58); prompts are not logged at info
             # The image's entrypoint builds DATABASE_URL from these (the password URL-encoded).
             - { name: DATABASE_HOST, value: catalyx-litellm-postgres }
             - { name: DATABASE_PORT, value: "5432" }

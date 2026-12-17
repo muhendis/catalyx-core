@@ -27,6 +27,9 @@ struct Claims {
     sub: String,
     #[serde(default)]
     preferred_username: Option<String>,
+    /// The client the token was issued to (the web app, an access token's `cred-*` client).
+    #[serde(default)]
+    azp: Option<String>,
     /// Kubeflow knows people by their email (kubeflow-userid), so the workspaces need it.
     #[serde(default)]
     email: Option<String>,
@@ -101,6 +104,7 @@ impl FromRequestParts<AppState> for AuthUser {
             .unwrap_or_default()
             .roles;
 
+        crate::logging::caller(claims.preferred_username.as_deref().unwrap_or(&claims.sub), claims.azp.as_deref());
         Ok(AuthUser {
             subject: claims.sub,
             username: claims.preferred_username,
@@ -127,6 +131,16 @@ pub enum ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        crate::logging::refused(&match &self {
+            ApiError::Unauthorized(reason) => (*reason).to_owned(),
+            ApiError::Forbidden(role) => format!("needs {role}"),
+            ApiError::Limit(code, _) => format!("limit {code}"),
+            ApiError::BadRequest(_) => "bad request".into(),
+            ApiError::Denied(_) => "denied".into(),
+            ApiError::NotFound(_) => "not found".into(),
+            ApiError::Conflict(_) => "conflict".into(),
+            ApiError::Unavailable(_) => "unavailable".into(),
+        });
         // `source` lets the acceptance tests tell an API 401 from an ingress or router 401.
         match self {
             ApiError::Unauthorized(reason) => (

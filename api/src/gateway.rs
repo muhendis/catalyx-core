@@ -430,7 +430,7 @@ impl Gateway {
             let _ = kc.delete_client(&uuid).await;
             return Err(unavailable(e));
         }
-        tracing::info!(service = %req.name, owner = ?user.username, "gateway service requested");
+        tracing::info!(target: "catalyx::audit", service = %req.name, owner = ?user.username, "gateway service requested");
         self.find(&req.name).await
     }
 
@@ -454,7 +454,7 @@ impl Gateway {
         .map(|(k, v)| (format!("{ATTR}{k}"), v))
         .collect();
         kc.update_attributes(uuid, &set).await.map_err(unavailable)?;
-        tracing::info!(service = %name, admin = ?user.username, "gateway service approved");
+        tracing::info!(target: "catalyx::audit", service = %name, admin = ?user.username, "gateway service approved");
         self.find(name).await
     }
 
@@ -470,7 +470,7 @@ impl Gateway {
             user.require(ROLE_ADMIN)?;
         }
         kc.delete_client(uuid).await.map_err(unavailable)?;
-        tracing::info!(service = %name, by = ?user.username, "gateway service removed");
+        tracing::info!(target: "catalyx::audit", service = %name, by = ?user.username, "gateway service removed");
         self.refresh().await.map_err(unavailable)?;
         Ok(())
     }

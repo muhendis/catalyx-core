@@ -40,7 +40,16 @@ spec:
           image: {{ .Values.gateway.image }}
           {{- include "catalyx.containerSecurity" . | nindent 10 }}
             readOnlyRootFilesystem: true
-          args: ["-c", "/etc/envoy/envoy.yaml", "--disable-hot-restart", "--log-level", "info"]
+          # Envoy's own log as JSON lines from its first line (D58); its access log is in envoy.yaml.
+          # Envoy names the level warn "warning"; the image has no time zone, so the time is UTC.
+          args:
+            - -c
+            - /etc/envoy/envoy.yaml
+            - --disable-hot-restart
+            - --log-level
+            - {{ .Values.gateway.logLevel | replace "warn" "warning" | quote }}
+            - --log-format
+            - '{"timestamp":"%Y-%m-%dT%T.%eZ","level":"%l","target":"envoy.%n","message":"%j"}'
           ports:
             - containerPort: 8080
             - containerPort: 8081
