@@ -4,6 +4,9 @@ mod credentials;
 mod gateway;
 mod jwks;
 mod keycloak;
+mod kube;
+mod quantity;
+mod workspaces;
 
 use std::{sync::Arc, time::SystemTime};
 
@@ -16,7 +19,7 @@ use axum::{
     routing::{get, post},
 };
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, sync::OnceCell};
 use tower_http::trace::TraceLayer;
 
 use crate::{
@@ -26,6 +29,7 @@ use crate::{
     gateway::{Gateway, PublishRequest},
     jwks::JwksCache,
     keycloak::Keycloak,
+    workspaces::Workspaces,
 };
 
 /// Baked in at build time by the Dockerfile (`--build-arg APP_VERSION/GIT_COMMIT`).
@@ -43,6 +47,18 @@ pub struct AppState {
     config: Arc<Config>,
     jwks: Arc<JwksCache>,
     gateway: Arc<Gateway>,
+    /// Workspaces (D57), when `CATALYX_WORKSPACES=true`; filled once the database answers.
+    workspaces_cell: Option<Arc<OnceCell<Arc<Workspaces>>>>,
+}
+
+impl AppState {
+    /// The workspaces, if turned on and connected.
+    pub fn workspaces(&self) -> Result<Arc<Workspaces>, &'static str> {
+        match &self.workspaces_cell {
+            None => Err("off"),
+            Some(cell) => cell.get().cloned().ok_or("starting"),
+        }
+    }
 }
 
 #[tokio::main]
@@ -53,6 +69,11 @@ async fn main() -> Result<()> {
                 .unwrap_or_else(|_| "info,tower_http=info".into()),
         )
         .init();
+
+    // `catalyx-api workspaces`: the reconciler (Deployment catalyx-workspaces), not the API.
+    if std::env::args().nth(1).as_deref() == Some("workspaces") {
+        return run_reconciler().await;
+    }
 
     let config = Arc::new(Config::from_env()?);
     tracing::info!(version = APP_VERSION, commit = GIT_COMMIT, env = %config.environment, "starting catalyx-api");
@@ -82,7 +103,33 @@ async fn main() -> Result<()> {
     )?;
     gateway.spawn_refresher();
 
-    let state = AppState { config: config.clone(), jwks, gateway };
+    let workspaces_cell = if workspaces_enabled() {
+        let cell = Arc::new(OnceCell::new());
+        let c = cell.clone();
+        let cfg = config.clone();
+        // The rest of the API serves while the database is not there yet.
+        tokio::spawn(async move {
+            let mut wait = 2;
+            loop {
+                match connect_workspaces(&cfg).await {
+                    Ok(w) => {
+                        let _ = c.set(w);
+                        tracing::info!("workspaces: database and Kubernetes ready");
+                        return;
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = format!("{e:#}"), retry_in = wait, "workspaces not ready");
+                        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                        wait = (wait * 2).min(60);
+                    }
+                }
+            }
+        });
+        Some(cell)
+    } else {
+        None
+    };
+    let state = AppState { config: config.clone(), jwks, gateway, workspaces_cell };
 
     let api = Router::new()
         .route("/api/core/status", get(core_status))
@@ -95,6 +142,7 @@ async fn main() -> Result<()> {
         .route("/api/credentials/{name}", axum::routing::delete(delete_credential))
         .route("/api/credentials/{name}/revoke", post(revoke_credential))
         .route("/api/credentials/{name}/secret", post(rotate_credential))
+        .merge(workspaces::api::routes())
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
@@ -122,6 +170,61 @@ async fn main() -> Result<()> {
         async { axum::serve(health_listener, health).with_graceful_shutdown(shutdown()).await },
         async { axum::serve(xds_listener, xds).with_graceful_shutdown(shutdown()).await },
     )?;
+    Ok(())
+}
+
+fn workspaces_enabled() -> bool {
+    std::env::var("CATALYX_WORKSPACES").is_ok_and(|v| v == "true")
+}
+
+/// Database (migrated), Kubernetes and Keycloak for the workspaces.
+async fn connect_workspaces(config: &Config) -> Result<Arc<Workspaces>> {
+    let secret = config
+        .client_secret
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("CATALYX_API_CLIENT_SECRET is needed for the team groups in Keycloak"))?;
+    let db = workspaces::store::Store::connect(&workspaces::store::DbConfig::from_env()?).await?;
+    Ok(Arc::new(Workspaces {
+        db,
+        kube: kube::Kube::in_cluster()?,
+        keycloak: Arc::new(Keycloak::new(config.keycloak_url.clone(), config.realm.clone(), config.role_client.clone(), secret)),
+        cfg: workspaces::WsConfig::from_env()?,
+    }))
+}
+
+/// The reconciler: health and metrics on the health port, the work loop under a Lease.
+async fn run_reconciler() -> Result<()> {
+    let config = Config::from_env()?;
+    tracing::info!(version = APP_VERSION, commit = GIT_COMMIT, "starting catalyx-workspaces");
+    let ws = loop {
+        match connect_workspaces(&config).await {
+            Ok(w) => break w,
+            Err(e) => {
+                tracing::warn!(error = format!("{e:#}"), "not ready, retrying in 5 s");
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+        }
+    };
+    let metrics = Arc::new(workspaces::reconcile::Metrics::default());
+    let (w2, m2) = (ws.clone(), metrics.clone());
+    let health = Router::new()
+        .route("/healthz", get(|| async { "ok" }))
+        .route(
+            "/readyz",
+            get(move || {
+                let w = w2.clone();
+                async move {
+                    if w.db.ping().await { (StatusCode::OK, "ready") } else { (StatusCode::SERVICE_UNAVAILABLE, "database") }
+                }
+            }),
+        )
+        .route("/metrics", get(move || {
+            let m = m2.clone();
+            async move { m.render().await }
+        }));
+    let listener = TcpListener::bind(config.health_listen).await?;
+    tokio::spawn(workspaces::reconcile::run(ws, metrics));
+    axum::serve(listener, health).with_graceful_shutdown(shutdown()).await?;
     Ok(())
 }
 

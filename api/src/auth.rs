@@ -27,6 +27,9 @@ struct Claims {
     sub: String,
     #[serde(default)]
     preferred_username: Option<String>,
+    /// Kubeflow knows people by their email (kubeflow-userid), so the workspaces need it.
+    #[serde(default)]
+    email: Option<String>,
     #[serde(default)]
     resource_access: HashMap<String, ClientAccess>,
 }
@@ -42,6 +45,7 @@ struct ClientAccess {
 pub struct AuthUser {
     pub subject: String,
     pub username: Option<String>,
+    pub email: Option<String>,
     pub roles: Vec<String>,
 }
 
@@ -100,6 +104,7 @@ impl FromRequestParts<AppState> for AuthUser {
         Ok(AuthUser {
             subject: claims.sub,
             username: claims.preferred_username,
+            email: claims.email,
             roles,
         })
     }
@@ -116,6 +121,8 @@ pub enum ApiError {
     Conflict(String),
     /// A dependency (Keycloak's admin API) failed or is not configured.
     Unavailable(String),
+    /// 409 with a machine code: a workspace limit (`notebooks_per_person`, `quota`, ...).
+    Limit(&'static str, String),
 }
 
 impl IntoResponse for ApiError {
@@ -137,6 +144,11 @@ impl IntoResponse for ApiError {
             ApiError::Denied(m) => message(StatusCode::FORBIDDEN, "forbidden", m),
             ApiError::NotFound(m) => message(StatusCode::NOT_FOUND, "not_found", m),
             ApiError::Conflict(m) => message(StatusCode::CONFLICT, "conflict", m),
+            ApiError::Limit(code, m) => (
+                StatusCode::CONFLICT,
+                Json(json!({ "error": "limit", "code": code, "message": m, "source": "catalyx-api" })),
+            )
+                .into_response(),
             ApiError::Unavailable(m) => {
                 tracing::warn!(reason = %m, "dependency unavailable");
                 message(StatusCode::SERVICE_UNAVAILABLE, "unavailable", m)

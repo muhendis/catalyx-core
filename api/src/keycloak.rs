@@ -1,7 +1,8 @@
 //! Keycloak admin API, called as the API's own service account (client `catalyx-api`, client
-//! credentials). Used only for the gateway: the services published from the app (D42, clients
+//! credentials). Used for the gateway: the services published from the app (D42, clients
 //! `svc-*` and their role `invoke`) and the access tokens that call them (D48, clients `cred-*`
-//! with a service account; programs get their JWTs from Keycloak themselves).
+//! with a service account; programs get their JWTs from Keycloak themselves); and for the
+//! workspaces (D57): the team groups `/teams/<team>/{lead,member,viewer}` and the users in them.
 
 use std::{
     collections::HashMap,
@@ -39,6 +40,25 @@ pub struct KcClient {
 
 fn yes() -> bool {
     true
+}
+
+/// A Keycloak user, as the workspaces read it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct KcUser {
+    pub id: String,
+    pub username: String,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct KcGroup {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub path: String,
 }
 
 /// Keycloak's client attribute for the lifespan of the client's access tokens, in seconds.
@@ -328,4 +348,100 @@ impl Keycloak {
         let user: Value = Self::expect_ok(res, "read user").await?.json().await?;
         Ok(Some(user["enabled"].as_bool().unwrap_or(false)))
     }
+
+    // ------------------------------------------------------------------ workspaces (D57)
+
+    /// A group by its full path, e.g. `/teams/ml/lead`.
+    pub async fn group_by_path(&self, path: &str) -> Result<Option<KcGroup>> {
+        let res = self.call(Method::GET, &format!("/group-by-path{path}"), None).await?;
+        if res.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        Ok(Some(Self::expect_ok(res, "find group").await?.json().await?))
+    }
+
+    /// The id of a group, made when missing: top-level without a parent, else a child of it.
+    pub async fn ensure_group(&self, parent: Option<&KcGroup>, name: &str) -> Result<KcGroup> {
+        let path = match parent {
+            Some(p) => format!("{}/{name}", p.path),
+            None => format!("/{name}"),
+        };
+        if let Some(g) = self.group_by_path(&path).await? {
+            return Ok(g);
+        }
+        let url = match parent {
+            Some(p) => format!("/groups/{}/children", p.id),
+            None => "/groups".to_string(),
+        };
+        let res = self.call(Method::POST, &url, Some(&json!({ "name": name }))).await?;
+        if res.status() != StatusCode::CONFLICT {
+            Self::expect_ok(res, "create group").await?;
+        }
+        self.group_by_path(&path).await?.with_context(|| format!("group {path} was not created"))
+    }
+
+    /// The direct members of a group.
+    pub async fn group_members(&self, group_id: &str) -> Result<Vec<KcUser>> {
+        let path = format!("/groups/{group_id}/members?first=0&max=2000&briefRepresentation=false");
+        Ok(Self::expect_ok(self.call(Method::GET, &path, None).await?, "group members").await?.json().await?)
+    }
+
+    pub async fn add_to_group(&self, user_id: &str, group_id: &str) -> Result<()> {
+        let res = self.call(Method::PUT, &format!("/users/{user_id}/groups/{group_id}"), None).await?;
+        Self::expect_ok(res, "add to group").await.map(|_| ())
+    }
+
+    pub async fn remove_from_group(&self, user_id: &str, group_id: &str) -> Result<()> {
+        let res = self.call(Method::DELETE, &format!("/users/{user_id}/groups/{group_id}"), None).await?;
+        if res.status() == StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+        Self::expect_ok(res, "remove from group").await.map(|_| ())
+    }
+
+    /// A user by exact username.
+    pub async fn user_by_username(&self, username: &str) -> Result<Option<KcUser>> {
+        let q: String = url_query(username);
+        let res = self.call(Method::GET, &format!("/users?username={q}&exact=true"), None).await?;
+        let users: Vec<KcUser> = Self::expect_ok(res, "find user").await?.json().await?;
+        Ok(users.into_iter().find(|u| u.username.eq_ignore_ascii_case(username)))
+    }
+
+    /// A user by exact email.
+    pub async fn user_by_email(&self, email: &str) -> Result<Option<KcUser>> {
+        let q: String = url_query(email);
+        let res = self.call(Method::GET, &format!("/users?email={q}&exact=true"), None).await?;
+        let users: Vec<KcUser> = Self::expect_ok(res, "find user").await?.json().await?;
+        Ok(users.into_iter().find(|u| u.email.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(email))))
+    }
+
+    /// Removes a group and its subgroups (a team whose deletion an admin approved).
+    pub async fn delete_group(&self, group_id: &str) -> Result<()> {
+        let res = self.call(Method::DELETE, &format!("/groups/{group_id}"), None).await?;
+        if res.status() == StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+        Self::expect_ok(res, "delete group").await.map(|_| ())
+    }
+
+    /// A user by id; None when the user no longer exists.
+    pub async fn user(&self, user_id: &str) -> Result<Option<KcUser>> {
+        let res = self.call(Method::GET, &format!("/users/{user_id}"), None).await?;
+        if res.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        Ok(Some(Self::expect_ok(res, "read user").await?.json().await?))
+    }
+}
+
+/// Percent-encodes a query value.
+fn url_query(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
