@@ -222,26 +222,6 @@ export const APPROVAL = {
   ],
 };
 
-export interface Workspace {
-  name: string;
-  tool: "JupyterLab" | "VS Code";
-  project: string;
-  repo: string;
-  resources: string;
-  use: number;
-  tone: Tone;
-  state: string;
-  lastUsed: string;
-  action: string;
-}
-
-export const WORKSPACES: Workspace[] = [
-  { name: "churn-jupyter", tool: "JupyterLab", project: "churn-tahmini", repo: "vf-ai/churn-model · feature/churn-v3 · a3f9c21", resources: "1x H200", use: 72, tone: "ok", state: "Live", lastUsed: "Now", action: "Open" },
-  { name: "fatura-vscode", tool: "VS Code", project: "fatura-nlp", repo: "vf-ai/fatura-nlp · main · 7c1e0b4", resources: "4 CPU, 16 GB", use: 35, tone: "ok", state: "Live", lastUsed: "1 hour ago", action: "Open" },
-  { name: "rag-deneme", tool: "JupyterLab", project: "fatura-nlp", repo: "vf-ai/rag-asistan · release/1.5.0 · e42d9aa", resources: "1x H200", use: 0, tone: "busy", state: "Idle", lastUsed: "6 hours ago", action: "Suspend" },
-  { name: "kampanya-analiz", tool: "JupyterLab", project: "pazarlama-ml", repo: "vf-ai/kampanya-ml · main · 91b2c3d", resources: "8 CPU, 32 GB", use: 0, tone: "idle", state: "Suspended", lastUsed: "3 days ago", action: "Resume" },
-];
-
 export type DeployKind = "Model" | "App" | "Agent" | "MCP server";
 
 export interface Deploy {

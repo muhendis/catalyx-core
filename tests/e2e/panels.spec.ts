@@ -26,7 +26,6 @@ async function expectPreviews(page: Page, screens: [string, string][]) {
 const APP: [string, string][] = [
   ["nav-chat", "chats"],
   ["nav-approvals", "approvals"],
-  ["nav-workspace", "workspaces"],
   ["nav-deploys", "deploys"],
 ];
 
@@ -48,9 +47,14 @@ test("developer lands on Home, works in the app, and has no admin console", asyn
   await expectPreviews(page, APP);
 
   // A preview action responds, but only says that nothing changed.
-  await page.getByTestId("nav-workspace").click();
-  await page.getByRole("button", { name: "New workspace" }).click();
+  await page.getByTestId("nav-chat").click();
+  await page.locator("[data-preview-action]").first().click();
   await expect(page.getByTestId("preview-toast")).toContainText("nothing changed");
+
+  // Workspaces is live (D57): its screen opens, with workspaces on or off in this install.
+  await page.getByTestId("nav-workspace").click();
+  await expect(page.getByTestId("workspaces")).toBeVisible();
+  await expect(page.getByTestId("workspaces").getByTestId("preview-note")).toHaveCount(0);
 });
 
 test("admin works like a developer and switches to the admin console and back", async ({ page }) => {

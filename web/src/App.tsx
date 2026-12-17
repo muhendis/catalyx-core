@@ -53,7 +53,9 @@ import { Card, Centered, PageHead, PreviewToast, ResultView, Skeleton, Stat, Sta
 import { Chats, Home, draftChat } from "./preview/chat";
 import { CHATS, type Chat } from "./preview/data";
 import { HardwareLayer, PlatformAgents, SoftwareLayer } from "./preview/platform";
-import { Approvals, Deploys, Workspaces } from "./preview/work";
+import { Approvals, Deploys } from "./preview/work";
+import { Workspaces } from "./workspaces";
+import { ConsoleWorkspaces, useAwaitingDeletion } from "./console-workspaces";
 
 export function App() {
   const [cfg, setCfg] = useState<RuntimeConfig | null>(null);
@@ -372,7 +374,7 @@ function greeting(): string {
   return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** The screens of the signed-in app. Access tokens, Playground, Admin overview and Connected systems are live; the rest are previews (D38). */
+/** The screens of the signed-in app. Those in LIVE are wired to the API; the rest are previews (D38). */
 type View =
   | "home"
   | "chats"
@@ -385,7 +387,8 @@ type View =
   | "agents"
   | "software"
   | "hardware"
-  | "systems";
+  | "systems"
+  | "wsadmin";
 
 const TITLES: Record<View, string> = {
   home: "Home",
@@ -400,13 +403,14 @@ const TITLES: Record<View, string> = {
   software: "Software layer",
   hardware: "Hardware layer",
   systems: "Connected systems",
+  wsadmin: "Workspaces",
 };
 
 /** The admin console's screens: reached with the Console button, admins only (D40). */
-const CONSOLE: View[] = ["admin", "agents", "software", "hardware", "systems"];
+const CONSOLE: View[] = ["admin", "wsadmin", "agents", "software", "hardware", "systems"];
 
 /** Views wired to the API today; every other view shows sample data. */
-const LIVE: View[] = ["tokens", "playground", "admin", "systems"];
+const LIVE: View[] = ["workspaces", "tokens", "playground", "admin", "wsadmin", "systems"];
 
 function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user: User }) {
   const roles = useMemo(() => rolesFromToken(user.access_token, cfg.roleClient), [user, cfg]);
@@ -453,8 +457,10 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
     setTryKey((k) => k + 1);
     go("playground");
   };
-  const nav = (v: View, testId: string, icon: ReactNode) => (
-    <NavItem testId={testId} icon={icon} active={view === v} onClick={() => go(v)}>
+  // Workspace deletions waiting for an admin (D57): a count on the console's Workspaces item.
+  const awaiting = useAwaitingDeletion(user, inConsole, view);
+  const nav = (v: View, testId: string, icon: ReactNode, badge?: number | null) => (
+    <NavItem testId={testId} icon={icon} active={view === v} onClick={() => go(v)} badge={badge}>
       {TITLES[v]}
     </NavItem>
   );
@@ -479,6 +485,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
             <nav aria-label="Admin console">
               <div className="nav-label">Platform</div>
               {nav("admin", "nav-admin", <ActivityIcon />)}
+              {nav("wsadmin", "nav-console-workspaces", <NotebookIcon />, awaiting)}
               {nav("agents", "nav-platform-agents", <BotIcon />)}
               {nav("software", "nav-software", <LayersIcon />)}
               {nav("hardware", "nav-hardware", <ServerIcon />)}
@@ -596,13 +603,14 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
             <Chats drafts={drafts} selected={chatId} onSelect={setChatId} onNew={newTask} onApprovals={() => go("approvals")} />
           )}
           {hasAccess && view === "approvals" && <Approvals canApprove={isAdmin} onChat={() => openChat("churn")} />}
-          {hasAccess && view === "workspaces" && <Workspaces />}
+          {hasAccess && view === "workspaces" && <Workspaces user={user} />}
           {hasAccess && view === "deploys" && <Deploys onApprovals={() => go("approvals")} />}
           {hasAccess && view === "tokens" && <AccessTokens user={user} isAdmin={isAdmin} onTry={tryToken} />}
           {hasAccess && view === "playground" && (
             <Playground key={tryKey} user={user} initialClient={tryWith ?? undefined} />
           )}
           {isAdmin && view === "admin" && <AdminPanel user={user} cfg={cfg} />}
+          {isAdmin && view === "wsadmin" && <ConsoleWorkspaces user={user} />}
           {isAdmin && view === "agents" && <PlatformAgents />}
           {isAdmin && view === "software" && <SoftwareLayer />}
           {isAdmin && view === "hardware" && <HardwareLayer />}
@@ -728,7 +736,7 @@ function AdminPanel({ user, cfg }: { user: User; cfg: RuntimeConfig }) {
   );
 }
 
-function NavItem(props: { children: ReactNode; icon: ReactNode; testId: string; active?: boolean; onClick: () => void }) {
+function NavItem(props: { children: ReactNode; icon: ReactNode; testId: string; active?: boolean; onClick: () => void; badge?: number | null }) {
   return (
     <button
       className={`nav-item${props.active ? " active" : ""}`}
@@ -738,6 +746,11 @@ function NavItem(props: { children: ReactNode; icon: ReactNode; testId: string; 
     >
       <span className="nav-icon">{props.icon}</span>
       <span className="nav-text">{props.children}</span>
+      {!!props.badge && (
+        <span className="nav-badge" data-testid={`${props.testId}-badge`} aria-label={`${props.badge} waiting`}>
+          {props.badge}
+        </span>
+      )}
     </button>
   );
 }

@@ -1,8 +1,8 @@
-// Approvals, Workspaces and Deploys. Preview: sample rows, and every action is disabled.
+// Approvals and Deploys. Preview: sample rows, and every action is disabled.
 import { Fragment, useState, type ReactNode } from "react";
-import { AlertIcon, ArrowRightIcon, BoxIcon, ChatIcon, ChevronIcon, GitBranchIcon, LayersIcon, MergeIcon, NotebookIcon, PlugIcon, ShieldIcon, WindowIcon } from "../icons";
-import { Meter, PageHead, PreviewButton, PreviewNote, StateDot, StatePill, Tag } from "../ui";
-import { APPROVAL, DEPLOYS, WORKSPACES, type DeployKind } from "./data";
+import { AlertIcon, ArrowRightIcon, BoxIcon, ChatIcon, ChevronIcon, GitBranchIcon, LayersIcon, MergeIcon, PlugIcon, ShieldIcon, WindowIcon } from "../icons";
+import { PageHead, PreviewButton, PreviewNote, StateDot, StatePill, Tag } from "../ui";
+import { APPROVAL, DEPLOYS, type DeployKind } from "./data";
 
 export function Approvals({ canApprove, onChat }: { canApprove: boolean; onChat: () => void }) {
   return (
@@ -72,78 +72,6 @@ export function Approvals({ canApprove, onChat }: { canApprove: boolean; onChat:
           </button>
         </div>
       </article>
-    </section>
-  );
-}
-
-export function Workspaces() {
-  return (
-    <section className="stack" data-testid="workspaces">
-      <PageHead
-        title="Workspaces"
-        text="JupyterLab and VS Code with a GPU or CPUs, opened from chat. Idle ones can be suspended and keep their data."
-        actions={
-          <PreviewButton primary>
-            <NotebookIcon width={15} height={15} /> New workspace
-          </PreviewButton>
-        }
-      />
-      <PreviewNote />
-      <div className="banner banner-idle">
-        <AlertIcon />
-        <span className="min0">
-          <b>rag-deneme has been idle for 6 hours</b> and holds an H200. Suspend it to free the GPU; its data stays.
-        </span>
-        <PreviewButton>Suspend</PreviewButton>
-      </div>
-
-      <div className="tbl-wrap">
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th>Workspace</th>
-              <th>Code</th>
-              <th>Resources</th>
-              <th>Status</th>
-              <th>Last used</th>
-              <th aria-label="Action" />
-            </tr>
-          </thead>
-          <tbody>
-            {WORKSPACES.map((w) => (
-              <tr key={w.name}>
-                <td>
-                  <div className="cell-main">
-                    <span className="kind-icon">{w.tool === "VS Code" ? <WindowIcon /> : <NotebookIcon />}</span>
-                    <div className="min0">
-                      <b>{w.name}</b>
-                      <small>
-                        {w.tool} · {w.project}
-                      </small>
-                    </div>
-                  </div>
-                </td>
-                <td>
-                  <code className="repo">{w.repo}</code>
-                </td>
-                <td>
-                  <div className="res">
-                    <span>{w.resources}</span>
-                    {w.state === "Suspended" ? <span className="muted small">—</span> : <Meter value={w.use} warn={w.use === 0} />}
-                  </div>
-                </td>
-                <td>
-                  <StateDot tone={w.tone}>{w.state}</StateDot>
-                </td>
-                <td className="muted">{w.lastUsed}</td>
-                <td className="cell-action">
-                  <PreviewButton primary={w.action === "Open"}>{w.action}</PreviewButton>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
     </section>
   );
 }

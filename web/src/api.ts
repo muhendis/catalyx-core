@@ -31,8 +31,8 @@ export interface AdminStatus {
   gateway?: { loaded: boolean; published: number; waiting: number; error: string | null };
 }
 
-/** Sends a JSON request to the same-origin API (POST, DELETE). Never throws on HTTP errors. */
-export async function sendApi(method: "POST" | "DELETE", path: string, accessToken: string, body?: unknown): Promise<ApiResult> {
+/** Sends a JSON request to the same-origin API (POST, PUT, DELETE). Never throws on HTTP errors. */
+export async function sendApi(method: "POST" | "PUT" | "DELETE", path: string, accessToken: string, body?: unknown): Promise<ApiResult> {
   const started = performance.now();
   const res = await fetch(path, {
     method,
@@ -114,4 +114,176 @@ export interface TryClient {
   clientId: string;
   clientSecret: string;
   service: string;
+}
+
+// ------------------------------------------------------------------ workspaces (D57, api/src/workspaces)
+
+/** A plan's limits (api/src/workspaces/mod.rs, Limits). CPU and sizes are Kubernetes quantities. */
+export interface WsLimits {
+  notebooksPerPerson: number;
+  runningPerPerson: number;
+  cpuPerNotebook: string;
+  memoryPerNotebook: string;
+  gpuPerNotebook: number;
+  homeSize: string;
+  sharedSize: string;
+  totalCpu: string;
+  totalMemory: string;
+  totalGpu: number;
+  totalNotebooks: number;
+  /** Image keys offered. */
+  images: string[];
+}
+
+/** An exception sets only some limits; the rest come from the plan. */
+export type WsLimitsPatch = Partial<WsLimits>;
+
+/** The workspace's ResourceQuota: Kubernetes' hard limits and what is in use. */
+export interface WsQuota {
+  hard?: Record<string, string>;
+  used?: Record<string, string>;
+}
+
+export interface Workspace {
+  name: string;
+  displayName: string;
+  kind: "personal" | "team";
+  namespace: string;
+  /** The caller's role: owner (personal), lead, member, viewer, or admin (sees every workspace). */
+  role: string;
+  state: "creating" | "ready" | "failed" | "archived" | "deleting" | "deleted";
+  stateReason: string | null;
+  plan: string;
+  kubeflowUrl: string;
+  // Console only
+  owner?: string | null;
+  createdAt?: string;
+  members?: WsMember[];
+  quota?: WsQuota | null;
+  awaitingDeletion?: number;
+}
+
+export interface WsNotebook {
+  name: string;
+  namespace: string;
+  ownerSub: string | null;
+  /** The owner's email. */
+  owner: string | null;
+  kind: "jupyter" | "vscode";
+  image: string;
+  imageKey: string | null;
+  cpu: string | null;
+  memory: string | null;
+  gpu: number;
+  status: "running" | "starting" | "stopping" | "stopped" | "error";
+  message: string | null;
+  url: string;
+  createdAt: string | null;
+  volumes: string[];
+  /** The caller's own notebook (people's list only). */
+  mine?: boolean;
+  /** The workspace (console list only). */
+  workspace?: string;
+}
+
+export interface WsMember {
+  workspaceId: number;
+  personSub: string;
+  username: string;
+  email: string | null;
+  role: "owner" | "lead" | "member" | "viewer";
+  homePvc: string;
+  state: "active" | "left" | "offboarded";
+}
+
+export interface WsImage {
+  key: string;
+  name: string;
+  kind: "jupyter" | "vscode";
+  image: string;
+  enabled: boolean;
+  sort: number;
+}
+
+export interface WsPlan {
+  id: number;
+  name: string;
+  kind: "personal" | "team";
+  limits: WsLimits;
+  updatedAt: string;
+}
+
+export interface WsException {
+  id: number;
+  workspaceId: number;
+  workspace: string;
+  personSub: string | null;
+  personName: string | null;
+  limits: WsLimitsPatch;
+  reason: string;
+  setBy: string;
+  until: string | null;
+  createdAt: string;
+}
+
+export interface WsDeletion {
+  id: number;
+  kind: "workspace" | "home";
+  workspace: string;
+  namespace: string;
+  personName: string | null;
+  /** Why it is on the list: user-disabled, user-deleted, left-team, team-archived, requested. */
+  reason: string;
+  note: string | null;
+  requestedBy: string;
+  requestedAt: string;
+  state: "pending" | "approved" | "deleted" | "kept" | "cancelled";
+  firstApprover: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  decisionReason: string | null;
+  /** The volumes that would be deleted (open requests only). */
+  volumes?: { name: string; size: string }[];
+}
+
+export interface WsSettings {
+  fourEyes: boolean;
+  homeStorageClass: string;
+  sharedStorageClass: string;
+  sharedAccessMode: "ReadWriteOnce" | "ReadWriteMany";
+  quotaOverhead: { cpu: string; memory: string; storage: string; volumes: number };
+}
+
+export interface WsAuditEntry {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  target: string;
+  detail: unknown;
+}
+
+const UNITS: Record<string, number> = {
+  m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15,
+  Ki: 2 ** 10, Mi: 2 ** 20, Gi: 2 ** 30, Ti: 2 ** 40, Pi: 2 ** 50,
+};
+
+/** A Kubernetes quantity as a number (CPU in cores, sizes in bytes); NaN when it is not one. */
+export function quantity(q: string | null | undefined): number {
+  const m = /^([0-9.]+)(m|k|M|G|T|P|Ki|Mi|Gi|Ti|Pi)?$/.exec((q ?? "").trim());
+  if (!m) return NaN;
+  return Number(m[1]) * (m[2] ? UNITS[m[2]] : 1);
+}
+
+/** Bytes for people: 8 GiB, 512 MiB. */
+export function bytesText(n: number): string {
+  if (!Number.isFinite(n)) return "—";
+  if (n >= 2 ** 40) return `${+(n / 2 ** 40).toFixed(1)} TiB`;
+  if (n >= 2 ** 30) return `${+(n / 2 ** 30).toFixed(1)} GiB`;
+  return `${Math.round(n / 2 ** 20)} MiB`;
+}
+
+/** CPU for people: 0.5 CPU, 2 CPU. */
+export function cpuText(n: number): string {
+  return Number.isFinite(n) ? `${+n.toFixed(2)} CPU` : "—";
 }

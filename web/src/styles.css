@@ -567,6 +567,8 @@ nav { display: flex; flex-direction: column; gap: 2px; }
 .nav-item:disabled { cursor: default; color: var(--subtle); }
 .nav-icon { display: inline-grid; place-items: center; }
 .nav-text { flex: 1; }
+/* A count of things waiting for the user (console: workspace deletions to decide). */
+.nav-badge { flex: none; min-width: 20px; padding: 0.05rem 0.4rem; font-size: 0.72rem; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; color: #fff; background: var(--accent); border-radius: 999px; }
 
 .sidebar-footer { margin-top: auto; }
 
@@ -1125,6 +1127,11 @@ button.banner:hover { border-color: var(--busy-dot); }
 .form-grid .span-all { grid-column: 1 / -1; }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 .row-actions { display: flex; justify-content: flex-end; gap: 0.4rem; }
+/* A button row beside fields in the same grid row sits on their baseline. */
+.form-grid > .form-actions:not(.span-all) { align-self: end; min-height: 2.6rem; }
+/* A choice inside a table cell (a member's role, a workspace's plan). */
+.cell-select { font: inherit; font-size: 0.86rem; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.3rem 0.5rem; max-width: 14rem; }
+.cell-select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .nowrap { white-space: nowrap; }
 .snippet { margin: 0.4rem 0 0; padding: 0.6rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-x: auto; white-space: pre; }
 .field select { font: inherit; font-size: 0.92rem; font-weight: 400; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.55rem 0.75rem; }
@@ -1183,6 +1190,7 @@ code.secret-value { white-space: normal; } /* long secrets and URLs wrap; inline
 .icon-btn svg { transition: transform 0.15s; }
 .tbl tr.expanded td { border-bottom-color: transparent; }
 .tbl tr.detail td { background: var(--surface-2); }
+.tbl tr.detail .grid-2 { align-items: start; }
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.25rem; }
 .detail-grid h4 { margin-bottom: 0.5rem; }
 .endpoints, .tools { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
