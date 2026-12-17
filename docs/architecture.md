@@ -288,7 +288,7 @@ and what is different on OpenShift.
 | | |
 | --- | --- |
 | Solves | Decides who may call what: the only place that enforces roles |
-| Runs as | Deployment + Service (port 8080, and 8082 for the gateway's routes and limits); ConfigMap `catalyx-api-config`; Secret key `api-client-secret`; image `<imageRegistry>/catalyx-api:<commit>`. Health checks on port 8081, which is not in the Service and never exposed. With `networkPolicy.enabled`, NetworkPolicy `catalyx-api` lets only gateway pods reach 8082 |
+| Runs as | Deployment + Service (port 8080, and 8082 for the gateway's routes and limits); ConfigMap `catalyx-api-config`; Secret key `api-client-secret`; image `<imageRegistry>/catalyx-api:<commit>`. Health checks and metrics (`/metrics`, D62) on port 8081, which is not in the Service and never exposed. With `networkPolicy.enabled`, NetworkPolicy `catalyx-api` lets only gateway pods reach 8082 |
 | Why this way | Every request is checked here: signature, issuer, audience, expiry, then the role from `resource_access.catalyx-api.roles`. It trusts nothing in front of it, so security is the same whatever ingress a cluster has. Keycloak's keys come from the in-cluster Service, not the public address (no hairpin traffic, no certificate trust needed inside the cluster). The pod reports ready only once it has the keys. Error responses carry `"source":"catalyx-api"`, so a test can tell an API refusal from a proxy's. Small distroless image, read-only root filesystem. The API also keeps the services published from the app, in Keycloak, through its own service account (client `catalyx-api`, client credentials, the realm-management roles to manage clients and users): Keycloak stays the one store for who may call what (D42). The same way it keeps access tokens, as hashes on clients `cred-<name>`, and swaps them for Keycloak JWTs when the gateway asks (D44) |
 | On OpenShift | Nothing different |
 
@@ -310,6 +310,7 @@ Endpoints today:
 | `DELETE /api/credentials/<name>` | `catalyx-developer` (its owner) or `catalyx-admin` | Deletes a revoked or expired one, 5 minutes after its last JWT expired |
 | `POST /v3/discovery:routes`, `/v3/discovery:clusters` (port 8082) | none, gateway pods only | Envoy's routes and service clusters (REST xDS): `gateway.services` plus the approved app services, the access tokens' limits and the revoked or ended ones |
 | `GET /healthz`, `GET /readyz` (port 8081) | none | Liveness; readiness (ready once the keys are loaded) |
+| `GET /metrics` (port 8081) | none | Prometheus: requests by route, method and status, durations, version (D62) |
 | `/api/v1/workspaces…`, `/api/v1/images` | `catalyx-developer` | With `workspaces.enabled` (D57): the caller's workspaces, notebooks, limits, members, deletion requests ([workspaces.md](workspaces.md#api-v1)) |
 | `/api/v1/admin/…` | `catalyx-admin` | Plans, images, exceptions, settings, teams, every notebook, the Awaiting deletion list, the audit trail |
 
@@ -336,7 +337,7 @@ Endpoints today:
 | | |
 | --- | --- |
 | Solves | Something real to call through the gateway from the first install: try tokens, access tokens and the Playground |
-| Runs as | Deployment + Service `catalyx-hello` (port 8080), the `catalyx-api` image with command `/usr/local/bin/catalyx-hello`; health on port 8081, not in the Service. Published as `hello` in `gateway.services`; `gateway.hello.enabled: false` removes it. With `networkPolicy.enabled`, NetworkPolicy `catalyx-hello` lets only gateway pods reach 8080 |
+| Runs as | Deployment + Service `catalyx-hello` (port 8080), the `catalyx-api` image with command `/usr/local/bin/catalyx-hello`; health and metrics on port 8081, not in the Service. Published as `hello` in `gateway.services`; `gateway.hello.enabled: false` removes it. With `networkPolicy.enabled`, NetworkPolicy `catalyx-hello` lets only gateway pods reach 8080 |
 | Why this way | It checks the token itself (issuer, audience `svc-hello`, expiry) as every published service should, with the API's key cache. No image of its own to build, scan and pin |
 | On OpenShift | Nothing different |
 

@@ -30,7 +30,7 @@ neither scraped nor collected. Istio's proxy logs are left out (`logs.excludePat
 | How full each volume is (Postgres, homes, team volumes, Loki, Prometheus) | The kubelets (`kubelet_volume_stats_*`) |
 | Pods, restarts, deployments, jobs, PVCs | kube-state-metrics |
 | Nodes | node-exporter |
-| Keycloak, the API gateway (Envoy), the workspaces reconciler, Loki, Grafana, Fluent Bit, Prometheus, Istio's proxies in Kubeflow | Pods with the annotations `prometheus.io/scrape`, `port`, `path` (charts/catalyx sets them) |
+| The API and hello (requests by route and status, durations, D62), Keycloak, the API gateway (Envoy), the workspaces reconciler, Loki, Grafana, Fluent Bit, Prometheus, Istio's proxies in Kubeflow | Pods with the annotations `prometheus.io/scrape`, `port`, `path` (charts/catalyx sets them) |
 
 | Logs | Fields |
 | --- | --- |
@@ -76,7 +76,7 @@ Grafana is not kept):
 
 | Dashboard | Shows |
 | --- | --- |
-| Catalyx platform | API requests by status, refusals and server errors, the slowest routes, sign-ins (Keycloak events, failures included), the gateway per service, workspaces by state and awaiting deletion, the reconciler, targets that cannot be scraped, the audit trail |
+| Catalyx platform | API requests by status and the slowest routes (Prometheus), refusals by reason (logs), sign-ins (Keycloak events, failures included), the gateway per service, workspaces by state and awaiting deletion, the reconciler, targets that cannot be scraped, the audit trail |
 | Catalyx resources | Per namespace: CPU, memory, restarts, volumes' fill, pods not running; the nodes' CPU, memory and disks |
 | Catalyx logs | Every line of a namespace and app, with a text box: paste the *reference* from an error message (the request id, D58) to find that request |
 
@@ -89,7 +89,8 @@ In *Explore*, LogQL for example:
 {namespace=~"ai-platform-poc-u-.+"}                     # every personal workspace
 ```
 
-Alerts (Grafana *Alerting*, from Prometheus): a target down for 10 minutes, a container restarting, a pod not
+Alerts (Grafana *Alerting*, from Prometheus): the API answering more than 5% server errors (and more than
+3 in 5 minutes) for 10 minutes, a target down for 10 minutes, a container restarting, a pod not
 running, a volume or a node's disk over 90%, a node short of memory, the workspaces reconciler stalled or a
 workspace failing, Fluent Bit unable to deliver (to Loki or the SIEM), the nightly PostgreSQL backup not
 done (a run failed, never succeeded, or did not start; any schedule). There is no Alertmanager yet: nobody is paged.
@@ -178,7 +179,9 @@ fields; a request id is found; every Loki panel of the dashboards returns data t
 receiver over TLS (certificate from a test company CA) gets the same 7 lines as RFC 5424 syslog with the
 right header and the line as written, and nothing of the other namespace or Istio. The alert rules are
 unit-tested with `promtool test rules` (`tests/observability/rules-test.yaml`: the backup alert fires
-for a failed, never successful or missed run, not for a good or suspended one). Prometheus's
+for a failed, never successful or missed run, not for a good or suspended one; the API alert for many
+server errors, not for a few or at a quiet hour), and every Prometheus query of the dashboards is parsed
+by promtool. Prometheus's
 configuration and rules pass `promtool`, Loki's `-verify-config`, Fluent Bit's `--dry-run`. Not tested here:
 scraping real kubelets and pods, node-exporter on a node, the Keycloak sign-in: `helm test` and a first look
 on the cluster do that.

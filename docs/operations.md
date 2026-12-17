@@ -191,7 +191,11 @@ Keycloak serves Prometheus metrics on its management port: Service `catalyx-keyc
 port `management` (9000), path `/metrics` (cluster-internal, never routed). The API gateway serves Envoy's
 metrics at `/stats/prometheus` on port 8081 of each pod (requests, status codes, rate-limited and
 authorization counts per route). The workspaces reconciler serves its own at `/metrics` on port 8081 of
-`catalyx-workspaces` pods (below). Each of these pods carries the annotations `prometheus.io/scrape`,
+`catalyx-workspaces` pods (below). The API and the sample app hello serve theirs at `/metrics` on port
+8081 (D62): `catalyx_http_requests_total` (by `route` template, `method`, `status`),
+`catalyx_http_request_duration_seconds` (a histogram by route and method) and, on the API,
+`catalyx_build_info` (version and commit). An unknown path counts as route `unmatched`, an unusual method as
+`other`, so a caller cannot add labels. Each of these pods carries the annotations `prometheus.io/scrape`,
 `prometheus.io/port` and `prometheus.io/path`; `charts/catalyx-observability` scrapes them (D59,
 [observability.md](observability.md)), and so can any Prometheus that reads them. The chart ships no
 ServiceMonitor (no CRDs).

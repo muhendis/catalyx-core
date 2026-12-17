@@ -90,7 +90,7 @@ Web: `cd web && npm run build`. Chart: `helm lint charts/catalyx --set hosts.app
   `groups` claim, secrets `kubeflow-client-secret` / `litellm-client-secret` / `grafana-client-secret`);
   unset removes the client.
 - **Issuer = public identity URL; JWKS from the in-cluster Service** `catalyx-keycloak:8080`.
-- **API health on port 8081**, not in the Service, never routed. The gateway does the same (`/ready`, metrics on 8081; Envoy admin on 127.0.0.1 only).
+- **API health and metrics on port 8081** (`/metrics`: requests by route, method, status, D62), not in the Service, never routed. The gateway does the same (`/ready`, metrics on 8081; Envoy admin on 127.0.0.1 only).
 - **API gateway = Envoy in our namespace (D41)**, no Istio/kgateway/CRDs. Services at `/gateway/<name>/`; Envoy checks
   token + the service's audience (Keycloak client `<name>` with role `invoke`) + rate limit, forwards the token. Its
   own answers carry `"source":"catalyx-gateway"`. The acceptance tests publish their own services through the API (`acc-*`) and remove them; no test services in the chart.
