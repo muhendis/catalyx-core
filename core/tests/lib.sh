@@ -11,7 +11,7 @@ ID_URL="$(info identityUrl)"
 ENVIRONMENT="$(info environment)"
 CATALYX_TEST_PASSWORD="$(kubectl -n "$NAMESPACE" get secret "$(info secretName)" -o jsonpath='{.data.test-password}' | base64 -d)"
 
-# CA for self-signed setups: CA_CERT if given, else the K3s ingress CA if present.
+# CA for a private certificate: CA_CERT if given, else ca.crt of Secret catalyx-ingress-tls if present.
 if [ -z "${CA_CERT:-}" ]; then
   ca="$(kubectl -n "$NAMESPACE" get secret catalyx-ingress-tls -o jsonpath='{.data.ca\.crt}' 2>/dev/null | base64 -d)"
   if [ -n "$ca" ]; then CA_CERT="$(mktemp)"; printf '%s\n' "$ca" >"$CA_CERT"; fi

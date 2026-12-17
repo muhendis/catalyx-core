@@ -1,11 +1,11 @@
 # Pinned versions
 
-Latest stable on 2026-12-14. Infrastructure pins live in `dev/infra-k3s.sh`; image tags in `core/chart/values.yaml`.
+Latest stable on 2026-12-14. Image tags are in each chart's `values.yaml`.
 
 | Component | Version | Where |
 |---|---|---|
-| K3s (laptop) | v1.35.11+k3s1 | installed |
-| Traefik (official chart, K3s ingress controller) | chart 43.3.0, Traefik v3.8.2 | `dev/infra-k3s.sh` |
+| OpenShift (test cluster) | 4.18 (Kubernetes 1.31), never upgraded | the cluster |
+| K3s (tests in containers only) | v1.31.4-k3s1 (`docker.io/rancher/k3s`) | `tests/network-policies.sh`, `addons/kubeflow/tests/uninstall.sh` |
 | Keycloak | 26.8.2 (`quay.io/keycloak/keycloak`) | `values.yaml` `keycloak.image` |
 | PostgreSQL | 17.12 (`docker.io/library/postgres`) | `values.yaml` `postgres.image` (and `addons/litellm/chart`) |
 | LiteLLM | v1.113.5 (`ghcr.io/berriai/litellm`, latest on 2026-12-16) | `addons/litellm/chart/values.yaml` `litellm.image` |
@@ -20,7 +20,7 @@ Latest stable on 2026-12-14. Infrastructure pins live in `dev/infra-k3s.sh`; ima
 | React / Vite / TypeScript / oidc-client-ts | 19.3 / 8.4 / 7.0 / 3.5 | `core/web/package.json` |
 | Inter font (`@fontsource-variable/inter`, OFL) | 5.3.0 | `core/web/package.json` |
 | Playwright | 1.66.0 | `core/tests/e2e/package.json` |
-| Helm (laptop) | v4.3.3 | installed |
+| Helm (the machine that installs) | v4.3.3 | installed |
 | Kubeflow (manifests) | v1.10.2 (Pipelines 2.5.0, notebooks and dashboard v1.10.0) | `addons/kubeflow/install.sh` `UPSTREAM_REF` |
 | Prometheus | v3.17.0 (`quay.io/prometheus/prometheus`) | `addons/observability/chart/values.yaml` `prometheus.image` (D59) |
 | Loki | 3.7.11 (`docker.io/grafana/loki`) | `addons/observability/chart` `loki.image` |

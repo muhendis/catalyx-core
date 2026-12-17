@@ -1,4 +1,4 @@
-# Catalyx: the one values file for every cluster (K3s, Kubernetes, OpenShift).
+# Catalyx: the one values file for every cluster (OpenShift, any Kubernetes).
 # Every key is checked by values.schema.json at install time. Only the cluster's own
 # hostnames and image registry come from the install command:
 #
@@ -30,7 +30,7 @@ ingress:
   className: ""              # "" = the cluster's default IngressClass
   tlsSecret: ""              # "" = the controller's default certificate (wildcard, router cert)
   # Secret in this namespace whose key ca.crt is the private CA that signed the app's certificate
-  # (the cert-manager convention; K3s: dev/infra-k3s.sh). The app offers that one key for
+  # (the cert-manager convention). The app offers that one key for
   # download at /ca.crt, next to the Playground's curl, so programs can trust the address. Nothing
   # else of the Secret is mounted. A Secret or key that does not exist offers nothing (a public
   # certificate needs no CA file); "" never offers one.
@@ -40,8 +40,8 @@ ingress:
 
 # Registry of the api and web images on this cluster; set it in the install command, like hosts.
 # The images are <imageRegistry>/<api.image> and <imageRegistry>/<web.image>, e.g.
-#   laptop:    localhost:5000/catalyx-core                               (core/scripts/build.sh)
 #   OpenShift: image-registry.openshift-image-registry.svc:5000/ai-platform-poc   (core/scripts/build-openshift.sh)
+#   elsewhere: the registry core/scripts/build.sh pushed to (REGISTRY)
 imageRegistry: ""
 
 # ---------------------------------------------------------------- components
@@ -171,7 +171,7 @@ metrics:
 # existingSecret; it must hold database-password, keycloak-admin-password,
 # keycloak-bootstrap-password, api-client-secret, with testUsers test-password, with workspaces
 # catalyx-database-password and with hosts.kubeflow/litellm/grafana <name>-client-secret. Without existingSecret the
-# chart writes the static defaults below to Secret catalyx-secrets (laptop, POC).
+# chart writes the static defaults below to Secret catalyx-secrets (POC).
 # Postgres and Keycloak take a password at first install; to change one later: docs/operations.md.
 passwords:
   existingSecret: ""

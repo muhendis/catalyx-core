@@ -752,7 +752,7 @@ files (hostPath), so a cluster admin installs it (D59).
 | No pod sets a fixed user ID. The web, API, Keycloak and job pods also run non-root, without privilege escalation, with all Linux capabilities dropped and the default seccomp profile. PostgreSQL and its backup job use the official image unchanged and set no user: on Kubernetes they start as root; PostgreSQL then switches to its own `postgres` user, and the backup job has all capabilities dropped | OpenShift's default `restricted-v2` SCC accepts the same spec it runs on Kubernetes (there every pod gets an assigned non-root user ID); a fixed UID would be rejected |
 | No pod mounts a service account token, except the API and the reconciler with `workspaces.enabled` | Only they talk to the Kubernetes API (D57), each with its own ServiceAccount and only the rights it uses |
 | Fixed names `catalyx-*`, one install per namespace | Scripts, tests and the realm can rely on them |
-| Data only on PVCs from the cluster's default StorageClass; no hostPath, no node directories | Runs the same on a laptop and in a data center; the PVCs survive uninstall |
+| Data only on PVCs from the cluster's default StorageClass; no hostPath, no node directories | Runs the same on any cluster; the PVCs survive uninstall |
 | Settings in ConfigMaps, passwords in Secrets, checksums on pods | Same images everywhere; changes roll out by themselves |
 | Readiness and liveness checks on every long-running pod; Keycloak also has a startup check | Traffic goes only to pods that are ready; stuck pods restart; a slow Keycloak start is not mistaken for a hang |
 | With `replicas` > 1: a PodDisruptionBudget and spreading over nodes | Node maintenance never takes a component fully down |
@@ -789,12 +789,12 @@ are [in its section](#litellm-the-model-gateway), Kubeflow's [in its own](#kubef
 
 Some things belong to the cluster, not the application, and are deliberately not in the charts:
 
-| Piece | K3s on the dev laptop | OpenShift |
-| --- | --- | --- |
-| Ingress controller | Traefik from its official chart, installed by [`dev/infra-k3s.sh`](../dev/infra-k3s.sh) as the default IngressClass, HTTP → HTTPS | The OpenShift router |
-| TLS certificate | Wildcard `*.<laptop-ip>.sslip.io` from a local CA (Secret `catalyx-ingress-tls`, with the CA in key `ca.crt`, which the app offers at `/ca.crt`), Traefik's default certificate | The router's wildcard certificate |
-| Image registry and builds | Dev registry container `catalyx-registry` on `127.0.0.1:5000`; `core/scripts/build.sh` builds with Docker | The internal registry; `core/scripts/build-openshift.sh` builds with OpenShift Builds (ImageStream + BuildConfig per image) |
-| Off-cluster backup copies | Not set up | The platform's backup tool |
-| Istio (Kubeflow only) | Not used | The cluster's own upstream Istio 1.19.4 (IstioOperator, `istio-system`, CNI through Multus). Kubeflow adds its own gateway in `kubeflow` and changes nothing in `istio-system` or the mesh configuration (D54) |
-| cert-manager (Kubeflow only) | Not used | The cluster's own, in `cert-manager`: it issues the certificates of Kubeflow's two webhooks |
-| GPUs (Kubeflow only) | Not used | The node's NVIDIA GPUs (3 on the test cluster), offered as `nvidia.com/gpu`: a notebook asks for them in its form |
+| Piece | OpenShift |
+| --- | --- |
+| Ingress controller | The OpenShift router (any other Kubernetes: its default IngressClass) |
+| TLS certificate | The router's wildcard certificate. With a private CA, a Secret with its `ca.crt` named in `ingress.caSecret` lets the app offer it at `/ca.crt` |
+| Image registry and builds | The internal registry; `core/scripts/build-openshift.sh` builds with OpenShift Builds (ImageStream + BuildConfig per image). Elsewhere: `core/scripts/build.sh` with Docker and a registry |
+| Off-cluster backup copies | The platform's backup tool |
+| Istio (Kubeflow only) | The cluster's own upstream Istio 1.19.4 (IstioOperator, `istio-system`, CNI through Multus). Kubeflow adds its own gateway in `kubeflow` and changes nothing in `istio-system` or the mesh configuration (D54) |
+| cert-manager (Kubeflow only) | The cluster's own, in `cert-manager`: it issues the certificates of Kubeflow's two webhooks |
+| GPUs (Kubeflow only) | The node's NVIDIA GPUs (3 on the test cluster), offered as `nvidia.com/gpu`: a notebook asks for them in its form |

@@ -232,7 +232,7 @@ the same, so a new cluster starts exactly like the old ones.
 Two examples of what this covers: a new role (above), and a new app address, which needs the client
 `catalyx-web`'s *Valid redirect URIs* and *Valid post logout redirect URIs* set to `https://<new app address>/*`.
 
-A realm imported before 2026-12-15 also needs what came with the API gateway (the laptop's realm was changed
+A realm imported before 2026-12-15 also needs what came with the API gateway (the first realms were changed
 this way):
 
 | Change | Decision |

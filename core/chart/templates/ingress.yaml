@@ -1,6 +1,6 @@
 {{- /*
 Standard Kubernetes Ingress, the same on every cluster: the cluster's ingress controller serves
-it (K3s/Kubernetes), and on OpenShift the router turns it into an edge Route. Without tlsSecret
+it, and on OpenShift the router turns it into an edge Route. Without tlsSecret
 the controller's default certificate is used ("tls: [{}]" is OpenShift's documented form).
 */ -}}
 {{- $tls := ternary (list (dict "hosts" (list .Values.hosts.identity .Values.hosts.app) "secretName" .Values.ingress.tlsSecret)) (list dict) (ne .Values.ingress.tlsSecret "") -}}

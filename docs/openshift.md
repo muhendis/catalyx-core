@@ -43,7 +43,7 @@ cluster; only the addresses and the image registry come from the install command
 router certificate (D32). Namespace-admin is enough: no CRDs, no cluster objects, no fixed UIDs. The general
 install guide is [install.md](install.md).
 
-The API and web images are built **inside OpenShift** from the same Dockerfiles as on the laptop
+The API and web images are built **inside OpenShift** from the repository's Dockerfiles
 (`core/scripts/build-openshift.sh`, D35). Keycloak and PostgreSQL use their official public images.
 
 ### 1. Log in
@@ -63,7 +63,7 @@ On a machine that also runs a local cluster, give OpenShift its own file (`KUBEC
 core/scripts/build-openshift.sh
 ```
 
-It does on OpenShift what `core/scripts/build.sh` does on the laptop:
+It does inside OpenShift what `core/scripts/build.sh` does with Docker and a registry:
 
 | Step | How |
 | --- | --- |
@@ -71,7 +71,7 @@ It does on OpenShift what `core/scripts/build.sh` does on the laptop:
 | Build objects | Creates or updates, per image, an ImageStream and a BuildConfig `catalyx-api` / `catalyx-web` (Docker strategy, binary source) |
 | Source | `git archive` of the committed `core/api/` and `core/web/` folders is uploaded, so each image matches a commit exactly |
 | Build | OpenShift builds the image with the repository's Dockerfile and the same build args (`APP_VERSION`, `GIT_COMMIT`); the log streams to your terminal |
-| Result | The image goes to OpenShift's internal registry, tagged `latest` and with the commit: `image-registry.openshift-image-registry.svc:5000/ai-platform-poc/catalyx-api:<commit>`. `values.yaml` gets `catalyx-api:<commit>`, the same line the laptop's build writes |
+| Result | The image goes to OpenShift's internal registry, tagged `latest` and with the commit: `image-registry.openshift-image-registry.svc:5000/ai-platform-poc/catalyx-api:<commit>`. `values.yaml` gets `catalyx-api:<commit>`, the same line `core/scripts/build.sh` writes |
 
 Then commit `values.yaml`. Pods in the same namespace pull from the internal registry without a pull secret.
 The script prints the registry to give the install command.
@@ -167,15 +167,13 @@ What changes for a platform installed before 2026-12-17. Nothing is deleted with
    rm -r platform
    ```
 
-## Laptop and OpenShift share one values.yaml
+## One values.yaml for every cluster
 
-`values.yaml` holds only the image names and the commit (`catalyx-api:<commit>`), never a registry. Both build
-scripts write the same line for the same commit, so one `values.yaml` serves both clusters. Each install names
-its own registry: `localhost:5000/catalyx-core` on the laptop (the Makefile does it), the internal registry on
-OpenShift (D36). Build the commit on each cluster you install it on.
+`values.yaml` holds only the image names and the commit (`catalyx-api:<commit>`), never a registry, so the same
+file serves every cluster; each install names its own registry with `--set imageRegistry` (D36). Today each
+cluster builds the commit into its own internal registry.
 
-The two builds come from the same commit and Dockerfiles but are separate builds. When there are several
-production clusters (test, then prod), use one registry that every cluster can reach (Docker Hub or the company
+When there are several clusters (test, then prod), use one registry that every cluster can reach (the company
 registry, D11), so prod runs exactly the image that was tested: build once with
-`REGISTRY=<registry>/<account> core/scripts/build.sh`, add a pull secret to `imagePullSecrets`, and install every
-cluster with `--set imageRegistry=<registry>/<account>`.
+`REGISTRY=<registry>/<path> core/scripts/build.sh`, add a pull secret to `imagePullSecrets`, and install every
+cluster with `--set imageRegistry=<registry>/<path>`.

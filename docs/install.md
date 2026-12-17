@@ -1,7 +1,7 @@
 # Install
 
 How to install, check, upgrade and remove Catalyx Core on a cluster. The same chart and the same settings
-file (`core/chart/values.yaml`) work on K3s, any Kubernetes and OpenShift. The only things you give
+file (`core/chart/values.yaml`) work on OpenShift and any other Kubernetes. The only things you give
 per cluster are its two web addresses and the registry its API and web images are in.
 
 - What gets installed and why: [architecture.md](architecture.md)
@@ -25,20 +25,20 @@ The namespace is `ai-platform-poc`.
 
 The chart installs the application. The cluster provides the basics around it, set up once per cluster:
 
-| The cluster needs | K3s on the dev laptop | OpenShift | Any other Kubernetes |
-| --- | --- | --- | --- |
-| The namespace `ai-platform-poc` | `make platform` creates it | An existing project; namespace-admin rights are enough | Create it |
-| An ingress controller (the default IngressClass) with a TLS certificate for your addresses | `make platform` installs Traefik with a wildcard certificate | Already there: the OpenShift router and its certificate | Yours. No default certificate? Put a TLS Secret's name in `ingress.tlsSecret` |
-| DNS for the two addresses | Nothing to do: `sslip.io` | Nothing to do: `*.apps.<cluster>` | Point both names at the ingress controller |
-| Disk space (a default StorageClass) | Built in (`local-path`) | Built in | Built in, or set `postgres.storage.className` |
-| Images it can pull | The dev registry `localhost:5000` (`make build`) | Its internal registry (`core/scripts/build-openshift.sh` builds there), or a registry it can reach | A registry it can reach, and a pull secret in `imagePullSecrets` |
+| The cluster needs | OpenShift | Any other Kubernetes |
+| --- | --- | --- |
+| The namespace `ai-platform-poc` | An existing project; namespace-admin rights are enough | Create it |
+| An ingress controller (the default IngressClass) with a TLS certificate for your addresses | Already there: the OpenShift router and its certificate | Yours. No default certificate? Put a TLS Secret's name in `ingress.tlsSecret` |
+| DNS for the two addresses | Nothing to do: `*.apps.<cluster>` | Point both names at the ingress controller |
+| Disk space (a default StorageClass) | Built in | Built in, or set `postgres.storage.className` |
+| Images it can pull | Its internal registry (`core/scripts/build-openshift.sh` builds there), or a registry it can reach | A registry it can reach, and a pull secret in `imagePullSecrets` |
 
 The chart needs no cluster-admin rights: it creates no CRDs, no cluster roles and no cluster-wide objects.
 
 Its NetworkPolicies (D65) refuse every incoming connection that is not written down, and open the public
 port 8080 and the health and metrics ports from anywhere. They work on any network plugin that enforces
-NetworkPolicy and lets a pod's own node reach it (the Kubernetes rule; OpenShift's OVN-Kubernetes and K3s
-do). On a cluster without such a plugin they have no effect.
+NetworkPolicy and lets a pod's own node reach it (the Kubernetes rule; OpenShift's OVN-Kubernetes
+does). On a cluster without such a plugin they have no effect.
 
 Catalyx is the core of a larger platform: LiteLLM, observability and Kubeflow are add-ons, each in its own
 namespace with its own install. The order: [openshift.md](openshift.md#the-whole-platform-in-order).
@@ -55,13 +55,11 @@ namespace with its own install. The order: [openshift.md](openshift.md#the-whole
 
 | Cluster | App address | Identity address |
 | --- | --- | --- |
-| K3s on the dev laptop | `catalyx.192.168.1.107.sslip.io` | `id.192.168.1.107.sslip.io` |
 | OpenShift | `catalyx-ai-platform-poc.<apps-domain>` | `id-ai-platform-poc.<apps-domain>` |
-
-Kubeflow and LiteLLM: `kubeflow.192.168.1.107.sslip.io` and `litellm.192.168.1.107.sslip.io` on the laptop
-(`make deploy` sets them), `kubeflow-ai-platform-poc.<apps-domain>` and `litellm-ai-platform-poc.<apps-domain>`
-on OpenShift.
 | Any other Kubernetes | Any name that reaches your ingress | Any name that reaches your ingress |
+
+Kubeflow, LiteLLM and Grafana on OpenShift: `kubeflow-ai-platform-poc.<apps-domain>`,
+`litellm-ai-platform-poc.<apps-domain>` and `grafana-ai-platform-poc.<apps-domain>`.
 
 On OpenShift the apps domain comes from `oc get ingresses.config cluster -o jsonpath='{.spec.domain}'`.
 
@@ -71,7 +69,6 @@ The image registry (`imageRegistry`) is where this cluster pulls the API and web
 
 | Cluster | Image registry | Images built by |
 | --- | --- | --- |
-| K3s on the dev laptop | `localhost:5000/catalyx-core` | `make build` (`core/scripts/build.sh`) |
 | OpenShift | `image-registry.openshift-image-registry.svc:5000/ai-platform-poc` (its internal registry) | `core/scripts/build-openshift.sh` ([openshift.md](openshift.md)) |
 | Any other Kubernetes | A registry it can reach, with a pull secret in `imagePullSecrets` | `REGISTRY=<registry> core/scripts/build.sh` |
 
@@ -127,19 +124,6 @@ sample app through the gateway and should answer `hello world`. With `testUsers=
 can run too ([development.md](development.md#tests)).
 
 ## Examples
-
-**K3s on the dev laptop.** One command does everything:
-
-```bash
-sudo systemctl start k3s
-make up      # prepare the cluster, start the registry, build the images, install, run the API tests
-make e2e     # browser tests
-```
-
-`make deploy` alone runs only the install command (with `testUsers=true`). The browser needs to trust the
-laptop's own certificate authority, stored in Secret `catalyx-ingress-tls` (key `ca.crt`); once it does, the
-Playground offers the same file for programs (`/ca.crt`). If the laptop's
-IP address changes, change `DOMAIN` in the [Makefile](../Makefile) and run `make platform deploy`.
 
 **OpenShift.** After `oc login` ([openshift.md](openshift.md) has every step):
 
@@ -215,7 +199,7 @@ install starts.
 ## Before production
 
 - [ ] Passwords from your own Secret (`passwords.existingSecret`). The built-in defaults are in Git and only
-      meant for laptops and trials.
+      meant for trials.
 - [ ] Test users off (the default; just don't add `testUsers=true`).
 - [ ] The `catalyx-admins` group holds only the people who should grant permissions (they can assign any
       realm role in this MVP: [access.md](access.md#mvp-limit)).

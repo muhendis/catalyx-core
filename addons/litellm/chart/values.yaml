@@ -31,7 +31,7 @@ ingress:
 
 # Passwords live only in a Secret. Production names its own Secret here (keys: master-key,
 # ui-password, database-password, sso-client-secret); otherwise the chart writes the static defaults below to
-# catalyx-litellm-secrets (laptop/POC, like core/chart).
+# catalyx-litellm-secrets (POC, like core/chart).
 passwords:
   existingSecret: ""
   masterKey: sk-catalyx-litellm-poc        # LiteLLM's admin key; must start with "sk-"

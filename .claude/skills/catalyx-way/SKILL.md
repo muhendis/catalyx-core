@@ -1,12 +1,13 @@
 ---
 name: catalyx-way
-description: How changes are made in Catalyx Core (Helm chart, Rust API, React web UI, Keycloak realm, scripts, docs) and how they are proven before they count as done. Use it for any change in this repository, small or large, and whenever the owner asks to add a setting or value, a role or permission, a page or screen, a template, an install step, to deploy or test on K3s or OpenShift, to fix something that "looks broken", or to write up a decision. Also use it before answering "is it done / does it work", because done here means built, deployed, tested and documented, not just edited.
+description: How changes are made in Catalyx Core (Helm chart, Rust API, React web UI, Keycloak realm, scripts, docs) and how they are proven before they count as done. Use it for any change in this repository, small or large, and whenever the owner asks to add a setting or value, a role or permission, a page or screen, a template, an install step, to deploy or test on OpenShift, to fix something that "looks broken", or to write up a decision. Also use it before answering "is it done / does it work", because done here means built, deployed, tested and documented, not just edited.
 ---
 
 # The Catalyx way of working
 
-Catalyx Core is one Helm chart, a Rust/axum API, a React web app and Keycloak, installed the same way on a
-laptop K3s and on production Kubernetes/OpenShift. The owner reviews results, not diffs, and shares the docs
+Catalyx Core is one Helm chart, a Rust/axum API, a React web app and Keycloak, installed the same way on
+OpenShift and any Kubernetes, with add-ons (LiteLLM, observability, Kubeflow) in their own namespaces. The one
+cluster is the owner's OpenShift test cluster. The owner reviews results, not diffs, and shares the docs
 with others, so the way of working is built around three things: **decide like production**, **change
 nothing by surprise**, and **prove every claim**.
 
@@ -16,8 +17,8 @@ that touches architecture.
 
 ## 1. Decide like production
 
-- **One answer for every cluster.** The same chart and the same `values.yaml` run on the laptop and in
-  production. Never add "on K3s do X, on OpenShift do Y", environment files, auto-detection or computed values.
+- **One answer for every cluster.** The same chart and the same `values.yaml` run on the test cluster and in
+  production. Never add "on this cluster do X, on that one do Y", environment files, auto-detection or computed values.
   The only per-cluster inputs are `hosts.*`, `imageRegistry` (and `testUsers=true` on test clusters), given
   with `--set`. If a design seems to need a per-environment branch, look for the standard Kubernetes mechanism
   that works everywhere (an Ingress the cluster's default IngressClass serves, a default StorageClass, a
@@ -38,12 +39,13 @@ that touches architecture.
 The owner works on a live cluster. Two slips in the past (a "harmless" `make` call that ran `make up`, doc
 claims that were not true) are why this section exists.
 
-- Before running a command, know what it can trigger: default make targets, Helm hooks, `--wait` installs,
-  registry pushes. Use the read-only form to look: `make -n <target>`, `helm template`, `helm lint`,
+- Before running a command, know what it can trigger: Helm hooks, `--wait` installs, registry pushes, a
+  script's default mode. Use the read-only form to look: `helm template`, `helm lint`, a script's `plan`,
   `kubectl ... --dry-run=server`, `git diff`.
-- Cluster targets: K3s uses `KUBECONFIG=$HOME/.kube/config`. **Never run anything against OpenShift**
-  (`~/.kube/openshift`) unless the owner has just logged in (`oc login`) and asked for it.
-- Do not push images to Docker Hub. The dev registry is `localhost:5000/catalyx-core`.
+- **Never run anything against OpenShift.** The owner runs every cluster step (`oc`, `helm`, the build, the
+  tests) with `KUBECONFIG=~/.kube/config`; hand them the exact commands, a prompt, watch or delete on its own
+  line. Tests that need a cluster here run in throwaway containers (K3s, a bare API server).
+- Do not push images to Docker Hub. Images are built inside OpenShift (`core/scripts/build-openshift.sh`).
 - No credentials in Git, except the static defaults the owner chose for `values.yaml`. If the owner pastes a
   password (sudo, cluster), use it only for that command; never write it to a file, a commit or memory.
 - Destructive or outward-facing steps (deleting a PVC or namespace, dropping a realm, force-push, anything
@@ -135,21 +137,24 @@ Nothing is "done" until it has gone through this loop. Report the numbers, not "
 1. **Static checks, no cluster changes:** `bash .claude/skills/catalyx-way/scripts/static-checks.sh`
    (helm lint, render, schema negatives, web type-check and build in a container; add `--api` for the Rust
    build). Fix everything before going on.
-2. **Commit the code first.** `core/scripts/build.sh` tags images with the commit; uncommitted `api/` or `web/`
+2. **Commit and push the code first.** The build tags images with the commit and builds what is pushed; uncommitted `api/` or `web/`
    changes give a `-dirty-` tag. One concern per commit, a message that says why. End every message with
    the `Co-Authored-By` line the harness gives.
-3. **On K3s** (only if K3s is running, `kubectl get nodes`; start it with `sudo systemctl start k3s`, which
-   needs the owner): `make build`, `make deploy`, `helm test catalyx -n ai-platform-poc`, `make test`,
-   `make e2e`. Read failures from `core/tests/e2e/test-results/*/error-context.md`.
-4. **For UI changes, use it like the owner will:**
-   `bash .claude/skills/catalyx-way/scripts/ui-walk.sh <out-dir>`. It signs in as `both1`, opens every
+3. **On the OpenShift test cluster, by the owner:** give them the steps (`git pull`,
+   `core/scripts/build-openshift.sh`, the `helm upgrade` of each changed part, `helm test`, the acceptance
+   tests in `core/tests/acceptance/`, `core/tests/e2e/run.sh`) and keep the ones still to run in
+   `docs/todo.md`. Read their failures from what they paste; e2e failures are in
+   `core/tests/e2e/test-results/*/error-context.md`.
+4. **For UI changes, use it like the owner will:** the owner runs
+   `bash .claude/skills/catalyx-way/scripts/ui-walk.sh <out-dir>` against the test cluster and sends the screenshots. It signs in as `both1`, opens every
    sidebar screen from every other one, clicks every preview action, fails on any console or page error,
    and saves screenshots in light, dark and mobile. Then look at the screenshots yourself: layout, wrapping,
    contrast in both themes, nothing cut off on 390 px. Tests passing is not the same as looking right.
    When a screen is added, add its `[nav-testid, screen-testid]` pair in `ui-walk.spec.ts`: to `APP` (the
    sidebar everyone sees) or `CONSOLE` (the admin console).
-5. **Pin the images:** `make build` rewrote the two `image:` lines in `core/chart/values.yaml`. Commit
-   that alone as `Images: catalyx-api/web at <commit>` and push (`git push`; the remote is private GitHub).
+5. **Pin the images:** the build rewrote the two `image:` lines in `core/chart/values.yaml` on the owner's
+   machine. They commit that alone as `Images: catalyx-api/web at <commit>` and push (the remote is private
+   GitHub); pull it before the next change.
 
 If a step fails, fix the cause, commit, and run the loop again from the step that matters. Say in the report
 which run failed and why; never present a rerun as the first try.
@@ -165,5 +170,5 @@ docs and commit messages stay in English. The report is short:
 - **What was broken and fixed** along the way, plainly, including your own mistakes.
 - **Open decisions** as numbered questions with a recommendation each.
 
-If the owner says something "looks broken" (bozuk) without details, do not argue from passing tests: run the
-UI walk and look at the screenshots on desktop and mobile; the bug is usually real and visible there.
+If the owner says something "looks broken" (bozuk) without details, do not argue from passing tests: ask for a
+screenshot or the UI walk's screenshots (desktop and mobile) and look; the bug is usually real and visible there.

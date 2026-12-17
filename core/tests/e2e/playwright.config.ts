@@ -8,7 +8,7 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     baseURL: process.env.APP_URL,
-    // K3s uses a self-signed CA; OpenShift uses the router certificate.
+    // A test cluster's certificate may come from a private CA.
     ignoreHTTPSErrors: true,
     trace: "retain-on-failure",
   },

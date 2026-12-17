@@ -1,6 +1,6 @@
 # Development
 
-How the repository is laid out, how to build and run it on the dev laptop, and how the tests work. For
+How the repository is laid out, how to build it, how to try it on the test cluster, and how the tests work. For
 adding a permission see [access.md](access.md#add-a-new-permission).
 
 ## Repository layout
@@ -19,7 +19,6 @@ addons/
   kubeflow/              Kubeflow, models        namespaces kubeflow, oauth2-proxy, ai-platform-poc-models
     overlay/  models-namespace.yaml  examples/  install.sh  preflight.sh  tests/
 tests/                   across namespaces (NetworkPolicy contracts)
-dev/                     the dev laptop only (K3s)
 docs/
 ```
 
@@ -34,33 +33,25 @@ docs/
 | [`addons/observability/`](../addons/observability) | `chart/` (Prometheus, Alertmanager, Loki, Fluent Bit, Grafana, exporters), `tests/` (pipeline in containers, alert rule unit tests) ([observability.md](observability.md)) |
 | [`addons/kubeflow/`](../addons/kubeflow) | `overlay/` (on Kubeflow's manifests, with the workspaces' cluster rights `catalyx-workspaces.yaml`), `models-namespace.yaml`, `examples/`, `install.sh`, `uninstall.sh`, `preflight.sh`, `tests/policies.sh`, `tests/uninstall.sh`; `upstream/` and `rendered.yaml` are written by `install.sh` and not in Git ([kubeflow.md](kubeflow.md)) |
 | [`tests/`](../tests) | `network-policies.sh`: the contracts between namespaces, enforced by K3s in a container |
-| [`dev/`](../dev) | `infra-k3s.sh` (K3s platform: Traefik and TLS), `registry-local.sh` (dev registry) |
 | [`docs/`](.) | This documentation |
-| [`.claude/skills/catalyx-way/`](../.claude/skills/catalyx-way) | The way of working: static checks, the K3s loop, the UI walk (`scripts/static-checks.sh`, `scripts/ui-walk.sh`) |
-| [`Makefile`](../Makefile) | The dev laptop loop |
+| [`.claude/skills/catalyx-way/`](../.claude/skills/catalyx-way) | The way of working: static checks, the test-cluster loop, the UI walk (`scripts/static-checks.sh`, `scripts/ui-walk.sh`) |
 | [`CLAUDE.md`](../CLAUDE.md) | Rules for working on the repo with Claude Code |
 
-## The dev laptop
+## The test cluster
 
-K3s single node, Traefik as the ingress controller, a local registry, all in one Makefile:
+Changes are tried on the OpenShift test cluster, where the owner runs every cluster step
+([openshift.md](openshift.md) has them in full). The loop after a commit:
 
 | Command | Does |
 | --- | --- |
-| `sudo systemctl start k3s` | Start K3s (not started at boot) |
-| `make up` | Everything below in order: `platform registry build deploy test` |
-| `make platform` | Traefik and the wildcard TLS certificate for `*.$(DOMAIN)` (once per cluster) |
-| `make registry` | Start the dev registry on `127.0.0.1:5000` |
-| `make build` | Build and push the API and web images; write their commit tags into `values.yaml` |
-| `make deploy` | The install command, with the laptop's addresses and registry, and `testUsers=true` |
-| `make test` | API and gateway acceptance tests |
-| `make test-quick` | The same, without the waits: the 18 s of the expired-token tests and up to 5 minutes of the access tokens' owner check |
-| `make e2e` | Browser tests |
+| `core/scripts/build-openshift.sh` | Build the API and web images of the commit inside OpenShift; write their tags into `values.yaml` |
+| `helm upgrade --install catalyx core/chart -n ai-platform-poc ... --set testUsers=true` | The install command with the cluster's addresses and registry ([openshift.md](openshift.md#3-install)) |
+| `helm test catalyx -n ai-platform-poc` | The smoke test from inside the cluster |
+| `core/tests/acceptance/api.sh`, `core/tests/acceptance/gateway.sh` | API and gateway acceptance tests; `--skip-expiry` (both) and `--skip-owner` (gateway) leave out the 18 s of the expired-token tests and up to 5 minutes of the access tokens' owner check |
+| `core/tests/e2e/run.sh` | Browser tests |
 
-Use `~/.kube/config` (`export KUBECONFIG=$HOME/.kube/config`); K3s's own kubeconfig is readable only by root.
-`make` targets change the cluster or the registry. To see what one would run, use `make -n <target>`.
-
-`DOMAIN` in the Makefile is the laptop's IP as an `sslip.io` domain. When the IP changes, change it and run
-`make platform deploy`.
+The tests read the cluster from `KUBECONFIG` and change it (test services, tokens and users, removed at the
+end). The static checks need no cluster.
 
 ## Build
 
@@ -71,14 +62,14 @@ docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v <cache dir>:/cargo 
   -v $PWD/core/api:/src -w /src rust:1-slim-trixie cargo build
 ```
 
-Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.app=a.example.com --set hosts.identity=b.example.com --set imageRegistry=localhost:5000/catalyx-core`.
+Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.app=a.example.com --set hosts.identity=b.example.com --set imageRegistry=registry.example.com/catalyx-core`.
 To see what the chart would create without installing: `helm template` with the same `--set` flags.
 
 Images: `core/scripts/build.sh` builds both images for `linux/amd64` as `<REGISTRY>/catalyx-api:<commit>` and
 `<REGISTRY>/catalyx-web:<commit>`, pushes them, and writes `catalyx-api:<commit>` and `catalyx-web:<commit>`
 into `values.yaml`. With uncommitted changes in `api/` or `web/` the tag gets `-dirty-<time>`, so a rebuild
-never reuses a tag. Commit `values.yaml` afterwards. The registry is `localhost:5000/catalyx-core` by default;
-`REGISTRY=docker.io/<account> core/scripts/build.sh` pushes elsewhere.
+never reuses a tag. Commit `values.yaml` afterwards. It needs the registry: `REGISTRY=<registry> core/scripts/build.sh`; it is for a
+Kubernetes cluster that pulls from a registry you push to.
 
 On OpenShift, `core/scripts/build-openshift.sh` does the same inside the cluster: OpenShift Builds from the same
 Dockerfiles and the committed source, images in the internal registry tagged with the commit, and the same
@@ -93,21 +84,21 @@ The admin console's Platform overview shows the version and commit the running A
 
 All test suites read their settings from the installed release (ConfigMap `catalyx-info` and the passwords
 Secret, through [`core/tests/lib.sh`](../core/tests/lib.sh)), so they run against any cluster without config files.
-They need `testUsers=true`. On a cluster whose certificate is not publicly trusted, pass `CA_CERT=<file>`; on
-K3s the CA is found by itself.
+They need `testUsers=true`. On a cluster whose certificate is not publicly trusted, pass `CA_CERT=<file>`; when
+the namespace has the Secret `catalyx-ingress-tls` with a `ca.crt`, that one is used.
 
 | Suite | Command | Checks |
 | --- | --- | --- |
 | Smoke | `helm test catalyx -n ai-platform-poc` | From inside the cluster: Keycloak's issuer, the API answers `401` without a token, the gateway answers `404` for an unknown service, the web serves its config. No test users needed |
-| API | `make test` ([`core/tests/acceptance/api.sh`](../core/tests/acceptance/api.sh)) | Each role gets `200` on its endpoint and `403` elsewhere; grant and revoke of `catalyx-model-host` through Keycloak; missing, malformed, tampered and expired tokens get `401` from the API itself; every answer carries a request id (`x-request-id`, the caller's own kept), and the API's log has one JSON line for the request with the caller and route and without the query string (D58) |
-| Gateway | `make test` ([`core/tests/acceptance/gateway.sh`](../core/tests/acceptance/gateway.sh)) | Through the ingress to the Envoy gateway. both1 publishes two services through the API and admin1 approves them (`acc-<time>-a` in front of the API, `acc-<time>-l` in front of hello with 3 requests a minute); they are removed at the end. Then: unknown service and `../` get `404`; missing, malformed, tampered and expired tokens get `401` from the gateway; a user without the service's role gets `403` from the gateway, a user with it `200` from the service, which sees the same token and still applies its own role checks; over the limit gets `429` from the gateway. Then the app's flow: a user without a role cannot publish, a bad URL gets `400`, a developer asks to publish (`201` pending, `409` for the same name again), the pending service gets `404`, a developer cannot approve, an admin approves, the owner calls it with a new token (`200`) while another user gets `403`, it is removed and answers `404`, and a service from `values.yaml` cannot be removed (`409`). The sample app hello: `401` and `403` from the gateway, `200` for a developer with who called, `/hello/<name>`, `/echo`. Access tokens (client credentials): no role or an app the user may not call gets `403`; one is made (client ID, secret once, token URL; never the secret in the list); the program gets a 5-minute JWT at the token URL, calls hello as its own client and gets `403` for another app; a wrong secret gets no JWT; last use (Keycloak's events) is shown; a new secret stops the old one at once while a JWT made with it still works; revoked means no new JWT and `403` for the JWTs it has within seconds, delete waits (`409`), a revoked one gets no new secret; a token with no end date for two apps, invisible to another developer; 600 requests a minute by default, one with 3 gets `429` (`x-catalyx-limit: access-token`) on its fourth call while other callers go on, more than 100000 gets `400`. Then the owner check: two new developers, a new admin, dev1 and both1 make tokens; one owner is disabled, one deleted, the admin loses `catalyx-admin`, dev1 loses `invoke` of an app, an app is removed; within 5 minutes those five are revoked by Catalyx with the reason, both1's stays active, and a revoked one gets no new JWT. The throwaway users are deleted |
+| API | [`core/tests/acceptance/api.sh`](../core/tests/acceptance/api.sh) | Each role gets `200` on its endpoint and `403` elsewhere; grant and revoke of `catalyx-model-host` through Keycloak; missing, malformed, tampered and expired tokens get `401` from the API itself; every answer carries a request id (`x-request-id`, the caller's own kept), and the API's log has one JSON line for the request with the caller and route and without the query string (D58) |
+| Gateway | [`core/tests/acceptance/gateway.sh`](../core/tests/acceptance/gateway.sh) | Through the ingress to the Envoy gateway. both1 publishes two services through the API and admin1 approves them (`acc-<time>-a` in front of the API, `acc-<time>-l` in front of hello with 3 requests a minute); they are removed at the end. Then: unknown service and `../` get `404`; missing, malformed, tampered and expired tokens get `401` from the gateway; a user without the service's role gets `403` from the gateway, a user with it `200` from the service, which sees the same token and still applies its own role checks; over the limit gets `429` from the gateway. Then the app's flow: a user without a role cannot publish, a bad URL gets `400`, a developer asks to publish (`201` pending, `409` for the same name again), the pending service gets `404`, a developer cannot approve, an admin approves, the owner calls it with a new token (`200`) while another user gets `403`, it is removed and answers `404`, and a service from `values.yaml` cannot be removed (`409`). The sample app hello: `401` and `403` from the gateway, `200` for a developer with who called, `/hello/<name>`, `/echo`. Access tokens (client credentials): no role or an app the user may not call gets `403`; one is made (client ID, secret once, token URL; never the secret in the list); the program gets a 5-minute JWT at the token URL, calls hello as its own client and gets `403` for another app; a wrong secret gets no JWT; last use (Keycloak's events) is shown; a new secret stops the old one at once while a JWT made with it still works; revoked means no new JWT and `403` for the JWTs it has within seconds, delete waits (`409`), a revoked one gets no new secret; a token with no end date for two apps, invisible to another developer; 600 requests a minute by default, one with 3 gets `429` (`x-catalyx-limit: access-token`) on its fourth call while other callers go on, more than 100000 gets `400`. Then the owner check: two new developers, a new admin, dev1 and both1 make tokens; one owner is disabled, one deleted, the admin loses `catalyx-admin`, dev1 loses `invoke` of an app, an app is removed; within 5 minutes those five are revoked by Catalyx with the reason, both1's stays active, and a revoked one gets no new JWT. The throwaway users are deleted |
 | Workspaces | [`core/tests/acceptance/workspaces.sh`](../core/tests/acceptance/workspaces.sh) | Only with `workspaces.enabled`, Kubeflow, `testUsers=true` and a cluster-admin `KUBECONFIG` (the test cluster; `--no-team` skips the team part). Personal: a user without a role gets `403`; dev1's personal workspace is made on the first visit and becomes ready (namespace, quota, home volume); a notebook beyond the plan or with an image the plan does not offer is refused by the API (`409`, `"error":"limit"`), and one made past the API (server dry run) is refused by Kubernetes (the admission policy); a notebook within the plan is made and its pod runs (the test does not sign in through oauth2-proxy, so it does not open the page); a file written in the home volume survives the pod being deleted, and a VS Code notebook made after the first was deleted finds it; stop and start; an admin who is not a member cannot stop it (`403`); an admin sees it in the console list and a developer cannot use the console. Team: an admin makes a team with a lead; the lead adds dev1, who becomes a member within one reconcile run with Kubeflow's binding and a home volume; a member cannot ask for a deletion; the lead removes dev1, whose home volume then waits on Awaiting deletion and is not deleted; an admin keeps it, archives the team, cannot approve without typing its name, approves (with a second admin when four eyes is on), and the reconciler deletes the namespace; the audit has the decisions. It leaves dev1's personal workspace and home volume in place |
 | Observability | [`addons/observability/tests/pipeline.sh`](../addons/observability/tests/pipeline.sh) | No cluster: a throwaway Kubernetes 1.31 API server, Loki, Fluent Bit and Grafana in containers, with `addons/observability/chart` rendered. Kubernetes accepts its 33 objects; 15 rights checks (each account reads what it needs, no secrets); Fluent Bit reads kubelet-format log files with its own token and sends the watched namespace's lines with their labels and leaves the rest out; Grafana starts as an arbitrary UID, provisions both data sources and the dashboards, and every Loki panel answers; a SIEM receiver over TLS gets the lines as RFC 5424 syslog with the right header (17 checks). `static-checks.sh` runs it, and the alert rules' unit tests ([`addons/observability/tests/rules-test.yaml`](../addons/observability/tests/rules-test.yaml), `promtool test rules`: the backup and API error alerts fire when they should and not otherwise), and parses every Prometheus query of the dashboards |
 | Policies | [`addons/kubeflow/tests/policies.sh`](../addons/kubeflow/tests/policies.sh) | No cluster: a throwaway Kubernetes 1.31 API server in containers runs `addons/kubeflow/overlay/catalyx-workspaces.yaml` and `models-namespace.yaml` through 52 cases (the reconciler's and the API's rights, the scope policy, the notebook limits policy, the model-serving quota). `static-checks.sh` runs it |
 | Kubeflow removal | [`addons/kubeflow/tests/uninstall.sh`](../addons/kubeflow/tests/uninstall.sh) | No cluster: K3s 1.31 in a container with a stand-in install (our label on namespaces, CRDs, a profile and cluster-wide objects; a Pipelines webhook without it) and objects that are not ours beside it; `uninstall.sh` through 42 cases: what blocks it (a workspace's profile, a notebook elsewhere, the reconciler) and that nothing then changes, the plan, a wrong answer, an object whose finalizer holds (it stops before the namespaces, and a rerun goes on), what is removed and what is kept. `static-checks.sh` runs it |
 | Network | [`tests/network-policies.sh`](../tests/network-policies.sh) | No cluster: K3s 1.31 in a container (kube-router enforces NetworkPolicy) with the three charts' policies as rendered and the model namespace's; stand-in pods with each component's labels and ports, 49 connections tried against the contracts in [architecture.md](architecture.md#contracts-between-namespaces), allowed and refused (D65). `static-checks.sh` runs it, and checks that the names crossing namespaces agree |
 | Identity | [`core/tests/acceptance/identity.sh`](../core/tests/acceptance/identity.sh) | Keycloak only: reachable, tokens carry the right issuer, audience and roles. For installs without the API and web |
-| Browser | `make e2e` ([`core/tests/e2e/`](../core/tests/e2e)) | Playwright in a container: each test user lands on Home and sees the right menu, live panels and preview screens (each with its Preview note); the API calls from the panels succeed; a task typed on Home opens a draft chat; an admin works like a developer and switches to the admin console and back; the user menu closes on Escape and signs out; Keycloak's account page opens; Connected systems shows Keycloak and the API as connected and the gateway as reachable; the day/night toggle switches the theme and remembers it; the manifesto opens and closes; the Playground calls hello with the developer's own token (GET and POST) and offers the CA certificate when the cluster serves one; a developer makes an access token with 60 requests a minute, sees its client ID, secret and token URL once, tries it in the Playground (which gets the JWT from Keycloak), copies the two-step curl with the whole secret, makes a new secret (the old one gets `401` from Keycloak, the new one works), revokes it and gets no JWT; a Catalyx admin can manage users in Keycloak's console |
+| Browser | [`core/tests/e2e/run.sh`](../core/tests/e2e/run.sh) | Playwright in a container: each test user lands on Home and sees the right menu, live panels and preview screens (each with its Preview note); the API calls from the panels succeed; a task typed on Home opens a draft chat; an admin works like a developer and switches to the admin console and back; the user menu closes on Escape and signs out; Keycloak's account page opens; Connected systems shows Keycloak and the API as connected and the gateway as reachable; the day/night toggle switches the theme and remembers it; the manifesto opens and closes; the Playground calls hello with the developer's own token (GET and POST) and offers the CA certificate when the cluster serves one; a developer makes an access token with 60 requests a minute, sees its client ID, secret and token URL once, tries it in the Playground (which gets the JWT from Keycloak), copies the two-step curl with the whole secret, makes a new secret (the old one gets `401` from Keycloak, the new one works), revokes it and gets no JWT; a Catalyx admin can manage users in Keycloak's console |
 
 The test users all have the password from `passwords.testUsers` (or `test-password` in your Secret):
 
@@ -131,7 +122,7 @@ Two things the tests rely on:
 - One `values.yaml` for every cluster. A new setting needs: `values.yaml` (with a comment), the schema, the
   template, a render check.
 - Before changing the architecture, read [decisions.md](decisions.md); add a decision when you make one.
-- The full loop (static checks, K3s build/deploy/tests, a click-through of the UI, the image commit) is in
+- The full loop (static checks, build, deploy and tests on the test cluster, a click-through of the UI, the image commit) is in
   [`.claude/skills/catalyx-way/SKILL.md`](../.claude/skills/catalyx-way/SKILL.md). Its `scripts/static-checks.sh`
   changes no cluster; `scripts/ui-walk.sh` opens every screen from every other one, clicks every preview
   action, fails on browser errors and saves screenshots.
@@ -152,4 +143,3 @@ Two things the tests rely on:
 | Keep the `data-testid` attributes when changing the markup | The browser tests find elements by them |
 | Showing or hiding something by role is display only | The API checks every role again |
 
-Try a change on the laptop: `make build deploy e2e`.

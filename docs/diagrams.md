@@ -196,10 +196,8 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-  commit["A commit in Git"] --> laptop["Laptop: core/scripts/build.sh<br/>Docker → localhost:5000"]
-  commit --> ocp["OpenShift: core/scripts/build-openshift.sh<br/>BuildConfig → internal registry"]
-  laptop --> tag["values.yaml: catalyx-api and catalyx-web<br/>tagged with the commit"]
-  ocp --> tag
+  commit["A commit in Git"] --> ocp["OpenShift: core/scripts/build-openshift.sh<br/>BuildConfig → internal registry"]
+  ocp --> tag["values.yaml: catalyx-api and catalyx-web<br/>tagged with the commit"]
   tag --> helm["helm upgrade --install<br/>the same chart and values.yaml<br/>+ addresses and imageRegistry"]
   helm --> test["helm test, then the acceptance<br/>and browser tests"]
 ```

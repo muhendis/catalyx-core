@@ -25,8 +25,7 @@ installed, upgraded and removed from its folder alone, in its own namespace (D64
 | `addons/observability/` | The platform's monitoring (D59): Prometheus, Alertmanager (e-mail, Teams, D63), Loki, Fluent Bit (logs; to the SIEM as syslog RFC 5424 over TLS, `fluentBit.siem`, D60), Grafana (Keycloak client `grafana`, `catalyx-admins` only), kube-state-metrics, node-exporter (port 9110); `chart/` with its own values file, namespace `ai-platform-poc-observability`, installed by a cluster admin; dashboards in `files/dashboards`, alert rules in `files/prometheus-rules.yaml`; `tests/pipeline.sh` (its objects and rights, Fluent Bit → Loki → Grafana, Alertmanager in containers, no cluster), `tests/rules-test.yaml` (alert rule unit tests) (`docs/observability.md`) |
 | `addons/kubeflow/` | Kubeflow 1.10.2 (`kubeflow`, `oauth2-proxy`, `ai-platform-poc-models`): `overlay/`, the overlay on the upstream manifests (D50, D52): the parts we use, OpenShift SCC (`nonroot-v2` for every account with fixed-UID pods or Istio's proxy, UID 1337 on the cluster's Istio; `static-checks.sh` checks it), no role aggregation, workers only, default requests, one label, SeaweedFS instead of MinIO (D55), oauth2-proxy in front of its own Istio gateway on the cluster's Istio, Keycloak sign-in (D53, D54; hosts from the untracked `cluster.env`), KServe 0.15 in Standard mode, models only through LiteLLM (D56); `catalyx-workspaces.yaml` the workspaces' cluster rights and admission policies (D57) (in `overlay/`); `models-namespace.yaml` the model-serving namespace's objects (D64); `examples/sklearn-iris.yaml` a first model without a GPU; `preflight.sh` checks a cluster read-only, `install.sh plan|apply` installs it, `uninstall.sh plan|apply` removes it by label (blocks while workspaces or others' objects would go; shared KServe objects kept) (`docs/kubeflow.md`); `tests/policies.sh` the workspaces' rights, admission policies and the serving-only quota in a throwaway API server; `tests/uninstall.sh` the removal against a stand-in install in a throwaway K3s; `upstream/` and `rendered.yaml` are written by `install.sh`, not in Git |
 | `tests/` | Tests across namespaces: `network-policies.sh` (every NetworkPolicy contract, enforced by K3s in a container, D65) |
-| `dev/` | Dev laptop only (K3s): `infra-k3s.sh` (Traefik, default IngressClass, HTTP→HTTPS, wildcard TLS as its default certificate), `registry-local.sh` (registry on 127.0.0.1:5000); the `Makefile` drives them |
-| `.claude/skills/catalyx-way/` | The way of working: decide like prod, no surprises, prove it (static checks → K3s loop → UI walk → image commit). `scripts/static-checks.sh` (read-only chart/web/API checks), `scripts/ui-walk.sh` (every screen transition and preview action, screenshots) |
+| `.claude/skills/catalyx-way/` | The way of working: decide like prod, no surprises, prove it (static checks → test-cluster loop → UI walk → image commit). `scripts/static-checks.sh` (read-only chart/web/API checks), `scripts/ui-walk.sh` (every screen transition and preview action, screenshots) |
 | `docs/` | `README.md` (index), `overview.md` (what it does today), `architecture.md` (design, objects), `install.md`, `openshift.md`, `access.md` (roles: grant, add a new one), `gateway.md` (publish a service, give access), `operations.md` (passwords, backup/restore, external DB, logs, metrics), `observability.md` (monitoring, D59), `development.md` (build, tests), `decisions.md` (why), `versions.md` (pins), `todo.md` (open work: cluster steps, decisions waiting; keep it current) |
 
 ## Install
@@ -36,17 +35,17 @@ helm upgrade --install catalyx core/chart -n ai-platform-poc \
   --set hosts.app=catalyx.<domain> --set hosts.identity=id.<domain> --set imageRegistry=<registry>
 ```
 
-That is the install command on every cluster (K3s, Kubernetes, OpenShift): **one `values.yaml`, no environment
+That is the install command on every cluster (OpenShift, any Kubernetes): **one `values.yaml`, no environment
 files.** Only the cluster's hostnames and image registry come from the command (plus `--set testUsers=true` on
 test clusters);
-everything else is in `values.yaml`. K3s on this laptop: `make up` (platform, registry, build, deploy, test);
-its domain is `DOMAIN` in the Makefile. `values.schema.json` rejects typos, placeholder hosts and malformed
+everything else is in `values.yaml`. On the OpenShift test cluster the owner runs it (`docs/openshift.md`).
+`values.schema.json` rejects typos, placeholder hosts and malformed
 image refs at install time; `catalyx.validate` fails without hostnames, or without `imageRegistry` when api/web are on. `docs/install.md` documents install; `docs/architecture.md` the objects.
 After install: `helm test catalyx -n ai-platform-poc` (in-cluster smoke: issuer, API 401, web config).
 
 Compile without a local Rust toolchain (there is none here):
 `docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/cargo -v <cache>:/cargo -v $PWD/core/api:/src -w /src rust:1-slim-trixie cargo build`.
-Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.app=a.example.com --set hosts.identity=b.example.com --set imageRegistry=localhost:5000/catalyx-core`.
+Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.app=a.example.com --set hosts.identity=b.example.com --set imageRegistry=registry.example.com/catalyx-core`.
 
 ## Invariants — keep these true
 
@@ -58,8 +57,8 @@ Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.ap
   the same on every cluster (D36).
   A new value needs: `values.yaml` (with a comment), the schema, the template, a render check.
 - **`testUsers` is off by default.** The realm ConfigMap drops the test users and acceptance clients unless it
-  is on; the acceptance/e2e tests need it on (`--set testUsers=true`, the Makefile does it).
-- **Runs the same everywhere** (laptop and servers). Persistent data only in PVCs (Postgres data and backups; Postgres
+  is on; the acceptance/e2e tests need it on (`--set testUsers=true` on the test cluster).
+- **Runs the same everywhere** (OpenShift and any Kubernetes). Persistent data only in PVCs (Postgres data and backups; Postgres
   is the only stateful component) on the cluster's default StorageClass; never hostPath, local directories or a
   StorageClass in the chart. The PVCs are retained on uninstall/scale-down.
 - **Postgres volumeClaimTemplates never change** (Kubernetes forbids it): storage size/class are set once.
@@ -78,7 +77,7 @@ Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.ap
   `tests/network-policies.sh` proves the contracts in a throwaway K3s.
 - **Fixed resource names `catalyx-*`**, one install per namespace. Scripts, tests and the realm rely on them.
 - **Passwords only in a Secret.** Production names its own Secret in `passwords.existingSecret`; otherwise the
-  chart writes the static defaults from `values.yaml` to `catalyx-secrets` (owner's choice 2026-12-14, laptop/POC).
+  chart writes the static defaults from `values.yaml` to `catalyx-secrets` (owner's choice 2026-12-14, POC).
   Every consumer uses `include "catalyx.secretName"`. Changing a password on a live install: `docs/operations.md`.
 - **Config in ConfigMaps, read with `envFrom`** (`templates/config.yaml`); pods carry checksum annotations.
   Database connection comes from `include "catalyx.db"` (in-chart Postgres or `externalDatabase`).
@@ -87,8 +86,8 @@ Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.ap
 - **Exposure = standard Kubernetes Ingress, the same everywhere** (`templates/ingress.yaml`): the cluster's default
   IngressClass serves it; on OpenShift the router turns it into an edge Route (`tls: [{}]` + annotation
   `route.openshift.io/termination: edge`, ignored elsewhere). No HTTPRoute/Route/vendor CRDs (D32).
-- **The ingress controller and its default TLS certificate are platform, not app** (K3s: `dev/infra-k3s.sh`;
-  OpenShift: the router). `ingress.tlsSecret` only when a cluster has no default certificate.
+- **The ingress controller and its default TLS certificate are platform, not app** (OpenShift: the
+  router). `ingress.tlsSecret` only when a cluster has no default certificate.
 - **Token and role checks live in Rust, everywhere.** The API validates signature/iss/aud/exp and enforces roles.
   The chart uses only standard Kubernetes objects; no vendor CRDs (D30, D32).
 - **Roles are client roles of `catalyx-api`** (`catalyx-developer`, `catalyx-admin` which includes `catalyx-developer`, `catalyx-model-host`), read
@@ -145,15 +144,15 @@ Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.ap
   the observability chart's `sso-client-secret`).
 - **Rust error bodies carry `"source":"catalyx-api"`**; tests use it to tell a Rust 401/403 from the ingress controller's.
 
-## Environment facts (dev laptop)
+## Environment facts
 
-- K3s single-node, Traefik disabled, not started at boot: `sudo systemctl start k3s`. Use `~/.kube/config`
-  (K3s's own kubeconfig is root-only). OpenShift uses a separate `~/.kube/openshift`.
-- K3s pulls `localhost:5000/...` directly from the dev registry container `catalyx-registry`.
-- Hosts on K3s: `catalyx.<laptop-ip>.sslip.io`, `id.<laptop-ip>.sslip.io`. If the IP changes, edit
-  `DOMAIN` in the Makefile and rerun `make platform deploy`. CA for browsers/tests: Secret `catalyx-ingress-tls` key `ca.crt`.
-- An older project's namespaces, webhooks, CRDs and RBAC were removed on 2026-12-14. The RuntimeClasses
-  (crun, nvidia, wasm*) are created by K3s itself.
+- The only cluster is the OpenShift test cluster: OpenShift 4.18 (Kubernetes 1.31), never to be upgraded
+  (so Kubeflow stays on 1.10.x). The owner runs every `oc`, `helm` and test step against it, with
+  `KUBECONFIG=~/.kube/config`; never run anything against it yourself (D68).
+- Its addresses are `<name>-ai-platform-poc.<apps-domain>`; the router's certificate may need `CA_CERT=<file>`
+  for the tests. The hosts of Kubeflow's overlay come from the untracked `addons/kubeflow/overlay/cluster.env`.
+- This machine has docker, helm and kubectl for the static checks; the tests that need a cluster run K3s or
+  a bare API server in throwaway containers. No local Rust toolchain.
 
 ## Conventions
 

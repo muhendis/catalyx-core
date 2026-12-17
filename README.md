@@ -7,7 +7,7 @@ programs and try every call in a **Playground**, starting with the sample app **
 install.
 
 It ships as **one Helm chart with one settings file** (`values.yaml`). The same chart and the same file
-install on a laptop (K3s), on any Kubernetes cluster and on OpenShift. The only things you type per cluster
+install on OpenShift and on any other Kubernetes cluster. The only things you type per cluster
 are its two web addresses and its image registry.
 
 ```mermaid
@@ -36,7 +36,7 @@ helm test catalyx -n ai-platform-poc
 
 The namespace is `ai-platform-poc`. Before the first install the cluster needs an
 ingress controller with a certificate and a default StorageClass; the full guide is
-[docs/install.md](docs/install.md). On the dev laptop, `make up` does everything.
+[docs/install.md](docs/install.md); on OpenShift, [docs/openshift.md](docs/openshift.md).
 
 ## Repository
 
@@ -44,7 +44,6 @@ ingress controller with a certificate and a default StorageClass; the full guide
 core/          Catalyx Core: api/ (Rust), web/ (React), chart/ (Helm), scripts/, tests/
 addons/        one folder per add-on, each in its own namespace: litellm/, observability/, kubeflow/
 tests/         tests across namespaces (NetworkPolicy contracts)
-dev/           the dev laptop (K3s) only
 docs/          the documentation
 ```
 
@@ -57,7 +56,7 @@ The whole platform on OpenShift, in order: [docs/openshift.md](docs/openshift.md
 | [Overview](docs/overview.md) | Know what Catalyx Core is, what it does today and what comes next |
 | [Architecture](docs/architecture.md) | Understand the design: components, request flow, security model, Kubernetes objects |
 | [Diagrams](docs/diagrams.md) | See the parts and every flow as pictures |
-| [Install](docs/install.md) | Install, check, upgrade or remove it on K3s, Kubernetes or OpenShift |
+| [Install](docs/install.md) | Install, check, upgrade or remove it on OpenShift or any Kubernetes |
 | [OpenShift](docs/openshift.md) | Install on OpenShift step by step |
 | [Access](docs/access.md) | Grant permissions, make admins, add a new role |
 | [API gateway](docs/gateway.md) | Publish a service, give and take access, make access tokens, use the Playground |

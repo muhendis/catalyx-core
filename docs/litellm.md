@@ -93,7 +93,7 @@ API calls is a LiteLLM Enterprise feature.
 
 ## Passwords
 
-The chart writes the static defaults from `values.yaml` to `catalyx-litellm-secrets` (laptop/POC, like
+The chart writes the static defaults from `values.yaml` to `catalyx-litellm-secrets` (POC, like
 `core/chart`). Production creates its own Secret with the keys `master-key`, `ui-password` and
 `database-password` and names it in `passwords.existingSecret`. The database password is used when
 PostgreSQL creates its data directory, so set it before the first install; changing it later needs

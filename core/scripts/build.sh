@@ -3,11 +3,11 @@
 # and write catalyx-<app>:<commit> into core/chart/values.yaml (the one values file
 # for every cluster; the registry comes from the install command: --set imageRegistry=).
 #
-#   core/scripts/build.sh                                   # dev registry localhost:5000/catalyx-core
-#   REGISTRY=docker.io/<account> core/scripts/build.sh      # a registry every cluster can pull from
+#   REGISTRY=<registry>/<path> core/scripts/build.sh     # a registry the cluster pulls from
+# On OpenShift, core/scripts/build-openshift.sh builds inside the cluster instead.
 set -euo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-REGISTRY="${REGISTRY:-localhost:5000/catalyx-core}"
+REGISTRY="${REGISTRY:?set REGISTRY to the registry to push to, e.g. REGISTRY=registry.example.com/catalyx-core}"
 VALUES="$ROOT/core/chart/values.yaml"
 
 COMMIT="$(git -C "$ROOT" rev-parse --short=12 HEAD)"

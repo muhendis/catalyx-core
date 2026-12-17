@@ -75,7 +75,7 @@ stone and charcoal tones. It works on small screens.
 | Granting permissions | Catalyx admins grant and revoke roles in Keycloak's console; every change is recorded for 90 days |
 | API | Checks every token and role itself; status endpoints per role, published services and access tokens ([architecture.md](architecture.md#api-catalyx-api)) |
 | API gateway | Publishes services at `/gateway/<service>/`; checks the token, the service's Keycloak role and a rate limit per service. Developers ask to publish a service through the API and a Catalyx admin approves it there (screens for this come with app deployment, under *Deploys*); platform services are listed in `values.yaml`, among them the sample app **hello**. Programs call with **access tokens** made in the app, each with its own requests a minute, revoked at once when needed or by themselves when their owner loses access ([gateway.md](gateway.md)) |
-| Install | One Helm chart and one settings file for K3s, Kubernetes and OpenShift; namespace rights are enough ([install.md](install.md)) |
+| Install | One Helm chart and one settings file for OpenShift and any Kubernetes; namespace rights are enough ([install.md](install.md)) |
 | Data | PostgreSQL on a persistent disk, nightly backup; a company PostgreSQL can replace it |
 | Production basics | Passwords from your own Secret, settings checked before install, network policies (each namespace refuses what is not written down: the database, the API's gateway port and hello only from the pods that use them, D65), more replicas with disruption budgets, Keycloak and gateway metrics |
 | Tests | Install smoke test, API, gateway, identity and browser tests ([development.md](development.md#tests)) |
@@ -89,7 +89,6 @@ stone and charcoal tones. It works on small screens.
 
 | Cluster | Status |
 | --- | --- |
-| K3s on the dev laptop | Installed and fully tested |
 | OpenShift test cluster, `ai-platform-poc` | Catalyx installed, `helm test` passes; the API and web images are built on OpenShift itself ([openshift.md](openshift.md)) |
 | OpenShift test cluster, `ai-platform-poc-litellm` | LiteLLM installed, `helm test` passes |
 | OpenShift test cluster, Kubeflow | Installed 2026-12-16: every pod in `kubeflow` and `oauth2-proxy` runs; the scikit-learn example (step 13) served by KServe in the profile and answered from LiteLLM's namespace. The first install needed four fixes, now in the script and the overlay ([kubeflow.md](kubeflow.md#if-a-step-fails)) |
@@ -105,8 +104,8 @@ stone and charcoal tones. It works on small screens.
 - **No screens for publishing yet.** Services are published and approved through the API until app
   deployment brings its screens (under *Deploys*).
 - **Backups stay on the cluster.** Copying them elsewhere is the platform's backup tool's job.
-- **Each cluster builds its own images.** The laptop and OpenShift build the same commit into their own
-  registries, so the images match by commit, not byte for byte. With several clusters (test, then prod), one
+- **Each cluster builds its own images.** Each cluster builds the commit into its own registry, so two
+  clusters' images match by commit, not byte for byte. With several clusters (test, then prod), one
   shared registry lets prod run exactly the tested image (D11).
 
 ## What comes next

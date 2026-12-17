@@ -50,7 +50,7 @@ ingress:
 
 # Passwords live only in a Secret. Production names its own Secret here (keys: grafana-admin-password,
 # sso-client-secret, and smtp-password / teams-webhook-url when alerts use them); otherwise the chart
-# writes the static defaults below to catalyx-observability-secrets (laptop/POC, like core/chart).
+# writes the static defaults below to catalyx-observability-secrets (POC, like core/chart).
 passwords:
   existingSecret: ""
   grafanaAdmin: Catalyx-Grafana-Admin-2026 # break-glass user "admin" of Grafana

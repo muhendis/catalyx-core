@@ -14,7 +14,7 @@ People call services with their sign-in token; programs use an **access token** 
 (*APIs* → *Access tokens*): a client ID and secret for the standard OAuth2 client credentials grant. Every call
 can be tried first in the *Playground*. The gateway is only namespaced objects
 (a Deployment, a Service and a ConfigMap), so it installs with the same namespace rights as the rest of
-Catalyx and works the same on K3s, Kubernetes and OpenShift. Why Envoy and not Istio or kgateway:
+Catalyx and works the same on OpenShift and any Kubernetes. Why Envoy and not Istio or kgateway:
 [decisions.md](decisions.md) (D41).
 
 ## What the gateway checks
@@ -203,8 +203,8 @@ would: pick the app, method, path and body, and your own sign-in token or an acc
 secret (the page first gets the JWT from Keycloak's token URL, as a program does; a refusal there is shown as
 Keycloak's answer). It shows the status, the time, who answered (Keycloak, the gateway or the app) and the
 body, and the same call as curl: for an access token, first the JWT (needs `jq`), then the call (*Copy* gives
-it with the whole secret or token). When the address's certificate comes from a private CA (the K3s laptop,
-or a company CA), a *CA certificate* button beside *Copy* downloads it (`https://<app address>/ca.crt`,
+it with the whole secret or token). When the address's certificate comes from a private CA (a company
+CA), a *CA certificate* button beside *Copy* downloads it (`https://<app address>/ca.crt`,
 `ingress.caSecret`) and the command ends with `--cacert catalyx-ca.crt`. A public certificate needs
 nothing: no button, no `--cacert`.
 

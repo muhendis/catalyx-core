@@ -18,7 +18,7 @@ Production: create the Secret yourself (Vault, External Secrets, Sealed Secrets,
 | `test-password` | Test users, only with `testUsers: true` |
 
 The install fails early if that Secret exists but lacks a key. Without `existingSecret`
-(laptop, POC) the chart writes the static defaults from `values.yaml` to Secret `catalyx-secrets`:
+(POC) the chart writes the static defaults from `values.yaml` to Secret `catalyx-secrets`:
 
 | Value | Used by |
 |---|---|
