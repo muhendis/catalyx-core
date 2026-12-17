@@ -1,5 +1,5 @@
 {{- $id := .Values.hosts.identity -}}
-{{- $kc := printf "%s/realms/%s/protocol/openid-connect" (trimSuffix "/" .Values.keycloak.internalUrl) .Values.keycloak.realm -}}
+{{- $kc := printf "%s/realms/%s/protocol/openid-connect" (include "obs.keycloakUrl" .) .Values.keycloak.realm -}}
 {{- $role := printf "contains(groups[*], '%s') && 'Admin'" .Values.keycloak.adminGroup -}}
 {{- with .Values.keycloak.viewerGroup }}{{ $role = printf "%s || contains(groups[*], '%s') && 'Viewer'" $role . }}{{ end -}}
 apiVersion: v1
@@ -78,8 +78,9 @@ metadata:
   name: catalyx-grafana-dashboards
   labels: {{- include "obs.labels" . | nindent 4 }}
 data:
+  {{- /* The files say __CATALYX_NAMESPACE__ where the Catalyx namespace goes (D69). */}}
   {{- range $path, $_ := .Files.Glob "files/dashboards/*.json" }}
-  {{ base $path }}: {{ $.Files.Get $path | quote }}
+  {{ base $path }}: {{ $.Files.Get $path | replace "__CATALYX_NAMESPACE__" (include "obs.platform" $) | quote }}
   {{- end }}
 ---
 apiVersion: v1

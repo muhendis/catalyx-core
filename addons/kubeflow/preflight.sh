@@ -4,10 +4,12 @@
 # Catalyx team.
 #
 #   export KUBECONFIG=~/.kube/config     # the file your oc login wrote
+#   export CATALYX_NAMESPACE=ai-platform-poc   # the namespace Catalyx is installed in
 #   addons/kubeflow/preflight.sh
 #
 # Verdicts: OK, WARN (works, but look), BLOCK (fix before installing).
 set -uo pipefail
+CATALYX_NAMESPACE="${CATALYX_NAMESPACE:?set CATALYX_NAMESPACE to the namespace Catalyx is installed in, e.g. export CATALYX_NAMESPACE=ai-platform-poc}"
 K="${KUBECTL:-kubectl}"
 blocks=0; warns=0
 ok()    { printf '  \033[32mOK\033[0m     %s\n' "$*"; }
@@ -74,7 +76,7 @@ done
 if [ -n "$found" ]; then block "these CRDs exist already (another Kubeflow, KServe, OpenShift AI or Argo Workflows?):$found"
 elif [ "$mine" -gt 0 ]; then ok "$mine of the $total CRDs Kubeflow brings exist from an earlier apply (ours: apply continues), none of anyone else"
 else ok "none of the $total CRDs Kubeflow brings exists yet (besides the shared one above)"; fi
-for ns in kubeflow oauth2-proxy ai-platform-poc-models; do
+for ns in kubeflow oauth2-proxy "$CATALYX_NAMESPACE-models"; do
   if ! $K get namespace "$ns" >/dev/null 2>&1; then ok "namespace $ns is free"
   elif ours namespace "$ns"; then ok "namespace $ns exists from an earlier apply (ours: apply continues)"
   else warn "namespace $ns exists already: what runs there?"; fi

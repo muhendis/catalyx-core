@@ -51,11 +51,14 @@ The API and web images are built **inside OpenShift** from the repository's Dock
 ```bash
 export KUBECONFIG=~/.kube/config                 # the file oc login writes
 oc login --web --server=https://api.<cluster>:6443
-oc project ai-platform-poc                     # or, if it does not exist yet: oc new-project ai-platform-poc
+export CATALYX_NAMESPACE=ai-platform-poc       # the platform's namespace: every other name follows it (D69)
+oc project $CATALYX_NAMESPACE                  # or, if it does not exist yet: oc new-project $CATALYX_NAMESPACE
 APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')   # the apps domain
 ```
 
-On a machine that also runs a local cluster, give OpenShift its own file (`KUBECONFIG=~/.kube/openshift`).
+`CATALYX_NAMESPACE` is the one name you choose; every script and test reads it and none has a default. The
+add-ons go into `$CATALYX_NAMESPACE-litellm`, `$CATALYX_NAMESPACE-observability` and
+`$CATALYX_NAMESPACE-models`, and their charts refuse any other namespace.
 
 ### 2. Build the API and web images on OpenShift
 

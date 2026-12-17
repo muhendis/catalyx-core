@@ -2,7 +2,8 @@
 # Build the api and web images inside OpenShift, the OpenShift twin of core/scripts/build.sh:
 # same Dockerfiles, same build args, same values.yaml line (catalyx-<app>:<commit>).
 #
-#   oc login --web --server=https://api.<cluster>:6443        # KUBECONFIG=~/.kube/openshift
+#   oc login --web --server=https://api.<cluster>:6443
+#   export CATALYX_NAMESPACE=ai-platform-poc                   # the namespace Catalyx is installed in
 #   core/scripts/build-openshift.sh
 #
 # How: one ImageStream and one BuildConfig per image (Docker strategy, binary source) in
@@ -12,14 +13,14 @@
 # with --set imageRegistry=<the registry printed at the end>. Namespace rights are enough.
 #
 # Settings (environment):
-#   KUBECONFIG     default ~/.kube/openshift
-#   NAMESPACE      default ai-platform-poc
+#   KUBECONFIG         default ~/.kube/config (the file oc login writes)
+#   CATALYX_NAMESPACE  required: the namespace Catalyx is installed in; the images are built there
 #   BUILD_MEMORY   memory limit of each build pod, default 4Gi (the Rust build needs it)
 #   BUILD_TIMEOUT  seconds to wait for each build, default 3600
 set -euo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/openshift}"
-NAMESPACE="${NAMESPACE:-ai-platform-poc}"
+export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
+NAMESPACE="${CATALYX_NAMESPACE:?set CATALYX_NAMESPACE to the namespace Catalyx is installed in, e.g. export CATALYX_NAMESPACE=ai-platform-poc}"
 BUILD_MEMORY="${BUILD_MEMORY:-4Gi}"
 BUILD_TIMEOUT="${BUILD_TIMEOUT:-3600}"
 VALUES="$ROOT/core/chart/values.yaml"

@@ -21,8 +21,9 @@ with what is there. Status: built 2026-12-17 and tested in containers (below); n
 | `catalyx-kube-state-metrics` | Deployment | The state of pods, deployments, volumes, jobs, nodes ... |
 | `catalyx-node-exporter` | DaemonSet (every node) | The node's CPU, memory, disks and network, on port 9110 of the node |
 
-What is watched: the namespaces matching `namespaces` in values (`ai-platform-poc(-.+)?|kubeflow|oauth2-proxy`:
-Catalyx, LiteLLM, this chart, every workspace, Kubeflow and its sign-in). Other namespaces of the cluster are
+What is watched follows the namespace the chart is installed in, `<ns>-observability` (D69): `<ns>` and every
+namespace that starts with `<ns>-` (Catalyx, LiteLLM, this chart, the models, every workspace), `kubeflow` and
+`oauth2-proxy`. The chart refuses a namespace that does not end in `-observability`. Other namespaces of the cluster are
 neither scraped nor collected. Istio's proxy logs are left out (`logs.excludePaths`).
 
 | Metrics | From |
@@ -45,6 +46,7 @@ A cluster admin installs it: it reads pods and nodes cluster-wide (ClusterRoles 
 
 ```bash
 export KUBECONFIG=~/.kube/config
+export CATALYX_NAMESPACE=ai-platform-poc   # Catalyx's namespace; this chart goes into $CATALYX_NAMESPACE-observability (D69)
 APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
 ```
 
@@ -53,7 +55,7 @@ APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
 2. Install:
 
    ```bash
-   helm upgrade --install observability addons/observability/chart -n ai-platform-poc-observability \
+   helm upgrade --install observability addons/observability/chart -n $CATALYX_NAMESPACE-observability \
      --create-namespace --set hosts.grafana=grafana-ai-platform-poc.$APPS \
      --set hosts.identity=id-ai-platform-poc.$APPS --wait --timeout 10m
    ```
@@ -181,7 +183,7 @@ Another product's own protocol (Splunk HEC, Kafka, HTTP): add it as a Fluent Bit
 | --- | --- |
 | Retention | `prometheus.retention` / `retentionSize`, `loki.retention`; `helm upgrade` |
 | Disk | The PVC sizes are set at the first install (StatefulSet `volumeClaimTemplates` cannot change). To grow one: expand the PVC itself if the StorageClass allows it (`oc patch pvc data-catalyx-loki-0 ...`) |
-| More namespaces | `namespaces` (regular expression) and `logs.paths` (`/var/log/containers/*_<namespace>_*.log`) |
+| More namespaces | Name them `<ns>-<something>`: they are watched from their first pod |
 | Levels | Grafana, Loki and Prometheus log JSON at info; Fluent Bit at info |
 | Remove | `helm uninstall observability -n ai-platform-poc-observability`. The PVCs (`data-catalyx-prometheus-0`, `data-catalyx-loki-0`, `data-catalyx-alertmanager-0`) and `/var/lib/catalyx-fluent-bit` on the nodes stay; delete them by hand to drop the data |
 

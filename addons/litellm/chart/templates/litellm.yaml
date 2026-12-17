@@ -67,7 +67,7 @@ spec:
             - name: UI_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ include "litellm.secretName" . }}, key: ui-password } }
             {{- with .Values.hosts.identity }}
-            {{- $kc := printf "%s/realms/%s/protocol/openid-connect" (trimSuffix "/" $.Values.keycloak.internalUrl) $.Values.keycloak.realm }}
+            {{- $kc := printf "%s/realms/%s/protocol/openid-connect" (include "litellm.keycloakUrl" $) $.Values.keycloak.realm }}
             # Admin UI sign-in with Catalyx's Keycloak (client litellm): the browser goes to the public
             # address, LiteLLM redeems the code and reads the user inside the cluster.
             - { name: PROXY_BASE_URL, value: {{ printf "https://%s" $.Values.hosts.litellm | quote }} }

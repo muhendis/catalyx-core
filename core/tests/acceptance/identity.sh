@@ -2,7 +2,7 @@
 # Identity-only checks, for installs without api/web (OpenShift phase 1).
 # Keycloak reachable on its public host and issuing tokens with the issuer,
 # audience and roles the API expects. Settings come from core/tests/lib.sh.
-#   NAMESPACE=ai-platform-poc core/tests/acceptance/identity.sh
+#   CATALYX_NAMESPACE=ai-platform-poc core/tests/acceptance/identity.sh
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 . "$ROOT/core/tests/lib.sh"

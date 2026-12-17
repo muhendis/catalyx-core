@@ -35,7 +35,7 @@ helm template catalyx "$ROOT/core/chart" -n $CORE --set hosts.app=a.example.com 
 helm template litellm "$ROOT/addons/litellm/chart" -n $LLM --set hosts.litellm=litellm.example.com | only_netpol > "$W/litellm.yaml"
 helm template observability "$ROOT/addons/observability/chart" -n $OBS --set hosts.grafana=grafana.example.com \
   --set hosts.identity=id.example.com | only_netpol > "$W/obs.yaml"
-only_netpol < "$ROOT/addons/kubeflow/models-namespace.yaml" > "$W/models.yaml"
+sed s/__CATALYX_NAMESPACE__/$CORE/g "$ROOT/addons/kubeflow/models-namespace.yaml" | only_netpol > "$W/models.yaml"
 k -n $CORE apply -f - < "$W/core.yaml" >/dev/null && k -n $LLM apply -f - < "$W/litellm.yaml" >/dev/null &&
   k -n $OBS apply -f - < "$W/obs.yaml" >/dev/null && k -n $MOD apply -f - < "$W/models.yaml" >/dev/null || exit 2
 echo "policies: $(k get networkpolicy -A --no-headers | wc -l) (core $(grep -c '^kind:' "$W/core.yaml"), litellm $(grep -c '^kind:' "$W/litellm.yaml"), observability $(grep -c '^kind:' "$W/obs.yaml"), models $(grep -c '^kind:' "$W/models.yaml"))"

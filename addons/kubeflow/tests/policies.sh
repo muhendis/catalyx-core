@@ -89,7 +89,7 @@ kind: ServiceAccount
 metadata: {name: catalyx-api, namespace: ai-platform-poc}
 Y
 kubectl wait --for=condition=Established crd --all --timeout=60s >/dev/null
-kubectl apply -f "$ROOT/addons/kubeflow/overlay/catalyx-workspaces.yaml" >/dev/null
+sed s/__CATALYX_NAMESPACE__/ai-platform-poc/g "$ROOT/addons/kubeflow/overlay/catalyx-workspaces.yaml" | kubectl apply -f - >/dev/null
 sleep 2   # the policies take a moment to load
 
 REC=(--as=system:serviceaccount:ai-platform-poc:catalyx-workspaces)
@@ -178,7 +178,7 @@ kubectl annotate ns $WS --overwrite catalyx.io/max-cpu=2 catalyx.io/max-gpu=1 >/
 expect allow "one GPU where the ceiling is 1" "" -- kubectl apply -f - <<<"$(nb $WS gpu1 img/jupyter:v1 1 1Gi 1 1Gi 1)"
 expect deny  "two GPUs where the ceiling is 1" "GPUs above the ceiling of this workspace: 1" -- kubectl apply -f - <<<"$(nb $WS gpu2 img/jupyter:v1 1 1Gi 1 1Gi 2)"
 echo "== the model-serving namespace (addons/kubeflow/models-namespace.yaml, D64)"
-kubectl apply -f "$ROOT/addons/kubeflow/models-namespace.yaml" >/dev/null
+sed s/__CATALYX_NAMESPACE__/ai-platform-poc/g "$ROOT/addons/kubeflow/models-namespace.yaml" | kubectl apply -f - >/dev/null
 # No controller manager here: write the quota's status as it would (used 0 of 0), so admission applies it.
 kubectl -n $MODELS patch resourcequota catalyx-serving-only --subresource=status --type=merge \
   -p '{"status":{"hard":{"count/notebooks.kubeflow.org":"0","count/workflows.argoproj.io":"0"},"used":{"count/notebooks.kubeflow.org":"0","count/workflows.argoproj.io":"0"}}}' >/dev/null

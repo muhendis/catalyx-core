@@ -1,6 +1,7 @@
 # LiteLLM for the Catalyx AI platform: the one values file for every cluster.
 # Every key is checked by values.schema.json. Only the cluster's hostname comes from the
-# install command (addons/litellm/install.sh runs it):
+# install command (addons/litellm/install.sh runs it). Its namespace is <Catalyx namespace>-litellm (D69):
+# the chart reads Catalyx's namespace from it, and refuses any other namespace.
 #
 #   helm upgrade --install litellm addons/litellm/chart -n ai-platform-poc-litellm \
 #     --set hosts.litellm=litellm-ai-platform-poc.<apps-domain>
@@ -15,10 +16,10 @@ hosts:
   # users are refused before LiteLLM creates them. "" = master key and admin/ui-password only.
   identity: ""
 
-# Catalyx's Keycloak inside the cluster: LiteLLM redeems the sign-in code and reads the user there,
-# not through the public address (no router certificate to trust). The browser uses hosts.identity.
+# Catalyx's Keycloak: LiteLLM redeems the sign-in code and reads the user inside the cluster, at
+# http://catalyx-keycloak.<Catalyx namespace>.svc.cluster.local:8080 (not the public address: no router
+# certificate to trust). The browser uses hosts.identity.
 keycloak:
-  internalUrl: http://catalyx-keycloak.ai-platform-poc.svc.cluster.local:8080
   realm: catalyx
   adminGroup: catalyx-admins   # Keycloak group whose members may sign in, as LiteLLM proxy admins
 

@@ -428,7 +428,7 @@ flowchart TD
   s4 --> s6["6. addons/kubeflow/preflight.sh<br/>read-only, 0 BLOCK"]
   s6 --> s7a["7a. addons/kubeflow/install.sh plan<br/>read-only"]
   s7a --> s7b["7b. addons/kubeflow/install.sh apply<br/>pasted alone, yes typed by hand, 10-30 min"]
-  s7b --> s7c["7c. Example model: oc apply -f<br/>addons/kubeflow/examples/sklearn-iris.yaml"]
+  s7b --> s7c["7c. Example model: oc -n &lt;ns&gt;-models apply -f<br/>addons/kubeflow/examples/sklearn-iris.yaml"]
   s5 --> s8["8. Browser: Catalyx, LiteLLM /ui, Kubeflow<br/>all with the Catalyx account"]
   s7c --> s8
 ```

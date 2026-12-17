@@ -4,7 +4,7 @@
 # addons/kubeflow/overlay/catalyx-workspaces.yaml, testUsers=true, and a cluster-admin KUBECONFIG (it reads
 # objects in the workspace namespaces and writes a file into a notebook). Settings come from the installed
 # release (core/tests/lib.sh).
-#   NAMESPACE=ai-platform-poc core/tests/acceptance/workspaces.sh [--no-team]
+#   CATALYX_NAMESPACE=ai-platform-poc core/tests/acceptance/workspaces.sh [--no-team]
 #
 # What it leaves behind on purpose: dev1's personal workspace and its home volume with one small file,
 # acc-proof.txt (they are dev1's; only an admin deletes them). The test team, its volumes and its namespace
@@ -67,7 +67,7 @@ expect "a user without a role gets 403" 403 GET /api/v1/workspaces norole1
 expect "dev1's workspaces (the personal one is made on first visit)" 200 GET /api/v1/workspaces dev1
 WS="$(jq -r '.workspaces[] | select(.kind=="personal") | .name' <<<"$BODY")"
 NS="$(jq -r '.workspaces[] | select(.kind=="personal") | .namespace' <<<"$BODY")"
-result "it is dev1's own, named after the user" "$([ "$NS" = "ai-platform-poc-u-dev1" ] && echo 1 || echo 0)" "$NS"
+result "it is dev1's own, named after the user" "$([ "$NS" = "$NAMESPACE-u-dev1" ] && echo 1 || echo 0)" "$NS"
 ready() { api GET "/api/v1/workspaces/$1" "$2"; [ "$(jq -r .state <<<"$BODY")" = ready ]; }
 until_ok 300 "$WS ready" ready "$WS" dev1; result "it becomes ready (profile, namespace, quota, volume)" "$RESULT" "$(jq -r '.state + " " + (.stateReason // "")' <<<"$BODY")"
 result "its home volume exists" "$($K -n "$NS" get pvc "home-$WS" >/dev/null 2>&1 && echo 1 || echo 0)" "pvc home-$WS"
@@ -139,7 +139,7 @@ expect "dev1 deletes it" 204 DELETE "/api/v1/workspaces/$WS/notebooks/$NB" dev1
 if [ "${1:-}" = --no-team ]; then echo; echo "passed $pass, failed $fail (team part skipped)"; exit $((fail > 0)); fi
 
 echo "== a team, a leaver, and deletion only with an admin"
-TEAM="acc$(date +%H%M%S)"; TNS="ai-platform-poc-ws-$TEAM"
+TEAM="acc$(date +%H%M%S)"; TNS="$NAMESPACE-ws-$TEAM"
 api GET /api/v1/admin/plans admin1
 PLAN="$(jq -r '[.plans[] | select(.kind=="team")] | (map(select(.limits.gpuPerNotebook==0)) + .)[0].id' <<<"$BODY")"
 expect "dev1 may not make a team" 403 POST /api/v1/admin/workspaces dev1 "{\"name\":\"$TEAM\",\"plan\":$PLAN,\"lead\":\"both1\"}"

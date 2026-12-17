@@ -59,6 +59,7 @@ git log --oneline -1
 ```bash
 oc login --web --server=https://api.<cluster>:6443
 export KUBECONFIG=~/.kube/config                 # the file oc login wrote
+export CATALYX_NAMESPACE=ai-platform-poc         # Catalyx's namespace; models go into $CATALYX_NAMESPACE-models (D69)
 APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
 H=kubeflow-ai-platform-poc.$APPS                 # Kubeflow's address
 ID=id-ai-platform-poc.$APPS                      # the Catalyx identity address
@@ -221,7 +222,7 @@ works without the internet and without a GPU, and can also be run right after st
 trained at start: it is stored once (S3, a PVC) and given as `storageUri`.
 
 ```bash
-oc apply -f addons/kubeflow/examples/sklearn-iris.yaml
+oc -n $CATALYX_NAMESPACE-models apply -f addons/kubeflow/examples/sklearn-iris.yaml
 oc -n ai-platform-poc-models get inferenceservice sklearn-iris -w      # READY True
 ```
 
@@ -303,8 +304,8 @@ in it, so `apply` asks first:
    (`oc -n ai-platform-poc-kubeflow get pvc`).
 2. `addons/kubeflow/install.sh apply $H $ID $OWNER` makes the new profile and its objects, then shows what
    is still in the old one (models, notebooks, volumes) and asks for its name. Enter keeps it.
-3. Before you type the name: apply each model again with `namespace: ai-platform-poc-models` (the example:
-   `oc apply -f addons/kubeflow/examples/sklearn-iris.yaml`), wait for `READY True`, and change its
+3. Before you type the name: apply each model again in `ai-platform-poc-models` (the example:
+   `oc -n $CATALYX_NAMESPACE-models apply -f addons/kubeflow/examples/sklearn-iris.yaml`), wait for `READY True`, and change its
    `api_base` in LiteLLM to `http://<model>-predictor.ai-platform-poc-models.svc.cluster.local/...`
    (*Models* in LiteLLM's admin UI, or `/model/update`). Pressing Enter and running `apply` again later is
    fine: it asks again.

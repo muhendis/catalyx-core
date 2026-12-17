@@ -33,7 +33,20 @@ tolerations: {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- end -}}
 
+{{/* Catalyx's namespace: this chart's namespace without -litellm (D69). */}}
+{{- define "litellm.platform" -}}
+{{- if not (hasSuffix "-litellm" .Release.Namespace) -}}
+{{- fail (printf "install LiteLLM in <Catalyx namespace>-litellm (e.g. -n ai-platform-poc-litellm), not %s" .Release.Namespace) -}}
+{{- end -}}
+{{- trimSuffix "-litellm" .Release.Namespace -}}
+{{- end -}}
+
+{{- define "litellm.keycloakUrl" -}}
+http://catalyx-keycloak.{{ include "litellm.platform" . }}.svc.cluster.local:8080
+{{- end -}}
+
 {{- define "litellm.validate" -}}
+{{- $_ := include "litellm.platform" . -}}
 {{- if not .Values.hosts.litellm -}}
 {{- fail "set the cluster's hostname: --set hosts.litellm=litellm-ai-platform-poc.<apps-domain>" -}}
 {{- end -}}

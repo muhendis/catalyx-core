@@ -16,7 +16,7 @@ spec:
     matchLabels: { app: kubeflow-ingressgateway }
   jwtRules:
     - issuer: https://PATCH_ME/realms/catalyx
-      jwksUri: http://catalyx-keycloak.ai-platform-poc.svc.cluster.local:8080/realms/catalyx/protocol/openid-connect/certs
+      jwksUri: http://catalyx-keycloak.__CATALYX_NAMESPACE__.svc.cluster.local:8080/realms/catalyx/protocol/openid-connect/certs
       audiences: [kubeflow]
       forwardOriginalToken: true
       outputClaimToHeaders:

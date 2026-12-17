@@ -31,8 +31,8 @@
     "refresh": 2,
     "sort": 1,
     "current": {
-     "text": "ai-platform-poc",
-     "value": "ai-platform-poc"
+     "text": "__CATALYX_NAMESPACE__",
+     "value": "__CATALYX_NAMESPACE__"
     }
    }
   ]

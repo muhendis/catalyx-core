@@ -88,7 +88,7 @@ function useOutcome() {
   return { check, view, clear: () => setOut(null) };
 }
 
-export function ConsoleWorkspaces({ user }: { user: User }) {
+export function ConsoleWorkspaces({ user, namespace }: { user: User; namespace: string }) {
   const [tab, setTab] = useState<Tab>("workspaces");
   // tick reloads the whole tab (Refresh); decided only recounts the open deletions, so a tab's own
   // outcome note stays on screen.
@@ -143,7 +143,7 @@ export function ConsoleWorkspaces({ user }: { user: User }) {
             </div>
           </div>
           <Fragment key={tick}>
-            {tab === "workspaces" && <AllWorkspaces user={user} />}
+            {tab === "workspaces" && <AllWorkspaces user={user} namespace={namespace} />}
             {tab === "notebooks" && <AllNotebooks user={user} />}
             {tab === "deletions" && <Deletions user={user} onChanged={() => setDecided((d) => d + 1)} />}
             {tab === "plans" && <Plans user={user} />}
@@ -160,7 +160,7 @@ export function ConsoleWorkspaces({ user }: { user: User }) {
 
 // ------------------------------------------------------------------ workspaces and teams
 
-function AllWorkspaces({ user }: { user: User }) {
+function AllWorkspaces({ user, namespace }: { user: User; namespace: string }) {
   const { data, error, load } = useLoad(user, "/api/v1/admin/workspaces", (b) => (b as { workspaces: Workspace[] }).workspaces);
   const plans = useLoad(user, "/api/v1/admin/plans", (b) => (b as { plans: WsPlan[] }).plans).data ?? [];
   const [open, setOpen] = useState<string | null>(null);
@@ -202,7 +202,7 @@ function AllWorkspaces({ user }: { user: User }) {
           <label className="field">
             Name
             <input data-testid="team-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value.toLowerCase() })} placeholder="fraud-ml" pattern="[a-z][a-z0-9\-]{1,29}" required autoComplete="off" />
-            <small>Its namespace is ai-platform-poc-ws-&lt;name&gt;.</small>
+            <small>Its namespace is {namespace}-ws-&lt;name&gt;.</small>
           </label>
           <label className="field">
             Display name

@@ -1,5 +1,5 @@
 {{- if .Values.web.enabled -}}
-{{- $config := dict "environment" (include "catalyx.environment" .) "authority" (include "catalyx.issuer" .) "clientId" "catalyx-web" "roleClient" "catalyx-api" | toPrettyJson -}}
+{{- $config := dict "environment" (include "catalyx.environment" .) "authority" (include "catalyx.issuer" .) "clientId" "catalyx-web" "roleClient" "catalyx-api" "namespace" .Release.Namespace | toPrettyJson -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

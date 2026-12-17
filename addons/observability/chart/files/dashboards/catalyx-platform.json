@@ -34,7 +34,7 @@
    },
    "targets": [
     {
-     "expr": "sum by (status) (rate(catalyx_http_requests_total{namespace=\"ai-platform-poc\", app=\"catalyx-api\"}[5m]))",
+     "expr": "sum by (status) (rate(catalyx_http_requests_total{namespace=\"__CATALYX_NAMESPACE__\", app=\"catalyx-api\"}[5m]))",
      "range": true,
      "instant": false,
      "legendFormat": "{{status}}",
@@ -69,7 +69,7 @@
    },
    "targets": [
     {
-     "expr": "sum by (span_refused) (count_over_time({namespace=\"ai-platform-poc\", app=\"catalyx-api\"} | json | target=\"catalyx::http\" | span_refused!=\"\" [$__auto]))",
+     "expr": "sum by (span_refused) (count_over_time({namespace=\"__CATALYX_NAMESPACE__\", app=\"catalyx-api\"} | json | target=\"catalyx::http\" | span_refused!=\"\" [$__auto]))",
      "queryType": "range",
      "legendFormat": "{{span_refused}}",
      "refId": "A",
@@ -79,7 +79,7 @@
      }
     },
     {
-     "expr": "sum(count_over_time({namespace=\"ai-platform-poc\", app=\"catalyx-api\"} | json | target=\"catalyx::http\" | status>=500 [$__auto]))",
+     "expr": "sum(count_over_time({namespace=\"__CATALYX_NAMESPACE__\", app=\"catalyx-api\"} | json | target=\"catalyx::http\" | status>=500 [$__auto]))",
      "queryType": "range",
      "legendFormat": "5xx",
      "refId": "B",
@@ -107,7 +107,7 @@
    },
    "targets": [
     {
-     "expr": "histogram_quantile(0.95, sum by (le, route) (rate(catalyx_http_request_duration_seconds_bucket{namespace=\"ai-platform-poc\", app=\"catalyx-api\"}[5m])))",
+     "expr": "histogram_quantile(0.95, sum by (le, route) (rate(catalyx_http_request_duration_seconds_bucket{namespace=\"__CATALYX_NAMESPACE__\", app=\"catalyx-api\"}[5m])))",
      "range": true,
      "instant": false,
      "legendFormat": "{{route}}",
@@ -142,7 +142,7 @@
    },
    "targets": [
     {
-     "expr": "sum by (event) (count_over_time({namespace=\"ai-platform-poc\", app=\"catalyx-keycloak\"} | json | loggerName=\"org.keycloak.events\" | line_format \"{{.message}}\" | regexp \"type=\\\"(?P<event>[A-Z_]+)\\\"\" [$__auto]))",
+     "expr": "sum by (event) (count_over_time({namespace=\"__CATALYX_NAMESPACE__\", app=\"catalyx-keycloak\"} | json | loggerName=\"org.keycloak.events\" | line_format \"{{.message}}\" | regexp \"type=\\\"(?P<event>[A-Z_]+)\\\"\" [$__auto]))",
      "queryType": "range",
      "legendFormat": "{{event}}",
      "refId": "A",
@@ -170,7 +170,7 @@
    },
    "targets": [
     {
-     "expr": "sum by (envoy_cluster_name, envoy_response_code_class) (rate(envoy_cluster_upstream_rq_xx{namespace=\"ai-platform-poc\"}[5m]))",
+     "expr": "sum by (envoy_cluster_name, envoy_response_code_class) (rate(envoy_cluster_upstream_rq_xx{namespace=\"__CATALYX_NAMESPACE__\"}[5m]))",
      "range": true,
      "instant": false,
      "legendFormat": "{{envoy_cluster_name}} {{envoy_response_code_class}}xx",
@@ -204,7 +204,7 @@
    },
    "targets": [
     {
-     "expr": "sum by (status) (count_over_time({namespace=\"ai-platform-poc\", app=\"catalyx-gateway\"} | json | status>=400 [$__auto]))",
+     "expr": "sum by (status) (count_over_time({namespace=\"__CATALYX_NAMESPACE__\", app=\"catalyx-gateway\"} | json | status>=400 [$__auto]))",
      "queryType": "range",
      "legendFormat": "{{status}}",
      "refId": "A",
@@ -347,7 +347,7 @@
    },
    "targets": [
     {
-     "expr": "{namespace=\"ai-platform-poc\"} | json | target=\"catalyx::audit\"",
+     "expr": "{namespace=\"__CATALYX_NAMESPACE__\"} | json | target=\"catalyx::audit\"",
      "queryType": "range",
      "refId": "A",
      "datasource": {

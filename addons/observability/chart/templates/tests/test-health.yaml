@@ -33,8 +33,8 @@ spec:
           check "scrapes the kubelets (containers)" "up kubelet-cadvisor"
           check "scrapes annotated pods" "up pods"
           # Fluent Bit sends within seconds of a line; give a fresh install a minute.
-          for i in 1 2 3 4 5 6; do wget -qO- "$L/loki/api/v1/label/namespace/values" | grep -q '"ai-platform-poc' && break; sleep 10; done
-          check "Loki has logs from the Catalyx namespaces" "wget -qO- $L/loki/api/v1/label/namespace/values | grep -q '\"ai-platform-poc'"
+          for i in 1 2 3 4 5 6; do wget -qO- "$L/loki/api/v1/label/namespace/values" | grep -q '"{{ include "obs.platform" . }}' && break; sleep 10; done
+          check "Loki has logs from the Catalyx namespaces" "wget -qO- $L/loki/api/v1/label/namespace/values | grep -q '\"{{ include "obs.platform" . }}'"
           exit $fail
       resources:
         requests: { cpu: 10m, memory: 32Mi }

@@ -206,10 +206,12 @@ pub struct WsConfig {
 impl WsConfig {
     pub fn from_env() -> Result<Self> {
         let get = |k: &str, d: &str| std::env::var(k).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| d.to_string());
+        let release_namespace = std::env::var("POD_NAMESPACE").context("POD_NAMESPACE is required for the workspaces")?;
         Ok(Self {
-            release_namespace: std::env::var("POD_NAMESPACE").context("POD_NAMESPACE is required for the workspaces")?,
+            // The platform's namespaces all follow the one Catalyx is installed in (D69).
+            litellm_namespace: format!("{release_namespace}-litellm"),
+            release_namespace,
             kubeflow_url: get("CATALYX_KUBEFLOW_URL", "").trim_end_matches('/').to_string(),
-            litellm_namespace: get("CATALYX_LITELLM_NAMESPACE", "ai-platform-poc-litellm"),
             gateway_principal: get("CATALYX_KUBEFLOW_GATEWAY_PRINCIPAL", "cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway"),
             reconcile_seconds: get("CATALYX_RECONCILE_SECONDS", "30").parse().context("CATALYX_RECONCILE_SECONDS")?,
         })

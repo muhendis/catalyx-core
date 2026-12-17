@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # API acceptance tests. Same suite on every cluster; settings
 # come from the installed release (core/tests/lib.sh).
-#   NAMESPACE=ai-platform-poc core/tests/acceptance/api.sh [--skip-expiry]
+#   CATALYX_NAMESPACE=ai-platform-poc core/tests/acceptance/api.sh [--skip-expiry]
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 [ "${1:-}" = --skip-expiry ] && SKIP_EXPIRY=1

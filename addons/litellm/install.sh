@@ -3,6 +3,7 @@
 #
 #   oc login --web --server=https://api.<cluster>:6443
 #   APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
+#   export CATALYX_NAMESPACE=ai-platform-poc        # the namespace Catalyx is installed in
 #   addons/litellm/install.sh litellm-ai-platform-poc.$APPS id-ai-platform-poc.$APPS
 #
 # The second name is the Catalyx Keycloak: the admin UI then signs in with it (Catalyx admins only;
@@ -11,14 +12,16 @@
 #
 # Uses your current KUBECONFIG and context, and says which cluster it talks to before changing
 # anything. Namespace-admin is enough: the chart has only standard objects and no fixed UID.
-# The namespace must exist (OpenShift: oc new-project ai-platform-poc-litellm, or ask the admins).
+# LiteLLM goes into $CATALYX_NAMESPACE-litellm (D69), which must exist (OpenShift: oc new-project
+# $CATALYX_NAMESPACE-litellm, or ask the admins).
 #
 # Settings (environment):
-#   NAMESPACE   default ai-platform-poc-litellm
-#   RELEASE     default litellm
+#   CATALYX_NAMESPACE   required: the namespace Catalyx is installed in
+#   RELEASE             default litellm
 set -euo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-NAMESPACE="${NAMESPACE:-ai-platform-poc-litellm}"
+CATALYX_NAMESPACE="${CATALYX_NAMESPACE:?set CATALYX_NAMESPACE to the namespace Catalyx is installed in, e.g. export CATALYX_NAMESPACE=ai-platform-poc}"
+NAMESPACE="$CATALYX_NAMESPACE-litellm"
 RELEASE="${RELEASE:-litellm}"
 HOST="${1:-}"
 IDENTITY="${2:-}"

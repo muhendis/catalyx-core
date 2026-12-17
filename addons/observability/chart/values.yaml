@@ -1,5 +1,7 @@
 # Metrics and logs of the Catalyx AI platform (D59): the one values file for every cluster. Every key is
-# checked by values.schema.json. Only the cluster's hostnames come from the install command:
+# checked by values.schema.json. Only the cluster's hostnames come from the install command. Its namespace is
+# <Catalyx namespace>-observability (D69): the chart reads Catalyx's namespace from it (what it watches, where
+# Keycloak is), and refuses any other namespace.
 #
 #   helm upgrade --install observability addons/observability/chart -n ai-platform-poc-observability \
 #     --create-namespace --set hosts.grafana=grafana-ai-platform-poc.<apps-domain> \
@@ -18,24 +20,19 @@ hosts:
   # core/chart when its hosts.grafana is set). "" = only the break-glass user admin.
   identity: ""
 
-# Catalyx's Keycloak inside the cluster: Grafana redeems the sign-in code and reads the user there, not
-# through the public address (no router certificate to trust). The browser uses hosts.identity.
+# Catalyx's Keycloak: Grafana redeems the sign-in code and reads the user inside the cluster, at
+# http://catalyx-keycloak.<Catalyx namespace>.svc.cluster.local:8080 (not the public address: no router
+# certificate to trust). The browser uses hosts.identity.
 keycloak:
-  internalUrl: http://catalyx-keycloak.ai-platform-poc.svc.cluster.local:8080
   realm: catalyx
   adminGroup: catalyx-admins # members sign in as Grafana admins; nobody else gets in
   viewerGroup: ""            # e.g. an operations group that may only look; "" = none
 
-# What is watched. A regular expression on namespace names, used for metrics (pods with the
-# prometheus.io annotations, containers, volumes, Kubernetes objects) and logs alike. Other namespaces
-# on the cluster are neither scraped nor collected.
-namespaces: "ai-platform-poc(-.+)?|kubeflow|oauth2-proxy"
-# Logs: the same namespaces as file names under /var/log/containers (<pod>_<namespace>_<container>-<id>.log).
+# What is watched, for metrics (pods with the prometheus.io annotations, containers, volumes, Kubernetes
+# objects) and logs alike: the Catalyx namespace and every namespace that starts with it and a dash (the
+# add-ons, the models, the workspaces), kubeflow and oauth2-proxy. Nothing else on the cluster is scraped
+# or collected. Logs are read from /var/log/containers (<pod>_<namespace>_<container>-<id>.log).
 logs:
-  paths:
-    - /var/log/containers/*_ai-platform-poc*_*.log
-    - /var/log/containers/*_kubeflow_*.log
-    - /var/log/containers/*_oauth2-proxy_*.log
   # Istio's proxies log every request of Kubeflow's pods; Envoy's own access log is kept anyway.
   excludePaths:
     - /var/log/containers/*_istio-proxy-*.log
@@ -65,7 +62,6 @@ prometheus:
   retention: 15d             # how long samples are kept
   retentionSize: 45GB        # and at most this much (below storage.size, so the disk never fills)
   scrapeInterval: 30s
-  cluster: ai-platform-poc   # label "cluster" on every series, to tell clusters apart later
   resources:
     requests: { cpu: 200m, memory: 1Gi }
     limits: { memory: 4Gi }

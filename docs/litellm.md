@@ -27,7 +27,8 @@ fixed UID, so namespace-admin is enough on OpenShift (D51).
 ```bash
 export KUBECONFIG=~/.kube/config                       # the file your oc login wrote
 oc login --web --server=https://api.<cluster>:6443
-oc new-project ai-platform-poc-litellm                 # or ask the cluster admins for the project
+export CATALYX_NAMESPACE=ai-platform-poc               # Catalyx's namespace; LiteLLM goes into $CATALYX_NAMESPACE-litellm (D69)
+oc new-project $CATALYX_NAMESPACE-litellm              # or ask the cluster admins for the project
 APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
 addons/litellm/install.sh litellm-ai-platform-poc.$APPS id-ai-platform-poc.$APPS
 ```

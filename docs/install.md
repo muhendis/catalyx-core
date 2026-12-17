@@ -19,7 +19,9 @@ helm upgrade --install catalyx core/chart -n ai-platform-poc \
 helm test catalyx -n ai-platform-poc
 ```
 
-The namespace is `ai-platform-poc`.
+The namespace is yours to choose; ours is `ai-platform-poc`. It is the platform's one name: the add-ons go
+into `<namespace>-litellm` and `<namespace>-observability`, models into `<namespace>-models`, workspaces into
+`<namespace>-u-*` and `<namespace>-ws-*` (D69). The scripts and tests read it from `CATALYX_NAMESPACE`.
 
 ## 1. Prepare the cluster
 

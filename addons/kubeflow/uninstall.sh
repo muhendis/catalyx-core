@@ -4,12 +4,13 @@
 # objects on the cluster by the label app.kubernetes.io/part-of=catalyx-kubeflow.
 #
 #   export KUBECONFIG=~/.kube/config
+#   export CATALYX_NAMESPACE=ai-platform-poc   # the namespace Catalyx is installed in
 #   addons/kubeflow/uninstall.sh plan     # read-only: what would be removed, what is kept, what blocks it
 #   addons/kubeflow/uninstall.sh apply    # the same, then asks; type "delete kubeflow" to go on
 #
 # apply removes, in this order, so that Kubeflow's own controllers still run while their objects go (they
 # clear the finalizers; a namespace whose controller went first stays Terminating):
-#   1. our Profiles (ai-platform-poc-models, an older one of ours) and their namespaces: every model,
+#   1. our Profiles (<Catalyx namespace>-models, an older one of ours) and their namespaces: every model,
 #      notebook, pipeline run and volume in them;
 #   2. the objects of our CRDs left in kubeflow and oauth2-proxy (pipeline runs, schedules, ...);
 #   3. the webhook configurations that call into those namespaces (ours, and any other: a webhook whose
@@ -24,12 +25,12 @@
 # running, or an object of our CRDs in a namespace that stays (deleting the CRD would delete it).
 # A rerun goes on where a stopped one left off.
 #
-# Settings (environment): CATALYX_NAMESPACE (ai-platform-poc), KUBECTL (kubectl or oc), WAIT (seconds to
+# Settings (environment): CATALYX_NAMESPACE (required: the namespace Catalyx is installed in), KUBECTL (kubectl or oc), WAIT (seconds to
 # wait for each step, 900).
 set -euo pipefail
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 K="${KUBECTL:-kubectl}"
-CATALYX_NAMESPACE="${CATALYX_NAMESPACE:-ai-platform-poc}"
+CATALYX_NAMESPACE="${CATALYX_NAMESPACE:?set CATALYX_NAMESPACE to the namespace Catalyx is installed in, e.g. export CATALYX_NAMESPACE=ai-platform-poc}"
 WAIT="${WAIT:-900}"
 LABEL="app.kubernetes.io/part-of=catalyx-kubeflow"
 NAMESPACES="kubeflow oauth2-proxy"
@@ -38,7 +39,7 @@ SHARED_CRD="clusterstoragecontainers.serving.kserve.io"
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 MODE="${1:-}"
-case "$MODE" in plan|apply) ;; *) sed -n '6,7p' "$0" >&2; exit 2 ;; esac
+case "$MODE" in plan|apply) ;; *) sed -n '6,9p' "$0" >&2; exit 2 ;; esac
 command -v "$K" >/dev/null || die "$K not found"
 
 "$K" get --raw /version >/dev/null 2>&1 || die "cannot reach the cluster (KUBECONFIG=$KUBECONFIG): log in first"

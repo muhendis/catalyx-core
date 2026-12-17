@@ -74,14 +74,14 @@ tests:
     interval: 1m
     input_series:
       # e-mail fails on every try from minute 10; Teams failed once at minute 5, then works
-      - { series: 'alertmanager_notifications_failed_total{integration="email",pod="catalyx-alertmanager-0"}', values: '0x10 1+1x100' }
-      - { series: 'alertmanager_notifications_failed_total{integration="msteamsv2",pod="catalyx-alertmanager-0"}', values: '0x5 1+0x105' }
+      - { series: 'alertmanager_notifications_failed_total{integration="email",namespace="ai-platform-poc-observability",pod="catalyx-alertmanager-0"}', values: '0x10 1+1x100' }
+      - { series: 'alertmanager_notifications_failed_total{integration="msteamsv2",namespace="ai-platform-poc-observability",pod="catalyx-alertmanager-0"}', values: '0x5 1+0x105' }
     alert_rule_test:
       - { eval_time: 20m, alertname: AlertsNotDelivered, exp_alerts: [] }
       - eval_time: 40m
         alertname: AlertsNotDelivered
         exp_alerts:
-          - exp_labels: { severity: critical, integration: email }
+          - exp_labels: { severity: critical, namespace: ai-platform-poc-observability, integration: email }
             exp_annotations: { summary: "Alertmanager cannot send alerts by email: oc logs -n ai-platform-poc-observability catalyx-alertmanager-0; docs/observability.md" }
   - name: API server errors raise an alert only when they are many and frequent
     interval: 1m

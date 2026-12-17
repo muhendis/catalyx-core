@@ -2,10 +2,10 @@
 # the admission policies that hold the limits, whatever made the request (Catalyx, Kubeflow's own
 # notebooks page or kubectl).
 #
-#   catalyx-workspaces (ServiceAccount ai-platform-poc/catalyx-workspaces, the reconciler): makes the
+#   catalyx-workspaces (ServiceAccount __CATALYX_NAMESPACE__/catalyx-workspaces, the reconciler): makes the
 #     Profiles, their namespace's objects and the volumes. Policy catalyx-workspaces-scope keeps every
 #     change it makes inside the workspace namespaces.
-#   catalyx-api (ServiceAccount ai-platform-poc/catalyx-api): reads Notebooks everywhere (the admin
+#   catalyx-api (ServiceAccount __CATALYX_NAMESPACE__/catalyx-api): reads Notebooks everywhere (the admin
 #     list); manages them only in a workspace namespace, through the RoleBinding catalyx-api-notebooks the
 #     reconciler makes there (ClusterRole catalyx-notebooks).
 #   catalyx-notebooks (policy): a Notebook in a workspace namespace uses an allowed image and stays within
@@ -67,7 +67,7 @@ roleRef:
   kind: ClusterRole
   name: catalyx-workspaces
 subjects:
-  - { kind: ServiceAccount, name: catalyx-workspaces, namespace: ai-platform-poc }
+  - { kind: ServiceAccount, name: catalyx-workspaces, namespace: __CATALYX_NAMESPACE__ }
 ---
 # Bound per workspace namespace by the reconciler (RoleBinding catalyx-api-notebooks), never cluster-wide.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -100,11 +100,11 @@ roleRef:
   kind: ClusterRole
   name: catalyx-api-read
 subjects:
-  - { kind: ServiceAccount, name: catalyx-api, namespace: ai-platform-poc }
+  - { kind: ServiceAccount, name: catalyx-api, namespace: __CATALYX_NAMESPACE__ }
 ---
 # The reconciler changes things only in workspace namespaces (and their Profiles and Namespaces), so a
 # fault in it cannot touch the rest of the cluster. Reads are not admission requests and stay as RBAC
-# allows. Its Lease lives in ai-platform-poc and is not one of these resources.
+# allows. Its Lease lives in __CATALYX_NAMESPACE__ and is not one of these resources.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -139,7 +139,7 @@ spec:
         resources: [network-attachment-definitions]
   matchConditions:
     - name: reconciler
-      expression: request.userInfo.username == 'system:serviceaccount:ai-platform-poc:catalyx-workspaces'
+      expression: request.userInfo.username == 'system:serviceaccount:__CATALYX_NAMESPACE__:catalyx-workspaces'
   variables:
     # A Profile and a Namespace are named after the namespace; everything else lives in it. A request
     # for a cluster-wide object has no namespace field at all.
@@ -147,10 +147,10 @@ spec:
       expression: "has(request.namespace) && request.namespace != '' ? request.namespace : request.name"
   validations:
     - expression: >-
-        variables.target.startsWith('ai-platform-poc-u-') ||
-        variables.target.startsWith('ai-platform-poc-ws-')
+        variables.target.startsWith('__CATALYX_NAMESPACE__-u-') ||
+        variables.target.startsWith('__CATALYX_NAMESPACE__-ws-')
       messageExpression: >-
-        'catalyx-workspaces changes only workspace namespaces (ai-platform-poc-u-*, ai-platform-poc-ws-*),
+        'catalyx-workspaces changes only workspace namespaces (__CATALYX_NAMESPACE__-u-*, __CATALYX_NAMESPACE__-ws-*),
         not ' + variables.target
       reason: Forbidden
 ---

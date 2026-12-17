@@ -610,7 +610,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
             <Playground key={tryKey} user={user} initialClient={tryWith ?? undefined} />
           )}
           {isAdmin && view === "admin" && <AdminPanel user={user} cfg={cfg} />}
-          {isAdmin && view === "wsadmin" && <ConsoleWorkspaces user={user} />}
+          {isAdmin && view === "wsadmin" && <ConsoleWorkspaces user={user} namespace={cfg.namespace} />}
           {isAdmin && view === "agents" && <PlatformAgents />}
           {isAdmin && view === "software" && <SoftwareLayer />}
           {isAdmin && view === "hardware" && <HardwareLayer />}

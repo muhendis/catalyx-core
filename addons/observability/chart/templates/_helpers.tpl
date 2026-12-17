@@ -87,7 +87,25 @@ subjects:
   - { kind: ServiceAccount, name: {{ .sa }}, namespace: {{ .root.Release.Namespace }} }
 {{- end -}}
 
+{{/* Catalyx's namespace: this chart's namespace without -observability (D69). */}}
+{{- define "obs.platform" -}}
+{{- if not (hasSuffix "-observability" .Release.Namespace) -}}
+{{- fail (printf "install observability in <Catalyx namespace>-observability (e.g. -n ai-platform-poc-observability), not %s" .Release.Namespace) -}}
+{{- end -}}
+{{- trimSuffix "-observability" .Release.Namespace -}}
+{{- end -}}
+
+{{- define "obs.keycloakUrl" -}}
+http://catalyx-keycloak.{{ include "obs.platform" . }}.svc.cluster.local:8080
+{{- end -}}
+
+{{/* The watched namespaces, as a regular expression: Catalyx's, those that start with it and a dash, Kubeflow's two. */}}
+{{- define "obs.namespaces" -}}
+{{ include "obs.platform" . }}(-.+)?|kubeflow|oauth2-proxy
+{{- end -}}
+
 {{- define "obs.validate" -}}
+{{- $_ := include "obs.platform" . -}}
 {{- if not .Values.hosts.grafana -}}
 {{- fail "set the cluster's hostname: --set hosts.grafana=grafana-ai-platform-poc.<apps-domain>" -}}
 {{- end -}}

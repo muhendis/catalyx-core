@@ -152,7 +152,6 @@ workspaces:
   replicas: 1
   logLevel: info              # the reconciler's log: error, warn, info, debug or trace
   reconcileSeconds: 30        # how often it compares and repairs; membership changes show up within this
-  litellmNamespace: ai-platform-poc-litellm   # the only namespace that reaches a team's models (D56)
   # Catalyx's own database (plans, workspaces, exceptions, deletions, audit), in the same PostgreSQL as
   # Keycloak: with postgres.enabled a hook Job makes it and its user; with externalDatabase the DBA makes
   # them on externalDatabase.host. Password: key catalyx-database-password of the passwords Secret.

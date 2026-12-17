@@ -19,7 +19,7 @@ for _ in $(seq 1 60); do k -n kube-system get sa default >/dev/null 2>&1 && brea
 k get --raw /readyz >/dev/null 2>&1 || { echo "K3s did not start"; exit 2; }
 # The script's kubectl: the one in the container (no stdin, as kubectl reads none here)
 printf '#!/bin/sh\nexec docker exec %s kubectl "$@"\n' "$NAME" > "$W/kubectl"; chmod +x "$W/kubectl"
-run() { KUBECTL="$W/kubectl" KUBECONFIG=/dev/null WAIT="${WAIT_S:-120}" bash "$ROOT/addons/kubeflow/uninstall.sh" "$@"; }
+run() { CATALYX_NAMESPACE=ai-platform-poc KUBECTL="$W/kubectl" KUBECONFIG=/dev/null WAIT="${WAIT_S:-120}" bash "$ROOT/addons/kubeflow/uninstall.sh" "$@"; }
 
 pass=0; fail=0
 check() {   # check <name> <command...>: the command succeeds

@@ -112,13 +112,13 @@ spec:
           requests:
             storage: {{ .Values.prometheus.storage.size }}
 {{- define "obs.prometheusConfig" -}}
-{{- $ns := printf "(%s)" .Values.namespaces -}}
+{{- $ns := printf "(%s)" (include "obs.namespaces" .) -}}
 {{- $sa := "/var/run/secrets/kubernetes.io/serviceaccount" -}}
 global:
   scrape_interval: {{ .Values.prometheus.scrapeInterval }}
   evaluation_interval: {{ .Values.prometheus.scrapeInterval }}
   external_labels:
-    cluster: {{ .Values.prometheus.cluster | quote }}
+    cluster: {{ include "obs.platform" . | quote }}
 rule_files:
   - /etc/prometheus/rules.yaml
 alerting:

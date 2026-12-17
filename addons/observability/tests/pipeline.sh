@@ -226,7 +226,7 @@ result "a request id is found by text" "$([ "$(lq '{namespace="ai-platform-poc"}
 n=0; bad=""
 while read -r row; do
   title="$(base64 -d <<<"$row" | jq -r .title)"; expr="$(base64 -d <<<"$row" | jq -r .expr)"
-  e="${expr//\$__auto/5m}"; e="${e//\$namespace/ai-platform-poc}"; e="${e//\$app/.*}"; e="${e//\$search/}"
+  e="${expr//__CATALYX_NAMESPACE__/ai-platform-poc}"; e="${e//\$__auto/5m}"; e="${e//\$namespace/ai-platform-poc}"; e="${e//\$app/.*}"; e="${e//\$search/}"
   c="$(lq "$e")"; n=$((n + 1)); [ "${c:-0}" -gt 0 ] 2>/dev/null || bad="$bad [$title: $c]"
 done < <(jq -r '.panels[] | select(.datasource.uid=="loki") | {title, expr: .targets[0].expr} | @base64' "$CHART"/files/dashboards/*.json)
 result "every Loki panel of the dashboards finds data ($n panels)" "$([ -z "$bad" ] && echo 1 || echo 0)" "$bad"

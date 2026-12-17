@@ -5,21 +5,21 @@
 # addons/kubeflow/tests/policies.sh checks that the quota refuses notebooks and pipeline runs.
 apiVersion: k8s.cni.cncf.io/v1
 kind: NetworkAttachmentDefinition
-metadata: { name: istio-cni, namespace: ai-platform-poc-models, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
+metadata: { name: istio-cni, namespace: __CATALYX_NAMESPACE__-models, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
 ---
 # Some model servers run as a fixed non-root UID (KServe's TorchServe, Triton, TensorFlow Serving: 1000):
 # nonroot-v2 (any UID but root) for the account model pods use, default, and no other.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
-metadata: { name: catalyx-scc-nonroot-v2, namespace: ai-platform-poc-models, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
+metadata: { name: catalyx-scc-nonroot-v2, namespace: __CATALYX_NAMESPACE__-models, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "system:openshift:scc:nonroot-v2" }
 subjects:
-  - { kind: ServiceAccount, name: default, namespace: ai-platform-poc-models }
+  - { kind: ServiceAccount, name: default, namespace: __CATALYX_NAMESPACE__-models }
 ---
 # Serving only: no notebooks, no pipeline runs (Argo workflows) here. Kubeflow's pages show the refusal.
 apiVersion: v1
 kind: ResourceQuota
-metadata: { name: catalyx-serving-only, namespace: ai-platform-poc-models, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
+metadata: { name: catalyx-serving-only, namespace: __CATALYX_NAMESPACE__-models, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
 spec:
   hard:
     count/notebooks.kubeflow.org: "0"
@@ -30,7 +30,7 @@ spec:
 # only pods in LiteLLM's namespace connect.
 apiVersion: security.istio.io/v1beta1
 kind: AuthorizationPolicy
-metadata: { name: catalyx-models-from-litellm, namespace: ai-platform-poc-models, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
+metadata: { name: catalyx-models-from-litellm, namespace: __CATALYX_NAMESPACE__-models, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
 spec:
   action: ALLOW
   selector: { matchLabels: { component: predictor } }
@@ -38,10 +38,10 @@ spec:
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: { name: catalyx-models-from-litellm, namespace: ai-platform-poc-models, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
+metadata: { name: catalyx-models-from-litellm, namespace: __CATALYX_NAMESPACE__-models, labels: { app.kubernetes.io/part-of: catalyx-kubeflow } }
 spec:
   podSelector:
     matchExpressions: [ { key: serving.kserve.io/inferenceservice, operator: Exists } ]
   policyTypes: [Ingress]
   ingress:
-    - from: [ { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ai-platform-poc-litellm } } } ]
+    - from: [ { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: __CATALYX_NAMESPACE__-litellm } } } ]

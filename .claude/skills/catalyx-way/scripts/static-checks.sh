@@ -168,7 +168,7 @@ echo "== addons/kubeflow/overlay (only with the upstream manifests in addons/kub
 if [ -d "$ROOT/addons/kubeflow/upstream/.git" ] && command -v kubectl >/dev/null; then
   if [ -f "$ROOT/addons/kubeflow/overlay/cluster.env" ]; then kenv=""; else kenv="$ROOT/addons/kubeflow/overlay/cluster.env"
     printf 'KUBEFLOW_HOST=kubeflow.example.com\nIDENTITY_HOST=id.example.com\n' > "$kenv"; fi
-  if kubectl kustomize "$ROOT/addons/kubeflow/overlay" > "$CHECK_DIR/kubeflow.yaml" 2>/dev/null; then
+  if kubectl kustomize "$ROOT/addons/kubeflow/overlay" 2>/dev/null | sed "s/__CATALYX_NAMESPACE__/ai-platform-poc/g" > "$CHECK_DIR/kubeflow.yaml" && [ -s "$CHECK_DIR/kubeflow.yaml" ]; then
     ok "renders ($(grep -c '^kind:' "$CHECK_DIR/kubeflow.yaml") objects)"
     # OpenShift: a pod Istio injects runs its proxy as UID 1337, which restricted-v2 refuses; its service
     # account needs nonroot-v2 (addons/kubeflow/overlay/openshift-scc.yaml), or the pod is never created.
@@ -209,66 +209,63 @@ else
   bad "uninstall.sh (log: $CHECK_DIR/uninstall.log)"; grep -E "FAIL|passed" "$CHECK_DIR/uninstall.log" | head -10
 fi
 
-echo "== namespaces (D64, D65: names that cross namespaces agree; NetworkPolicies as a network plugin enforces them)"
-# The names are written out in each file (no computed values); this holds them equal.
-if drift="$(python3 -I - "$ROOT" <<'PY'
-import re, sys, yaml
-root = sys.argv[1]
-read = lambda p: open(f"{root}/{p}").read()
-values = lambda p: yaml.safe_load(read(p))
-core = "ai-platform-poc"
-llm = values("core/chart/values.yaml")["workspaces"]["litellmNamespace"]
-script = read("addons/kubeflow/install.sh")
-models = re.search(r'PROFILE="\$\{PROFILE:-([^}]+)\}"', script).group(1)
-kc = f"http://catalyx-keycloak.{core}.svc.cluster.local:8080"
-obs = values("addons/observability/chart/values.yaml")
+echo "== namespaces (D64, D65, D69: every name follows the Catalyx namespace; NetworkPolicies as a network plugin enforces them)"
+# Every name follows the namespace Catalyx is installed in (D69): render everything for another one and
+# look for the old name, a token left in, and the derived names where they belong.
+P=acme-ai; ND="$CHECK_DIR/ns"; mkdir -p "$ND"
+helm template catalyx "$ROOT/core/chart" -n $P "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=k.example.com > "$ND/core.yaml" 2>&1
+helm template litellm "$ROOT/addons/litellm/chart" -n $P-litellm --set hosts.litellm=l.example.com --set hosts.identity=id.example.com > "$ND/litellm.yaml" 2>&1
+helm template observability "$ROOT/addons/observability/chart" -n $P-observability --set hosts.grafana=g.example.com --set hosts.identity=id.example.com > "$ND/obs.yaml" 2>&1
+for f in catalyx-workspaces.yaml istio-auth.yaml oauth2_proxy.cfg; do sed "s/__CATALYX_NAMESPACE__/$P/g" "$ROOT/addons/kubeflow/overlay/$f" > "$ND/kf-$f"; done
+sed "s/__CATALYX_NAMESPACE__/$P/g" "$ROOT/addons/kubeflow/models-namespace.yaml" > "$ND/models.yaml"
+if drift="$(python3 -I - "$ROOT" "$ND" "$P" <<'PY'
+import glob, os, re, sys
+root, nd, p = sys.argv[1:4]
+read = lambda f: open(f).read()
+bad = []
+for f in sorted(glob.glob(f"{nd}/*")):
+    t = read(f); n = os.path.basename(f)
+    for left in ("ai-platform-poc", "__CATALYX_NAMESPACE__", "Error:"):
+        if left in t: bad.append(f"{n}: still has {left}")
 want = {
-    "addons/litellm/chart keycloak.internalUrl": (values("addons/litellm/chart/values.yaml")["keycloak"]["internalUrl"], kc),
-    "addons/observability/chart keycloak.internalUrl": (obs["keycloak"]["internalUrl"], kc),
-    "addons/observability/chart prometheus.cluster": (obs["prometheus"]["cluster"], core),
-    "install-litellm.sh NAMESPACE": (re.search(r'NAMESPACE="\$\{NAMESPACE:-([^}]+)\}"', read("addons/litellm/install.sh")).group(1), llm),
-    "install-kubeflow.sh CATALYX_NAMESPACE": (re.search(r'CATALYX_NAMESPACE="\$\{CATALYX_NAMESPACE:-([^}]+)\}"', script).group(1), core),
-    "install-kubeflow.sh LITELLM_NAMESPACE": (re.search(r'LITELLM_NAMESPACE="\$\{LITELLM_NAMESPACE:-([^}]+)\}"', script).group(1), llm),
-    "examples/sklearn-iris.yaml namespace": (yaml.safe_load(read("addons/kubeflow/examples/sklearn-iris.yaml"))["metadata"]["namespace"], models),
+    "core.yaml": [f'"namespace": "{p}"'],
+    "litellm.yaml": [f"catalyx-keycloak.{p}.svc.cluster.local:8080"],
+    "obs.yaml": [f"catalyx-keycloak.{p}.svc.cluster.local:8080", f"({p}(-.+)?|kubeflow|oauth2-proxy)",
+                 f"/var/log/containers/*_{p}_*.log,/var/log/containers/*_{p}-*_*.log", f'namespace=\\\\\\"{p}\\\\\\"',
+                 f'cluster: \\"{p}\\"', f"""grep -q '\\"{p}'"""],
+    "kf-catalyx-workspaces.yaml": [f"system:serviceaccount:{p}:catalyx-workspaces", f"'{p}-u-'", f"'{p}-ws-'",
+                                   f"name: catalyx-api, namespace: {p} "],
+    "kf-istio-auth.yaml": [f"catalyx-keycloak.{p}.svc"],
+    "kf-oauth2_proxy.cfg": [f"catalyx-keycloak.{p}.svc"],
+    "models.yaml": [f"namespace: {p}-models", f"kubernetes.io/metadata.name: {p}-litellm "],
 }
-bad = [f"{k}: {got} (want {exp})" for k, (got, exp) in want.items() if got != exp]
-for f in ("addons/kubeflow/overlay/istio-auth.yaml", "addons/kubeflow/overlay/oauth2_proxy.cfg"):
-    for host in re.findall(r"catalyx-keycloak\.([a-z0-9-]+)\.svc", read(f)) or ["(none)"]:
-        if host != core: bad.append(f"{f}: Keycloak in {host} (want {core})")
-ws = read("addons/kubeflow/overlay/catalyx-workspaces.yaml")
-for need in (f"system:serviceaccount:{core}:catalyx-workspaces", f"'{core}-u-'", f"'{core}-ws-'"):
-    if need not in ws: bad.append(f"catalyx-workspaces.yaml: no {need}")
-mn = read("addons/kubeflow/models-namespace.yaml")
-for d in yaml.safe_load_all(mn):
-    if d["metadata"]["namespace"] != models: bad.append(f"models-namespace.yaml: {d['kind']} in {d['metadata']['namespace']} (want {models})")
-if f"kubernetes.io/metadata.name: {llm} " not in mn: bad.append(f"models-namespace.yaml: callers not from {llm}")
-# Defaults of the scripts, the log files Fluent Bit reads, the dashboards' queries, the helm test, the web's hint
-for f, pat, exp in (
-    ("addons/kubeflow/uninstall.sh", r'CATALYX_NAMESPACE="\$\{CATALYX_NAMESPACE:-([^}]+)\}"', core),
-    ("core/scripts/build-openshift.sh", r'NAMESPACE="\$\{NAMESPACE:-([^}]+)\}"', core),
-    ("addons/kubeflow/preflight.sh", r'for ns in kubeflow oauth2-proxy ([a-z0-9-]+); do', models),
-):
-    m = re.search(pat, read(f))
-    if not m or m.group(1) != exp: bad.append(f"{f}: {m.group(1) if m else '(not found)'} (want {exp})")
-if not any(f"*_{core}*_" in p for p in obs["logs"]["paths"]): bad.append(f"addons/observability/chart logs.paths: no *_{core}*_ file")
-import glob, json, os
-for f in sorted(glob.glob(f"{sys.argv[1]}/addons/observability/chart/files/dashboards/*.json")):
-    text = open(f).read(); name = os.path.basename(f)
-    for ns in set(re.findall(r'namespace=\\"([a-z0-9-]+)\\"', text)):
-        if ns != core: bad.append(f"dashboard {name}: namespace=\"{ns}\" (want {core})")
-    for v in json.loads(text).get("templating", {}).get("list", []):
-        if v.get("name") == "namespace" and v.get("current", {}).get("value") not in (None, core):
-            bad.append(f"dashboard {name}: default namespace {v['current']['value']} (want {core})")
-if f"'\"{core}" not in read("addons/observability/chart/templates/tests/test-health.yaml"): bad.append(f"observability helm test: does not look for {core}")
-if f"{core}-ws-&lt;name&gt;" not in read("core/web/src/console-workspaces.tsx"): bad.append(f"console-workspaces.tsx: the hint is not {core}-ws-<name>")
-watched = re.compile(f"^(?:{obs['namespaces']})$")
-for ns in (core, llm, models, f"{core}-observability", "kubeflow", "oauth2-proxy", f"{core}-u-ali", f"{core}-ws-data"):
-    if not watched.match(ns): bad.append(f"addons/observability/chart namespaces does not watch {ns}")
+for n, needs in want.items():
+    t = read(f"{nd}/{n}")
+    for w in needs:
+        if w not in t: bad.append(f"{n}: no {w}")
+# No file the installs use names the namespace (docs, tests and the Rust tests may).
+files = ["addons/kubeflow/overlay/catalyx-workspaces.yaml", "addons/kubeflow/overlay/istio-auth.yaml",
+         "addons/kubeflow/overlay/oauth2_proxy.cfg", "addons/kubeflow/models-namespace.yaml",
+         "core/web/src/console-workspaces.tsx", "core/chart/templates/config.yaml", "core/chart/templates/web.yaml"]
+files += [os.path.relpath(f, root) for f in glob.glob(f"{root}/addons/*/chart/templates/*.yaml")]
+files += [os.path.relpath(f, root) for f in glob.glob(f"{root}/addons/observability/chart/files/*/*.json")]
+for f in files:
+    if "ai-platform-poc" in read(f"{root}/{f}"): bad.append(f"{f}: names ai-platform-poc")
+y = read(f"{root}/addons/kubeflow/examples/sklearn-iris.yaml")
+if re.search(r"^  namespace:", y, re.M): bad.append("examples/sklearn-iris.yaml: a fixed namespace")
+# Every script takes the namespace from CATALYX_NAMESPACE, with no default.
+for f in ("core/scripts/build-openshift.sh", "core/tests/lib.sh", "addons/litellm/install.sh", "addons/kubeflow/install.sh",
+          "addons/kubeflow/uninstall.sh", "addons/kubeflow/preflight.sh"):
+    t = read(f"{root}/{f}")
+    if "${CATALYX_NAMESPACE:?" not in t: bad.append(f"{f}: does not require CATALYX_NAMESPACE")
+    if re.search(r"\$\{[A-Z_]+:-ai-platform-poc", t): bad.append(f"{f}: a default namespace")
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
-)"; then ok "names that cross namespaces agree (core ai-platform-poc, LiteLLM, models)"
-else bad "names that cross namespaces disagree:"; sed 's/^/        /' <<< "$drift"; fi
+)"; then ok "every name follows the Catalyx namespace (rendered for $P: no old name, no token left, derived names in place)"
+else bad "names that do not follow the Catalyx namespace:"; sed 's/^/        /' <<< "$drift"; fi
+if helm template litellm "$ROOT/addons/litellm/chart" -n somewhere --set hosts.litellm=l.example.com >/dev/null 2>&1; then bad "LiteLLM accepts a namespace that is not <Catalyx namespace>-litellm"; else ok "LiteLLM refuses a namespace that is not <Catalyx namespace>-litellm"; fi
+if helm template observability "$ROOT/addons/observability/chart" -n somewhere --set hosts.grafana=g.example.com >/dev/null 2>&1; then bad "observability accepts a namespace that is not <Catalyx namespace>-observability"; else ok "observability refuses a namespace that is not <Catalyx namespace>-observability"; fi
 if bash "$ROOT/tests/network-policies.sh" >"$CHECK_DIR/network.log" 2>&1; then
   ok "NetworkPolicies enforced in K3s: every contract ($(tail -1 "$CHECK_DIR/network.log"))"
 else

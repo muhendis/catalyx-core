@@ -121,7 +121,7 @@ mail relay and Teams have addresses that differ per cluster.
 | Istio's control plane (`istio-system`) | `catalyx-keycloak` | 8080 | Keys for Kubeflow's token check (`jwksUri` in `istio-auth.yaml`) | `catalyx-keycloak` |
 | LiteLLM | Models in `ai-platform-poc-models` and in team workspaces | the model's port | Model calls | NetworkPolicy and AuthorizationPolicy `catalyx-models-from-litellm` (only from `ai-platform-poc-litellm`) |
 | Kubeflow's gateway (`kubeflow`) | Notebooks in workspaces | the notebook's port | A person opens a notebook | Kubeflow's per-profile AuthorizationPolicy (owner and contributors) |
-| Prometheus (`ai-platform-poc-observability`) | Pods with `prometheus.io/scrape`, in the namespaces of `namespaces` | the metrics port: 8081 (API, gateway, hello, reconciler), 9000 (Keycloak) | Metrics | Health and metrics ports are open from anywhere: the kubelet's probes use the same ports, and they carry no secrets |
+| Prometheus (`ai-platform-poc-observability`) | Pods with `prometheus.io/scrape`, in the watched namespaces (D69) | the metrics port: 8081 (API, gateway, hello, reconciler), 9000 (Keycloak) | Metrics | Health and metrics ports are open from anywhere: the kubelet's probes use the same ports, and they carry no secrets |
 | The API, the reconciler (`ai-platform-poc`) | The Kubernetes API | 443 | Notebooks, profiles, volumes, bindings in workspaces (D57) | RBAC and the admission policies in `catalyx-workspaces.yaml` |
 | Fluent Bit (every node) | No pod: it reads `/var/log/containers` on the node; sends to Loki and, if set, the SIEM | 3100, 6514 | Logs | Same namespace (Loki); outgoing (SIEM) |
 | Alertmanager | The mail relay, Teams | the relay's port, 443 | Alerts | Outgoing |
@@ -131,14 +131,26 @@ API and the reconciler reach `catalyx-postgres`; only the gateway reaches the AP
 8080; only Keycloak pods reach each other on 7800 (cluster); only LiteLLM reaches its PostgreSQL; only pods
 of the observability namespace reach Prometheus, Alertmanager, Loki, kube-state-metrics and Fluent Bit.
 
-Names that cross namespaces, and so must change together if a namespace is ever renamed (the static
-checks hold them equal):
+### Every name follows the Catalyx namespace (D69)
 
-| Name | Also written in |
-| --- | --- |
-| The core namespace `ai-platform-poc` (Keycloak `catalyx-keycloak.ai-platform-poc.svc`) | `addons/litellm/chart` and `addons/observability/chart` `keycloak.internalUrl`; `addons/kubeflow/overlay/istio-auth.yaml` and `oauth2_proxy.cfg`; `addons/kubeflow/overlay/catalyx-workspaces.yaml` (the two accounts, the workspace name prefixes); the observability chart's `namespaces` and `prometheus.cluster` |
-| The LiteLLM namespace `ai-platform-poc-litellm` | `core/chart` `workspaces.litellmNamespace`; `addons/kubeflow/models-namespace.yaml` |
-| The models namespace `ai-platform-poc-models` | `addons/kubeflow/install.sh` `PROFILE`; `examples/sklearn-iris.yaml`; LiteLLM's model addresses (`api_base`) |
+The one input is the namespace Catalyx is installed in (here `ai-platform-poc`); every other name of the
+platform is made from it, and nothing in Git holds it:
+
+| Name | Made from | Where it comes from |
+| --- | --- | --- |
+| Catalyx `<ns>` | the input | `helm -n` of `core/chart`; `CATALYX_NAMESPACE` for every script and test |
+| LiteLLM `<ns>-litellm` | `<ns>` | `helm -n` of `addons/litellm/chart`, which refuses any other namespace and reads `<ns>` from it; the API (models reachable only from there) |
+| Observability `<ns>-observability` | `<ns>` | `helm -n` of `addons/observability/chart`, the same way: what it watches (`<ns>`, `<ns>-*`, `kubeflow`, `oauth2-proxy`), its log files, the `cluster` label, the dashboards' queries |
+| Models `<ns>-models` | `<ns>` | `addons/kubeflow/install.sh` (the profile, `models-namespace.yaml`) |
+| Workspaces `<ns>-u-<user>`, `<ns>-ws-<team>` | `<ns>` | the API and the reconciler (their own namespace); the admission policies in `addons/kubeflow/overlay/catalyx-workspaces.yaml` |
+| Keycloak inside the cluster `catalyx-keycloak.<ns>.svc` | `<ns>` | LiteLLM's and Grafana's sign-in; oauth2-proxy and Istio's token check in the Kubeflow overlay |
+| `kubeflow`, `oauth2-proxy` | fixed by Kubeflow's manifests | |
+
+The Kubeflow overlay, `models-namespace.yaml` and the dashboards say `__CATALYX_NAMESPACE__` where the
+namespace goes; the install script and the chart put it in (an object that still has it is refused by
+Kubernetes, never applied with a wrong name). The static checks render everything for another namespace
+and find no `ai-platform-poc` and no token left. LiteLLM's model addresses (`api_base`) are typed in
+LiteLLM and name `<ns>-models`.
 
 ### Install order
 

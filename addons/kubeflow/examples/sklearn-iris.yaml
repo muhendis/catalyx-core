@@ -4,8 +4,8 @@
 # image. Standard mode (D56): KServe makes a Deployment and the Service sklearn-iris-predictor; only
 # LiteLLM's namespace may connect to it (catalyx-models-from-litellm). docs/kubeflow.md, step 13.
 #
-#   oc apply -f addons/kubeflow/examples/sklearn-iris.yaml
-#   oc -n ai-platform-poc-models delete inferenceservice sklearn-iris      # when done
+#   oc -n $CATALYX_NAMESPACE-models apply -f addons/kubeflow/examples/sklearn-iris.yaml
+#   oc -n $CATALYX_NAMESPACE-models delete inferenceservice sklearn-iris      # when done
 #
 # A real model is not trained at start: it is stored once (S3, a PVC, or a registry) and given as
 # spec.predictor.model.storageUri with modelFormat sklearn.
@@ -13,7 +13,6 @@ apiVersion: serving.kserve.io/v1beta1
 kind: InferenceService
 metadata:
   name: sklearn-iris
-  namespace: ai-platform-poc-models
 spec:
   predictor:
     containers:

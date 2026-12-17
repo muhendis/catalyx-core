@@ -21,9 +21,8 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
       `registry.k8s.io` ([versions.md](versions.md)), or mirrors of them are set in its values.
 - [ ] Install `addons/observability/chart` (namespace `ai-platform-poc-observability`); `helm test observability`
       (Prometheus, Alertmanager, Loki, Grafana ready; scrapes; logs arrive).
-- [ ] Every namespace of ours matches `namespaces` in its values (`ai-platform-poc(-.+)?|kubeflow|oauth2-proxy`):
-      `oc get ns -o name | grep -E 'ai-platform-poc|kubeflow|oauth2-proxy'` lists nothing the expression
-      misses (workspace namespaces included).
+- [ ] Before any script: `export CATALYX_NAMESPACE=ai-platform-poc` (D69: every script and test reads it, none
+      has a default; [openshift.md](openshift.md#1-log-in)).
 - [ ] Alerts: once the address or channel is known, set `alertmanager.email.*` or `alertmanager.teams`;
       a test alert (Grafana → Alerting) reaches it.
 - [ ] First look in Grafana: sign-in as a `catalyx-admins` member, the three dashboards have data, no

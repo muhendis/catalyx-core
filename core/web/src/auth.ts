@@ -6,6 +6,7 @@ export interface RuntimeConfig {
   authority: string; // https://<identity-host>/realms/catalyx
   clientId: string; // catalyx-web
   roleClient: string; // catalyx-api
+  namespace: string; // the namespace Catalyx is installed in; the platform's other namespaces follow it
 }
 
 export const ROLE_DEVELOPER = "catalyx-developer";

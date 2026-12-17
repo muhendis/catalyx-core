@@ -6,6 +6,7 @@
 # (that creates the Keycloak client kubeflow).
 #
 #   export KUBECONFIG=~/.kube/config
+#   export CATALYX_NAMESPACE=ai-platform-poc       # the namespace Catalyx is installed in
 #   addons/kubeflow/install.sh plan    <kubeflow host> <identity host> <owner email>   # read-only (default)
 #   addons/kubeflow/install.sh apply   <kubeflow host> <identity host> <owner email>   # asks "yes" first
 #   addons/kubeflow/install.sh render  <kubeflow host> <identity host>                 # YAML only, no cluster
@@ -17,13 +18,14 @@
 #         Catalyx Secret, a random cookie secret; Pipelines: random MySQL and MinIO credentials; each
 #         kept if it exists already), everything else (server-side
 #         apply: it stops at a field another owner manages instead of overwriting it), waits for the pods,
-#         then the model-serving profile <owner email> -> namespace ai-platform-poc-models (D64) and
+#         then the model-serving profile <owner email> -> namespace $CATALYX_NAMESPACE-models (D64) and
 #         there addons/kubeflow/models-namespace.yaml: the istio-cni network, nonroot-v2 for model pods,
 #         a quota that refuses notebooks and pipeline runs, and only LiteLLM may call the models.
 #
-# Settings (environment): CATALYX_NAMESPACE (ai-platform-poc), CATALYX_SECRET (catalyx-secrets: the
-# Secret with kubeflow-client-secret), PROFILE (ai-platform-poc-models), LITELLM_NAMESPACE
-# (ai-platform-poc-litellm: the only namespace that may call models), KUBECTL (kubectl or oc).
+# Settings (environment): CATALYX_NAMESPACE (required: the namespace Catalyx is installed in; the
+# model-serving namespace is <it>-models and LiteLLM's <it>-litellm, D69), CATALYX_SECRET (catalyx-secrets:
+# the Secret with kubeflow-client-secret), KUBECTL (kubectl or oc). The overlay and models-namespace.yaml say
+# __CATALYX_NAMESPACE__ where the namespace goes; the build puts it in.
 set -euo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 OVERLAY="$ROOT/addons/kubeflow/overlay"
@@ -33,14 +35,15 @@ UPSTREAM_REF="v1.10.2"
 RENDERED="$ROOT/addons/kubeflow/rendered.yaml"
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 K="${KUBECTL:-kubectl}"
-CATALYX_NAMESPACE="${CATALYX_NAMESPACE:-ai-platform-poc}"
+CATALYX_NAMESPACE="${CATALYX_NAMESPACE:?set CATALYX_NAMESPACE to the namespace Catalyx is installed in, e.g. export CATALYX_NAMESPACE=ai-platform-poc}"
+[[ "$CATALYX_NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "ERROR: CATALYX_NAMESPACE is not a namespace name" >&2; exit 1; }
 CATALYX_SECRET="${CATALYX_SECRET:-catalyx-secrets}"
-PROFILE="${PROFILE:-ai-platform-poc-models}"
-LITELLM_NAMESPACE="${LITELLM_NAMESPACE:-ai-platform-poc-litellm}"
+PROFILE="$CATALYX_NAMESPACE-models"
+LITELLM_NAMESPACE="$CATALYX_NAMESPACE-litellm"
 LABEL="app.kubernetes.io/part-of=catalyx-kubeflow"
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
-usage() { sed -n '9,12p' "$0" >&2; exit 2; }
+usage() { sed -n '8,12p' "$0" >&2; exit 2; }
 
 MODE="${1:-}"; HOST="${2:-}"; IDENTITY="${3:-}"; OWNER="${4:-}"
 case "$MODE" in plan|apply) [ -n "$OWNER" ] || usage ;; render) [ -n "$IDENTITY" ] || usage ;; *) usage ;; esac
@@ -59,7 +62,9 @@ have="$(git -C "$UPSTREAM" describe --tags --exact-match 2>/dev/null || echo unk
 [ "$have" = "$UPSTREAM_REF" ] || die "addons/kubeflow/upstream is at $have, not $UPSTREAM_REF: remove it and run again"
 printf 'KUBEFLOW_HOST=%s\nIDENTITY_HOST=%s\n' "$HOST" "$IDENTITY" > "$OVERLAY/cluster.env"
 log "building addons/kubeflow/overlay ($($K version --client -o json 2>/dev/null | sed -n 's/.*"kustomizeVersion": *"\([^"]*\)".*/kustomize \1/p'))"
-$K kustomize "$OVERLAY" > "$RENDERED" 2> >(grep -v -e 'Warning: .* is deprecated' -e 'well-defined vars' >&2)
+# build: the overlay, with the Catalyx namespace where it says __CATALYX_NAMESPACE__
+build() { $K kustomize "$OVERLAY" | sed "s/__CATALYX_NAMESPACE__/$CATALYX_NAMESPACE/g"; }
+build > "$RENDERED" 2> >(grep -v -e 'Warning: .* is deprecated' -e 'well-defined vars' >&2)
 count() { grep -c '^kind:' "$RENDERED"; }
 # "kind namespace-or-- name" for every object (kustomize prints metadata.name/namespace two spaces in)
 objects() {
@@ -173,7 +178,7 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 apply() { "$K" apply --server-side --field-manager=catalyx-kubeflow "$@"; }
 
 log "namespaces and CRDs"
-"$K" kustomize "$OVERLAY" 2>/dev/null > "$TMP/built.yaml"
+build 2>/dev/null > "$TMP/built.yaml"
 # shellcheck disable=SC2086   # one argument per shared object
 without "$TMP/built.yaml" $shared > "$TMP/all.yaml"
 awk 'BEGIN{RS="\n---\n"} /(^|\n)kind: (Namespace|CustomResourceDefinition)(\n|$)/{printf "%s\n---\n", $0}' "$TMP/all.yaml" > "$TMP/first.yaml"
@@ -253,9 +258,8 @@ spec:
 EOF
 for i in $(seq 1 30); do "$K" get namespace "$PROFILE" >/dev/null 2>&1 && break; sleep 2; done
 "$K" get namespace "$PROFILE" >/dev/null 2>&1 || die "the profile controller did not create namespace $PROFILE"
-# The namespace's own objects; the names in the file are the defaults, replaced when they are set.
-sed -e "s/ai-platform-poc-models/$PROFILE/g" -e "s/ai-platform-poc-litellm/$LITELLM_NAMESPACE/g" \
-  "$OVERLAY/models-namespace.yaml" | apply -f - >/dev/null
+# The namespace's own objects.
+sed "s/__CATALYX_NAMESPACE__/$CATALYX_NAMESPACE/g" "$ROOT/addons/kubeflow/models-namespace.yaml" | apply -f - >/dev/null
 
 # Migration from before D64 (remove once every cluster has moved): an old profile of ours. Its namespace,
 # with every model, notebook and volume in it, goes with it, so it is deleted only when its name is typed.

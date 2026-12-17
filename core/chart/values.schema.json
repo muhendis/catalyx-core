@@ -617,7 +617,6 @@
         "enabled",
         "replicas",
         "reconcileSeconds",
-        "litellmNamespace",
         "database",
         "resources",
         "logLevel"
@@ -633,9 +632,6 @@
           "type": "integer",
           "minimum": 5,
           "maximum": 3600
-        },
-        "litellmNamespace": {
-          "$ref": "#/definitions/name"
         },
         "database": {
           "type": "object",

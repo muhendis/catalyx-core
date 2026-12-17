@@ -116,7 +116,8 @@ pipeline:
   inputs:
     - name: tail
       tag: kube.*
-      path: {{ join "," .Values.logs.paths }}
+      {{- $p := include "obs.platform" . }}
+      path: /var/log/containers/*_{{ $p }}_*.log,/var/log/containers/*_{{ $p }}-*_*.log,/var/log/containers/*_kubeflow_*.log,/var/log/containers/*_oauth2-proxy_*.log
       {{- with .Values.logs.excludePaths }}
       exclude_path: {{ join "," . }}
       {{- end }}
