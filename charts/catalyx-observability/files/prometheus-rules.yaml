@@ -60,3 +60,29 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Fluent Bit {{ $labels.pod }} cannot deliver logs to {{ $labels.name }} (loki or siem)"
+  - name: catalyx-backup
+    rules:
+      # The nightly PostgreSQL backup of charts/catalyx (CronJob catalyx-postgres-backup, backup.schedule).
+      # Fires when a run has not succeeded an hour after it started, when it never succeeded, or when a
+      # run did not even start (an hour past its time, the CronJob not suspended). Works for any schedule.
+      - alert: BackupNotDone
+        expr: |
+          (
+            max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{cronjob="catalyx-postgres-backup"})
+              - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="catalyx-postgres-backup"})
+            > 0
+          )
+          or
+          (
+            max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{cronjob="catalyx-postgres-backup"})
+              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{cronjob="catalyx-postgres-backup"}
+          )
+          or
+          (
+            (time() - max by (namespace, cronjob) (kube_cronjob_next_schedule_time{cronjob="catalyx-postgres-backup"}) > 3600)
+              unless on (namespace, cronjob) (max by (namespace, cronjob) (kube_cronjob_spec_suspend{cronjob="catalyx-postgres-backup"}) == 1)
+          )
+        for: 1h
+        labels: { severity: critical }
+        annotations:
+          summary: "the PostgreSQL backup in {{ $labels.namespace }} did not succeed: oc get jobs -n {{ $labels.namespace }}; docs/operations.md"

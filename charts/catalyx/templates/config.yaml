@@ -29,7 +29,10 @@ data:
   KC_LOG_LEVEL: {{ .Values.keycloak.logLevel | quote }}
   KC_LOG_CONSOLE_OUTPUT: json            # JSON lines on stdout, like every Catalyx component (D58)
   # Sign-ins and token grants as log lines at info (failures are logged at warn anyway), for a SIEM.
+  # Admin changes (roles granted, groups, users, clients) too, with the changed object, so the line names
+  # the role; Keycloak masks secrets in it and never includes passwords (checked on 26.8.2).
   KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL: info
+  KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__INCLUDE_REPRESENTATION: "true"
   KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
   CATALYX_ADMIN_USERNAME: catalyx-kc-admin   # permanent admin, created by the admin job
   CATALYX_WEB_URL: "https://{{ .Values.hosts.app }}"   # used by the realm import

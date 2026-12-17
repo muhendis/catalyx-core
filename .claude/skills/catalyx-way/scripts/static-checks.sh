@@ -124,6 +124,13 @@ priv="$(printf '%s\n' "$orendered" | awk '/^kind:/{k=$2} /^  name:/{if(!n)n=$2} 
 [ "$priv" = "catalyx-fluent-bit catalyx-node-exporter " ] && ok "only Fluent Bit and node-exporter touch the node ($priv)" || bad "node access in: $priv"
 grep -q 'GF_PLUGINS_PREINSTALL_DISABLED: "true"' <<<"$orendered" && grep -q 'reporting_enabled: false' <<<"$orendered" \
   && ok "nothing from the internet (Grafana plugins, Loki reports)" || bad "Grafana or Loki may reach the internet"
+# Alert rules: valid, and they fire when they should (tests/observability/rules-test.yaml).
+mkdir -p "$CHECK_DIR/rules" && cp "$OCHART/files/prometheus-rules.yaml" "$ROOT/tests/observability/rules-test.yaml" "$CHECK_DIR/rules/" && chmod -R a+rX "$CHECK_DIR/rules"
+pimg="$(awk '/^prometheus:/{p=1} p && /image:/{print $2; exit}' "$OCHART/values.yaml")"
+if out="$(docker run --rm -v "$CHECK_DIR/rules:/r:ro" -w /r --entrypoint promtool "$pimg" check rules prometheus-rules.yaml 2>&1)" \
+  && tout="$(docker run --rm -v "$CHECK_DIR/rules:/r:ro" -w /r --entrypoint promtool "$pimg" test rules rules-test.yaml 2>&1)"; then
+  ok "alert rules valid and unit-tested ($(grep -o '[0-9]* rules' <<<"$out"), $(grep -c '^  - name:' "$ROOT/tests/observability/rules-test.yaml") cases)"
+else bad "alert rules"; printf '%s\n' "$out" "${tout:-}" | tail -12; fi
 if out="$(bash "$ROOT/tests/observability/pipeline.sh" 2>&1)"; then ok "pipeline in containers ($(tail -1 <<<"$out"))"
 else bad "pipeline in containers"; printf '%s\n' "$out" | grep -v '^  ok' | tail -12; fi
 echo "== platform/kubeflow (only with the upstream manifests in platform/upstream: install-kubeflow.sh plan fetches them)"
