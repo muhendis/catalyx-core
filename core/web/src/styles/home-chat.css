@@ -9,7 +9,7 @@
   align-items: start;
   gap: var(--space-10);
   max-width: 1200px;
-  margin: clamp(0px, 5vh, 56px) auto 0;
+  margin: clamp(0px, 3vh, 32px) auto 0;
 }
 .home-main, .home-rail { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .home-rail { gap: var(--space-6); padding-top: var(--space-2); }
@@ -18,7 +18,19 @@
 .home h1 { font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: -0.025em; line-height: var(--leading-tight); }
 .home-block { display: flex; flex-direction: column; gap: var(--space-2); }
 .home-main > .home-block { margin-top: var(--space-6); }
-.home-block-title { font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.home-block-title { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.home-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+
+/* Your notebooks (live): a row per notebook, Open for a running one */
+.home-nb { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 15rem) auto; align-items: center; gap: var(--space-3); padding: 9px 14px; min-height: 52px; }
+.home-nb-name { display: flex; flex-direction: column; line-height: 1.35; }
+.home-nb-name b { font-weight: var(--weight-medium); }
+.home-nb-name small { font-size: var(--text-xs); color: var(--muted); }
+.home-nb .nb-status { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; justify-self: start; line-height: 1.35; text-align: left; }
+.home-nb .nb-status small { font-size: var(--text-xs); color: var(--muted); }
+.home-nb-act { display: flex; justify-content: flex-end; min-width: 76px; }
+.home-empty { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding: 12px 14px; font-size: var(--text-sm); color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.home-more { align-self: flex-start; }
 .composer {
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -136,11 +148,12 @@
 .glance:hover .glance-go, .glance:focus-visible .glance-go { opacity: 1; transform: translateX(2px); }
 .glance-value { grid-area: value; font-size: var(--text-lg); font-weight: var(--weight-semibold); letter-spacing: -0.015em; line-height: 1.35; min-height: 21px; font-variant-numeric: tabular-nums; }
 .glance-text { grid-area: text; font-size: var(--text-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.glance-bad .glance-value { color: var(--bad); }
+/* The figure stays neutral (13 workspaces are not 13 problems); the line under it says what is wrong. */
+.glance-bad .glance-text { color: var(--bad); }
 .glance-bad .glance-icon { color: var(--bad); background: var(--bad-soft); }
 .glance-busy .glance-icon { color: var(--busy); background: var(--busy-soft); }
 .glance-busy .glance-text { color: var(--busy); }
-.home-main > .preview-note { border: none; padding: 0; color: var(--subtle); margin-top: var(--space-2); }
+.home-main > .preview-note { padding: 0; background: none; color: var(--subtle); }
 
 @media (max-width: 1100px) {
   .home { grid-template-columns: minmax(0, 1fr); max-width: 720px; gap: var(--space-6); }
@@ -148,10 +161,28 @@
   .quick-row { justify-content: center; }
   .home-rail { padding-top: 0; }
   .glance-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* One column, in the order a person needs it: the task, what waits for them, their notebooks, the
+     platform, then the recent chats. */
+  .home { gap: var(--space-3); }
+  .home-main, .home-rail { display: contents; }
+  .home-head { order: 1; }
+  .composer { order: 2; }
+  .quick-row { order: 3; }
+  .home-main > .preview-note { order: 4; }
+  .home-waiting { order: 5; }
+  .home-notebooks { order: 6; }
+  .home-platform { order: 7; }
+  .home-recent { order: 8; }
+  .home .home-block { margin-top: var(--space-5); }
 }
 @media (max-width: 640px) {
   .glance-row { grid-template-columns: minmax(0, 1fr); }
   .home h1 { font-size: var(--text-xl); }
+  .home-nb { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon name act" "icon status act"; row-gap: 2px; }
+  .home-nb > .kind-icon { grid-area: icon; }
+  .home-nb-name { grid-area: name; }
+  .home-nb .nb-status { grid-area: status; }
+  .home-nb-act { grid-area: act; min-width: 0; }
 }
 
 /* ------------------------------------------------------------------ chats */

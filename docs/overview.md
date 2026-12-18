@@ -34,10 +34,13 @@ it merged and rolled out.
 ## What a user sees today
 
 After signing in, everyone with a role lands on **Home**: "What shall we get done today?", a box to type a
-task in, four quick actions (open a workspace, publish a model, publish an app, GPU usage) a banner for
-changes that wait for approval and, under it, three live tiles that read the API: how many workspaces they
-have, their active access tokens (and how many end within a week), and whether every system works (naming the
-ones that are down); each opens its screen. The sidebar is the same for every user: **New task**, Chat (**Home**,
+task in, four quick actions (open a workspace, publish a model, publish an app, GPU usage), then **Your
+notebooks** (live: their own notebooks in every workspace they belong to, the ones that need a look or run
+first, *Open* for a running one, the rest in Workspaces) and the recent chats. Beside them: a banner for
+changes that wait for approval and three live tiles that read the API: how many workspaces they have, their
+active access tokens (and how many end within a week), and whether every system works (naming the ones that
+are down); each opens its screen. On a phone the same parts follow each other: the task, what waits, the
+notebooks, the platform, the chats. The sidebar is the same for every user: **New task**, Chat (**Home**,
 **Chats**, **Approvals**), My work (**Workspaces**, **Deploys**), APIs (**Access tokens**, **Playground**) and Platform (**Systems**). A Catalyx admin is also a developer
 (`catalyx-admin` includes `catalyx-developer`) and works in the app the same way.
 

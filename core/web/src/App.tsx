@@ -49,7 +49,7 @@ import {
 } from "./icons";
 import { Centered, EmptyState, PreviewToast } from "./ui";
 import { Chats, Home, draftChat } from "./preview/chat";
-import { HomeGlance } from "./home-glance";
+import { HomeLive } from "./home-glance";
 import { CHATS, type Chat } from "./preview/data";
 import { HardwareLayer, PlatformAgents, SoftwareLayer } from "./preview/platform";
 import { Approvals, Deploys } from "./preview/work";
@@ -644,17 +644,22 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
             </EmptyState>
           )}
           {hasAccess && view === "home" && (
-            <Home
-              greeting={`${greeting()}, ${username}`}
-              canApprove={isAdmin}
-              focusKey={focusKey}
-              onStart={startChat}
-              onApprovals={() => go("approvals")}
-              chats={[...drafts, ...CHATS]}
-              onOpenChat={openChat}
-            >
-              <HomeGlance user={user} onOpen={go} />
-            </Home>
+            <HomeLive user={user} onOpen={go}>
+              {(live) => (
+                <Home
+                  greeting={`${greeting()}, ${username}`}
+                  canApprove={isAdmin}
+                  focusKey={focusKey}
+                  onStart={startChat}
+                  onApprovals={() => go("approvals")}
+                  chats={[...drafts, ...CHATS]}
+                  onOpenChat={openChat}
+                  notebooks={live.notebooks}
+                >
+                  {live.glance}
+                </Home>
+              )}
+            </HomeLive>
           )}
           {hasAccess && view === "chats" && (
             <Chats drafts={drafts} selected={chatId} onSelect={setChatId} onNew={newTask} onApprovals={() => go("approvals")} />

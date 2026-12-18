@@ -15,7 +15,9 @@ export function Home(props: {
   /** The latest chats, newest first; a row opens its chat. */
   chats: Chat[];
   onOpenChat: (id: string) => void;
-  /** Live content in the side column (home-glance.tsx); the rest of Home is a preview. */
+  /** Live parts (home-glance.tsx): the person's notebooks under the task box, the platform tiles in the side
+   *  column. The rest of Home is a preview. */
+  notebooks?: ReactNode;
   children?: ReactNode;
 }) {
   const [text, setText] = useState("");
@@ -77,9 +79,12 @@ export function Home(props: {
             </button>
           ))}
         </div>
+        <PreviewNote>Starting a task opens a sample chat. Chat is not connected yet, so nothing is started.</PreviewNote>
+
+        {props.notebooks}
 
         {props.chats.length > 0 && (
-          <div className="home-block" data-testid="home-recent">
+          <div className="home-block home-recent" data-testid="home-recent">
             <h2 className="home-block-title">Recent chats</h2>
             <ul className="recent">
               {props.chats.slice(0, 4).map((c) => (
@@ -94,12 +99,10 @@ export function Home(props: {
             </ul>
           </div>
         )}
-
-        <PreviewNote>Starting a task opens a sample chat. Chat is not connected yet, so nothing is started.</PreviewNote>
       </div>
 
       <aside className="home-rail" aria-label="For you">
-        <div className="home-block">
+        <div className="home-block home-waiting">
           <h2 className="home-block-title">Waiting for you</h2>
           <button className="banner banner-busy waiting" onClick={props.onApprovals} data-testid="home-approval-banner">
             <AlertIcon />
@@ -111,7 +114,7 @@ export function Home(props: {
           </button>
         </div>
         {props.children && (
-          <div className="home-block">
+          <div className="home-block home-platform">
             <h2 className="home-block-title">Your platform</h2>
             {props.children}
           </div>
