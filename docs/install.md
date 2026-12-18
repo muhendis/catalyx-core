@@ -197,6 +197,7 @@ install starts.
 | Labels | `commonLabels`, `podAnnotations` |
 | Test users | `testUsers` (off by default) |
 | Workspaces | `workspaces.enabled` (off by default; needs `hosts.kubeflow`, `hosts.notebooks`, the API and Kubeflow with `addons/kubeflow/overlay/catalyx-workspaces.yaml`), `workspaces.replicas`, `reconcileSeconds`, `litellmNamespace`, `database`, `resources` ([workspaces.md](workspaces.md)) |
+| App hosting | `hosting.enabled` (off by default; needs `workspaces.enabled`, the gateway and `addons/kubeflow/overlay/catalyx-hosting.yaml`), `hosting.registries` (where app images may come from; `{namespace}` is the team's apps namespace) ([hosting.md](hosting.md)) |
 | Metrics | `metrics.enabled` |
 | Name shown in the admin console | `environment` (empty: the app address) |
 

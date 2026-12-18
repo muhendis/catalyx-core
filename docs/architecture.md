@@ -92,6 +92,7 @@ its namespace. Fewer namespaces never come from merging an add-on into the core.
 | Add-on | `oauth2-proxy` | Kubeflow's sign-in: oauth2-proxy v7.7.1 (2 replicas) and the Ingress `catalyx-kubeflow` | the same script | the same |
 | Model serving | `ai-platform-poc-models` | KServe models (`InferenceService`s) and nothing else: a quota refuses notebooks and pipeline runs, and only LiteLLM may connect to a model | the same script (the Profile and `addons/kubeflow/models-namespace.yaml`); the profile's contributors add models | the same; then contributor of the profile |
 | Workspaces | `ai-platform-poc-u-<person>`, `ai-platform-poc-ws-<team>` | Notebooks (JupyterLab, VS Code), pipeline runs, a team's own models; volumes `home-<user>` and `team-shared` | The Catalyx reconciler, from its database and Keycloak (D57, `workspaces.enabled`) | Its cluster role, held to these names by `catalyx-workspaces-scope` |
+| Apps | `ai-platform-poc-apps-<team>`, one per team workspace | A team's hosted apps (REST, MCP, A2A): Deployment, Service, autoscaler and Secret per app; no volumes; reached only through the gateway (D75 to D77, [hosting.md](hosting.md)) | The namespace: the reconciler (`hosting.enabled`); the apps: the API, as people ask | The reconciler's and the API's rights in `catalyx-hosting.yaml`, held to apps namespaces by its admission policies (D78) |
 | The cluster's own | `istio-system`, `cert-manager`, `openshift-*` | Istio 1.19, cert-manager, the router | Already there; nothing of ours is added or changed (D54) | — |
 
 Two choices that look like they could save a namespace, and why they do not:
@@ -126,6 +127,9 @@ mail relay and Teams have addresses that differ per cluster.
 | Prometheus (`ai-platform-poc-observability`) | Pods with `prometheus.io/scrape`, in the watched namespaces (D69); in `ai-platform-poc` only ours (`app.kubernetes.io/part-of: catalyx`, D70) | the metrics port: 8081 (API, gateway, hello, reconciler), 9000 (Keycloak) | Metrics | Health and metrics ports are open from anywhere: the kubelet's probes use the same ports, and they carry no secrets |
 | Prometheus (`catalyx-prometheus`) | Istio's proxies in `kubeflow`, `ai-platform-poc-models` and team workspaces | 15020 | The proxies' and the apps' metrics | NetworkPolicy `catalyx-metrics-from-prometheus`: `addons/kubeflow/overlay/monitoring.yaml`, `models-namespace.yaml`, and the reconciler in team workspaces |
 | The API, the reconciler (`ai-platform-poc`) | The Kubernetes API | 443 | Notebooks, profiles, volumes, bindings in workspaces (D57) | RBAC and the admission policies in `catalyx-workspaces.yaml` |
+| The gateway (`catalyx-gateway`) | Apps in `ai-platform-poc-apps-<team>` | 80 (the app's Service) | Calls to an approved app, `/gateway/<app>/` (D76) | NetworkPolicy `catalyx-from-gateway`, written by the reconciler; `catalyx-default-deny` refuses the rest |
+| Prometheus (`catalyx-prometheus`) | Apps in `ai-platform-poc-apps-<team>` | any | The apps' own metrics | NetworkPolicy `catalyx-metrics-from-prometheus`, written by the reconciler |
+| The API, the reconciler (`ai-platform-poc`) | The Kubernetes API | 443 | Apps namespaces (the reconciler) and the apps' objects (the API) (D78) | RBAC and the admission policies in `catalyx-hosting.yaml` |
 | Fluent Bit (every node) | No pod: it reads `/var/log/containers` on the node; sends to Loki and, if set, the SIEM | 3100, 6514 | Logs | Same namespace (Loki); outgoing (SIEM) |
 | Alertmanager | The mail relay, Teams | the relay's port, 443 | Alerts | Outgoing |
 
@@ -146,6 +150,7 @@ platform is made from it, and nothing in Git holds it:
 | Observability `<ns>-observability` | `<ns>` | `helm -n` of `addons/observability/chart`, the same way: what it watches (`<ns>`, `<ns>-*`, `kubeflow`, `oauth2-proxy`), its log files, the `cluster` label, the dashboards' queries |
 | Models `<ns>-models` | `<ns>` | `addons/kubeflow/install.sh` (the profile, `models-namespace.yaml`) |
 | Workspaces `<ns>-u-<user>`, `<ns>-ws-<team>` | `<ns>` | the API and the reconciler (their own namespace); the admission policies in `addons/kubeflow/overlay/catalyx-workspaces.yaml` |
+| Apps `<ns>-apps-<team>` | `<ns>` and the team | the reconciler (its own namespace); the admission policies in `addons/kubeflow/overlay/catalyx-hosting.yaml` |
 | Keycloak inside the cluster `catalyx-keycloak.<ns>.svc` | `<ns>` | LiteLLM's and Grafana's sign-in; oauth2-proxy and Istio's token check in the Kubeflow overlay |
 | `kubeflow`, `oauth2-proxy` | fixed by Kubeflow's manifests | |
 
@@ -165,6 +170,7 @@ Each step needs only the ones before it; each is upgraded later on its own.
    admin Job makes the Keycloak clients the add-ons sign in with.
 3. **Add-ons, in any order:** LiteLLM, observability, Kubeflow (which also makes `ai-platform-poc-models`).
 4. **Workspaces:** `workspaces.enabled=true` on the core, once Kubeflow and `catalyx-workspaces.yaml` are in.
+   **App hosting:** `hosting.enabled=true` with it, once `catalyx-hosting.yaml` is in too.
 5. **Models:** an `InferenceService` in `ai-platform-poc-models`, then registered in LiteLLM.
 
 Removal goes the other way round. Removing an add-on leaves the core and the other add-ons running; only
@@ -402,6 +408,7 @@ Endpoints today:
 | `GET /metrics` (port 8081) | none | Prometheus: requests by route, method and status, durations, version (D62) |
 | `/api/v1/workspaces…`, `/api/v1/images` | `catalyx-developer` | With `workspaces.enabled` (D57): the caller's workspaces, notebooks, limits, members, deletion requests ([workspaces.md](workspaces.md#api-v1)) |
 | `/api/v1/admin/…` | `catalyx-admin` | Plans, images, exceptions, settings, teams, every notebook, the Awaiting deletion list, the audit trail |
+| `/api/v1/apps…` | `catalyx-developer`; in the team: lead or member to change, lead to delete | With `hosting.enabled` (D75): a team's apps, their revisions, rollbacks and secret values ([hosting.md](hosting.md#step-3-the-deployment-core)) |
 
 `GET /api/systems` (D71) answers `{checked_at, systems: [{id, name, group, purpose, state, summary,
 latency_ms, url, details}]}`: always the nine systems below, in this order. `state` is `ok`, `down` (part of

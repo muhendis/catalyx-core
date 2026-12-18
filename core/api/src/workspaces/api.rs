@@ -63,21 +63,21 @@ pub fn routes() -> Router<AppState> {
 
 // ---------------------------------------------------------------------- helpers
 
-type Res<T> = Result<T, ApiError>;
+pub(crate) type Res<T> = Result<T, ApiError>;
 
-fn on(state: &AppState) -> Res<Arc<Workspaces>> {
+pub(crate) fn on(state: &AppState) -> Res<Arc<Workspaces>> {
     state.workspaces().map_err(|why| match why {
         "off" => ApiError::NotFound("workspaces are not turned on in this install (chart value workspaces.enabled)".into()),
         _ => ApiError::Unavailable("workspaces are starting: the database or Kubernetes is not reachable yet".into()),
     })
 }
 
-fn db<E: std::fmt::Display>(e: E) -> ApiError {
+pub(crate) fn db<E: std::fmt::Display>(e: E) -> ApiError {
     ApiError::Unavailable(format!("{e:#}"))
 }
 
 /// Kubernetes' refusals as answers for people: a quota or an admission policy is a limit.
-fn kube(e: anyhow::Error) -> ApiError {
+pub(crate) fn kube(e: anyhow::Error) -> ApiError {
     match kube_error(&e) {
         Some(KubeError { status: 403, message, .. }) if message.contains("exceeded quota") => {
             ApiError::Limit("quota", format!("the workspace's quota is used up: {message}"))
@@ -91,24 +91,24 @@ fn kube(e: anyhow::Error) -> ApiError {
     }
 }
 
-fn body<T>(b: Result<Json<T>, JsonRejection>) -> Res<T> {
+pub(crate) fn body<T>(b: Result<Json<T>, JsonRejection>) -> Res<T> {
     b.map(|Json(v)| v).map_err(|e| ApiError::BadRequest(e.body_text()))
 }
 
-fn name_of(user: &AuthUser) -> String {
+pub(crate) fn name_of(user: &AuthUser) -> String {
     user.username.clone().unwrap_or_else(|| user.subject.clone())
 }
 
-fn actor(user: &AuthUser) -> Actor<'_> {
+pub(crate) fn actor(user: &AuthUser) -> Actor<'_> {
     Actor { sub: &user.subject, name: user.username.as_deref().unwrap_or(&user.subject) }
 }
 
-async fn workspace(w: &Workspaces, name: &str) -> Res<Workspace> {
+pub(crate) async fn workspace(w: &Workspaces, name: &str) -> Res<Workspace> {
     w.db.workspace_by_name(name).await.map_err(db)?.ok_or_else(|| ApiError::NotFound(format!("no workspace {name}")))
 }
 
 /// The caller's role in the workspace, or 403 (admins see every workspace, as viewers).
-async fn role(w: &Workspaces, ws: &Workspace, user: &AuthUser) -> Res<String> {
+pub(crate) async fn role(w: &Workspaces, ws: &Workspace, user: &AuthUser) -> Res<String> {
     if let Some(r) = w.db.role(ws.id, &user.subject).await.map_err(db)? {
         return Ok(r);
     }
@@ -122,7 +122,7 @@ fn can_make(role: &str) -> bool {
     matches!(role, "owner" | "lead" | "member")
 }
 
-fn ready(ws: &Workspace) -> Res<()> {
+pub(crate) fn ready(ws: &Workspace) -> Res<()> {
     if ws.state == "ready" {
         return Ok(());
     }
@@ -917,6 +917,10 @@ async fn archive(State(state): State<AppState>, user: AuthUser, Path(name): Path
     let why = if ws.kind == "team" { "team-archived" } else { "requested" };
     w.db.set_state(ws.id, "archived", Some(why)).await.map_err(db)?;
     w.db.request_deletion("workspace", ws.id, None, None, why, Some(r.reason.trim()), &name_of(&user)).await.map_err(db)?;
+    // The team's apps stop too; the reconciler's quota keeps them from starting again.
+    if ws.kind == "team" && w.hosting.is_some() {
+        crate::hosting::api::stop_team(&w, &ws).await.map_err(kube)?;
+    }
     w.db.audit(&actor(&user), "workspace.archive", &ws.name, json!({ "reason": r.reason })).await.map_err(db)?;
     Ok(Json(json!({ "state": "archived" })))
 }
@@ -933,6 +937,9 @@ async fn restore(State(state): State<AppState>, user: AuthUser, Path(name): Path
     }
     w.db.cancel_deletions(ws.id, None, &["team-archived", "requested"]).await.map_err(db)?;
     w.db.set_state(ws.id, "creating", None).await.map_err(db)?;
+    if ws.kind == "team" && w.hosting.is_some() {
+        crate::hosting::api::start_team(&w, &ws).await.map_err(kube)?;
+    }
     w.db.audit(&actor(&user), "workspace.restore", &ws.name, json!({})).await.map_err(db)?;
     Ok(Json(json!({ "state": "creating" })))
 }

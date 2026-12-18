@@ -145,6 +145,15 @@ topologySpreadConstraints:
 {{- if and .Values.workspaces.enabled (not .Values.hosts.notebooks) -}}
 {{- fail "workspaces.enabled needs hosts.notebooks: notebooks open at https://<hosts.notebooks>/notebook/... (D73, docs/workspaces.md)" -}}
 {{- end -}}
+{{- if and .Values.hosting.enabled (not .Values.workspaces.enabled) -}}
+{{- fail "hosting.enabled needs workspaces.enabled: apps belong to team workspaces (docs/hosting.md)" -}}
+{{- end -}}
+{{- if and .Values.hosting.enabled (not .Values.gateway.enabled) -}}
+{{- fail "hosting.enabled needs gateway.enabled: apps are reached only through the gateway (D76)" -}}
+{{- end -}}
+{{- if and .Values.hosting.enabled (not .Values.hosting.registries) -}}
+{{- fail "hosting.enabled needs at least one image registry in hosting.registries" -}}
+{{- end -}}
 {{- if and .Values.hosts.notebooks (not .Values.hosts.kubeflow) -}}
 {{- fail "hosts.notebooks needs hosts.kubeflow: Kubeflow's oauth2-proxy serves both, with the Keycloak client kubeflow" -}}
 {{- end -}}

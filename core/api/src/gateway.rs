@@ -475,6 +475,22 @@ impl Gateway {
         Ok(())
     }
 
+    /// Removes the service of a hosted app that is being deleted; the hosting API checked who may.
+    /// Nothing to do when it is gone already (removed in Services, or never made).
+    pub(crate) async fn remove_app(&self, name: &str) -> Result<(), ApiError> {
+        let kc = self.keycloak()?;
+        let Some(s) = self.fresh().await?.into_iter().find(|s| s.name == name) else {
+            return Ok(());
+        };
+        let (Origin::App, Some(uuid)) = (s.origin, s.keycloak_id.as_deref()) else {
+            return Err(ApiError::Conflict(format!("{name} is published from values.yaml; remove it there")));
+        };
+        kc.delete_client(uuid).await.map_err(unavailable)?;
+        tracing::info!(target: "catalyx::audit", service = %name, "gateway service of a deleted app removed");
+        self.refresh().await.map_err(unavailable)?;
+        Ok(())
+    }
+
     /// xDS DiscoveryResponse for Envoy (`routes` or `clusters`); None until the registry is loaded,
     /// so Envoy keeps its last configuration instead of dropping the app's services.
     pub async fn discovery(&self, kind: &str) -> Option<Value> {

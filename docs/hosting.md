@@ -14,7 +14,7 @@ The cluster part of step 1 waits for the output of `core/scripts/hosting-preflig
 | --- | --- | --- |
 | 1 | Existing platform analysis | Done; the cluster's answers wait for `core/scripts/hosting-preflight.sh` |
 | 2 | Serving infrastructure | No Knative (D75); KServe is installed; the apps' rights and policies: `catalyx-hosting.yaml` |
-| 3 | Deployment management core (API) | In progress: [design](#step-3-the-deployment-core) |
+| 3 | Deployment management core (API) | Built and unit-tested (`core/api/src/hosting/`, chart value `hosting`); waits for its first run on the cluster ([turn it on](#turn-it-on)) |
 | 4 | App hosting: REST, gRPC, MCP, A2A | After step 3; gRPC inside the cluster first (D79) |
 | 5 | App hosting lifecycle | After step 4 |
 | 6 | Classical ML hosting (KServe `InferenceService`) | After step 5; published through the gateway (D80) |
@@ -142,6 +142,51 @@ Each change is in the audit log (`catalyx::audit` and the database's audit table
 | `POST /api/v1/apps/{name}/rollback` | Roll out an earlier revision's spec as a new revision |
 | `PUT`, `DELETE /api/v1/apps/{name}/secrets/{key}` | Set or remove a secret value (write-only) |
 | `DELETE /api/v1/apps/{name}` | Delete the app: its objects and its gateway service |
+
+A new app's body: `{"team", "name", "protocol", "description", "spec"}`; a change's: `{"spec", "note"}`; a
+rollback's: `{"revision", "note"}`. The spec, with its defaults:
+
+```json
+{ "image": "image-registry.openshift-image-registry.svc:5000/ai-platform-poc-apps-data/churn-api:v3",
+  "port": 8080, "cpu": "250m", "cpuLimit": "250m", "memory": "256Mi", "gpu": 0,
+  "minReplicas": 1, "maxReplicas": 1, "targetCpu": 70,
+  "env": { "MODE": "prod" }, "secretEnv": ["DB_PASSWORD"] }
+```
+
+Unknown fields are refused. The API checks a spec before anything is written: the image comes from an
+allowed registry, sizes are in range (CPU 10m to 64, memory 64Mi to 512Gi, at most 8 GPUs, 0 to 20
+replicas), one replica fits the team's plan, variable names are valid. `minReplicas: 0` stops an app and
+keeps it. Saving the same spec again makes no revision, but writes the objects again (a Deployment deleted
+by hand comes back).
+
+**The apps namespace** `<ns>-apps-<team>` is made by the reconciler for every team workspace, beside it, and
+repaired every run (`core/api/src/hosting/objects.rs`, `namespace_objects`):
+
+| Object | What |
+| --- | --- |
+| Namespace | Label `catalyx.io/apps: <team>` (the admission policies select it), Pod Security `restricted`, annotation `catalyx.io/registries` (the allowed image prefixes) |
+| ResourceQuota `catalyx-apps` | The plan's totals (CPU and memory requests, GPUs), at most 20 apps and 20 Services, no volumes, no LoadBalancer or NodePort Services. Notebooks and apps each have the plan's size, in their own namespace |
+| RoleBinding `catalyx-api-apps` | ClusterRole `catalyx-apps` for the API, here only |
+| NetworkPolicies | `catalyx-default-deny` (nothing comes in), `catalyx-from-gateway` (the gateway's pods), `catalyx-metrics-from-prometheus` |
+
+**Archive and delete.** Archiving a team stops its apps (no replicas, no autoscaler; their specs stay) and its
+apps quota then allows no pods; restoring it rolls out each app's current revision again. When an admin
+approves deleting a team, the reconciler deletes its apps' gateway services and its apps namespace before
+the workspace.
+
+**Not yet:** gRPC apps are refused until their gateway route is built (step 4.2: a gRPC client cannot add the
+`/gateway/<app>/` prefix); apps keep no data (no volumes); a team cannot size apps apart from notebooks
+(the plan's totals apply to each).
+
+### Turn it on
+
+Hosting is off by default. On the test cluster, as a cluster admin, after this commit's images are built:
+
+1. Apply `catalyx-hosting.yaml` with the rest of the Kubeflow overlay: `addons/kubeflow/install.sh apply`.
+2. Set `hosting.enabled: true` in `core/chart/values.yaml` (the registries default to each team's own
+   project in OpenShift's internal registry) and upgrade the core chart as usual.
+3. Within one reconcile run each team has `<ns>-apps-<team>`:
+   `oc get ns -l catalyx.io/apps`.
 
 ## Run the cluster check
 

@@ -244,6 +244,8 @@ pub struct Workspaces {
     pub kube: Kube,
     pub keycloak: Arc<Keycloak>,
     pub cfg: WsConfig,
+    /// App hosting (D75), when chart value `hosting.enabled` is on.
+    pub hosting: Option<crate::hosting::HostingConfig>,
 }
 
 /// A slug for names: lowercase letters, digits and single dashes, at most `max` characters. When the

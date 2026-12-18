@@ -2,6 +2,7 @@ mod auth;
 mod config;
 mod credentials;
 mod gateway;
+mod hosting;
 mod jwks;
 mod keycloak;
 mod kube;
@@ -143,6 +144,7 @@ async fn main() -> Result<()> {
         .route("/api/credentials/{name}/revoke", post(revoke_credential))
         .route("/api/credentials/{name}/secret", post(rotate_credential))
         .merge(workspaces::api::routes())
+        .merge(hosting::api::routes())
         .fallback(not_found)
         .layer(axum::middleware::from_fn(logging::requests))
         .with_state(state.clone());
@@ -199,6 +201,7 @@ async fn connect_workspaces(config: &Config) -> Result<Arc<Workspaces>> {
         kube: kube::Kube::in_cluster()?,
         keycloak: Arc::new(Keycloak::new(config.keycloak_url.clone(), config.realm.clone(), config.role_client.clone(), secret)),
         cfg: workspaces::WsConfig::from_env()?,
+        hosting: hosting::HostingConfig::from_env()?,
     }))
 }
 

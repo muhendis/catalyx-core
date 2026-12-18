@@ -196,6 +196,11 @@ pub mod paths {
             "AuthorizationPolicy" => "authorizationpolicies",
             "PersistentVolumeClaim" => "persistentvolumeclaims",
             "Notebook" => "notebooks",
+            "ResourceQuota" => "resourcequotas",
+            "Deployment" => "deployments",
+            "Service" => "services",
+            "Secret" => "secrets",
+            "HorizontalPodAutoscaler" => "horizontalpodautoscalers",
             _ => return None,
         };
         let prefix = if api.contains('/') { format!("/apis/{api}") } else { format!("/api/{api}") };
@@ -237,6 +242,10 @@ mod tests {
         assert_eq!(paths::of(&p).unwrap(), "/apis/kubeflow.org/v1/profiles/ws");
         let nad = json!({"apiVersion": "k8s.cni.cncf.io/v1", "kind": "NetworkAttachmentDefinition", "metadata": {"name": "istio-cni", "namespace": "n"}});
         assert_eq!(paths::of(&nad).unwrap(), "/apis/k8s.cni.cncf.io/v1/namespaces/n/network-attachment-definitions/istio-cni");
+        let hpa = json!({"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler", "metadata": {"name": "a", "namespace": "n"}});
+        assert_eq!(paths::of(&hpa).unwrap(), "/apis/autoscaling/v2/namespaces/n/horizontalpodautoscalers/a");
+        let dep = json!({"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "a", "namespace": "n"}});
+        assert_eq!(paths::of(&dep).unwrap(), "/apis/apps/v1/namespaces/n/deployments/a");
     }
 
     #[test]

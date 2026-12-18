@@ -78,6 +78,18 @@ expect_fail "workspaces without hosts.notebooks" "${SET[@]}" --set workspaces.en
 expect_fail "hosts.notebooks without hosts.kubeflow" "${SET[@]}" --set hosts.notebooks=notebooks.example.com
 expect_fail "notebooks host that is not a DNS name" "${SET[@]}" --set hosts.notebooks=https://nb.example.com
 expect_fail "workspaces without the API" "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=kubeflow.example.com --set hosts.notebooks=notebooks.example.com --set api.enabled=false --set gateway.enabled=false
+# App hosting (D75): settings for the API and the reconciler, only with workspaces and the gateway.
+hrendered="$(helm template catalyx "$CHART" -n ai-platform-poc "${WSET[@]}" --set hosting.enabled=true 2>&1)"
+if grep -q 'CATALYX_HOSTING_ENABLED: "true"' <<<"$hrendered" \
+  && grep -q 'CATALYX_HOSTING_REGISTRIES: "image-registry.openshift-image-registry.svc:5000/{namespace}/"' <<<"$hrendered"; then
+  ok "hosting: enabled and its registries in the config the API and the reconciler read"
+else bad "hosting: settings not rendered"; printf '%s\n' "$hrendered" | tail -3; fi
+if grep -q 'CATALYX_HOSTING' <<<"$wrendered"; then bad "hosting settings rendered while hosting is off"; else ok "no hosting settings when off"; fi
+expect_fail "hosting without workspaces" "${SET[@]}" --set hosting.enabled=true
+expect_fail "hosting without the gateway" "${WSET[@]}" --set hosting.enabled=true --set gateway.enabled=false
+expect_fail "hosting without a registry" "${WSET[@]}" --set hosting.enabled=true --set 'hosting.registries=null'
+expect_fail "a registry without a path (all of a registry)" "${WSET[@]}" --set hosting.enabled=true --set 'hosting.registries[0]=quay.io/'
+expect_fail "a registry prefix not ending with /" "${WSET[@]}" --set hosting.enabled=true --set 'hosting.registries[0]=quay.io/team'
 
 echo "== chart catalyx-litellm (LiteLLM, namespace ai-platform-poc-litellm)"
 LCHART="$ROOT/addons/litellm/chart"

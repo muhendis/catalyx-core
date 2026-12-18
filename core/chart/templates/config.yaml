@@ -79,4 +79,9 @@ data:
   CATALYX_DB_SSLMODE: {{ $db.sslMode | quote }}
   CATALYX_RECONCILE_SECONDS: {{ .Values.workspaces.reconcileSeconds | quote }}
   {{- end }}
+  {{- if .Values.hosting.enabled }}
+  # App hosting (D75): the API and the reconciler read the same list.
+  CATALYX_HOSTING_ENABLED: "true"
+  CATALYX_HOSTING_REGISTRIES: {{ join "," .Values.hosting.registries | quote }}
+  {{- end }}
 {{- end }}

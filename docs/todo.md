@@ -58,6 +58,7 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 
 - [ ] App and model hosting, step 1: run `core/scripts/hosting-preflight.sh` (read-only, cluster admin) and send the output ([hosting.md](hosting.md)).
 
+- [ ] App hosting, step 3: after the images of this commit are built, `addons/kubeflow/install.sh apply` (adds `catalyx-hosting.yaml`), then `hosting.enabled: true` and a core upgrade; check `oc get ns -l catalyx.io/apps` ([hosting.md](hosting.md#turn-it-on)).
 - [ ] Hosting: `addons/kubeflow/uninstall.sh` blocks while apps namespaces (`<ns>-apps-*`) exist, as it does for workspaces (with the hosting lifecycle, step 5).
 
 ## Decisions waiting for the owner

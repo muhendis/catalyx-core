@@ -167,6 +167,18 @@ workspaces:
     requests: { cpu: 20m, memory: 32Mi }
     limits: { memory: 128Mi }
 
+# App hosting (D75 to D78, docs/hosting.md): teams run their apps (REST, MCP, A2A) as Deployments in a
+# namespace of their own, <namespace>-apps-<team>, reached only through the gateway after an admin
+# approves them. Needs workspaces.enabled (teams, plans, the database, the reconciler) and gateway.enabled,
+# and addons/kubeflow/overlay/catalyx-hosting.yaml applied (the rights and admission policies). Off by default.
+hosting:
+  enabled: false
+  # Where app images may come from: prefixes of the image name, each ending with "/". {namespace} is the
+  # team's apps namespace, so with the default each team runs only images pushed to its own project of
+  # OpenShift's internal registry. Another cluster names its own registry here (e.g. registry.example.com/apps/).
+  registries:
+    - image-registry.openshift-image-registry.svc:5000/{namespace}/
+
 # Keycloak metrics on its management port (9000, /metrics), Service catalyx-keycloak-management.
 metrics:
   enabled: true

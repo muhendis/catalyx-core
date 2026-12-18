@@ -407,6 +407,12 @@ async fn workspace(ws: &Workspaces, metrics: &Metrics, teams: &KcGroup, users: &
                 .await?;
         }
     }
+    // The team's apps namespace (D77), beside its workspace.
+    if w.kind == "team"
+        && let Some(h) = &ws.hosting
+    {
+        crate::hosting::reconcile::namespace(ws, h, w, &limits, archived).await.context("apps namespace")?;
+    }
     if archived {
         ws.db.set_state(w.id, "archived", w.state_reason.as_deref()).await?;
     } else {
@@ -460,9 +466,14 @@ async fn deletions(ws: &Workspaces, metrics: &Metrics) -> Result<()> {
                     stop_notebook(ws, &w.namespace, nb["metadata"]["name"].as_str().unwrap_or_default()).await?;
                 }
             }
+            // A team's apps go first: their gateway services, then the apps namespace.
+            let apps_gone = w.kind != "team" || crate::hosting::reconcile::delete_team(ws, &w).await.context("the team's apps")?;
             ws.kube.delete(&paths::profile(&w.namespace)).await?;
             // The profile controller deletes the namespace, and the volumes with it.
-            if ws.kube.get(&paths::profile(&w.namespace)).await?.is_none() && ws.kube.get(&paths::namespace(&w.namespace)).await?.is_none() {
+            if apps_gone
+                && ws.kube.get(&paths::profile(&w.namespace)).await?.is_none()
+                && ws.kube.get(&paths::namespace(&w.namespace)).await?.is_none()
+            {
                 if let Some(g) = &w.group_id {
                     ws.keycloak.delete_group(g).await?;
                 }
