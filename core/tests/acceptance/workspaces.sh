@@ -74,6 +74,7 @@ result "its home volume exists" "$($K -n "$NS" get pvc "home-$WS" >/dev/null 2>&
 result "Kubernetes holds the quota" "$($K -n "$NS" get resourcequota kf-resource-quota >/dev/null 2>&1 && echo 1 || echo 0)" "kf-resource-quota"
 api GET "/api/v1/workspaces/$WS/limits" dev1
 CPU_MAX="$(jq -r .limits.cpuPerNotebook <<<"$BODY")"
+NB_MAX="$(jq -r .limits.notebooksPerPerson <<<"$BODY")"
 result "dev1 sees the plan's limits" "$([ "$STATUS" = 200 ] && [ -n "$CPU_MAX" ] && echo 1 || echo 0)" "cpu per notebook $CPU_MAX"
 
 echo "== notebooks and limits"
@@ -81,6 +82,16 @@ NB="acc-$(date +%H%M%S)"
 # Leftovers of an earlier run would count against dev1's limits.
 api GET "/api/v1/workspaces/$WS/notebooks" dev1
 for old in $(jq -r '.notebooks[].name | select(startswith("acc-"))' <<<"$BODY"); do api DELETE "/api/v1/workspaces/$WS/notebooks/$old" dev1; done
+# Only the test's own notebooks (acc-*) are removed. If others already fill dev1's plan, the test cannot
+# make one: say which, instead of failing on the 409 below. They are someone's work: never deleted here.
+api GET "/api/v1/workspaces/$WS/notebooks" dev1
+others="$(jq -r '[.notebooks[] | select(.mine and (.name | startswith("acc-") | not)) | .name] | join(" ")' <<<"$BODY")"
+if [ -n "$others" ] && [ "$(wc -w <<<"$others")" -ge "${NB_MAX:-0}" ]; then
+  echo "  STOP  dev1 already has $(wc -w <<<"$others") notebook(s), the most dev1's plan allows ($NB_MAX): $others" >&2
+  echo "        They are not the test's (acc-*), so it does not delete them. Delete them as dev1 in Workspaces" >&2
+  echo "        (the home volume stays), or: $K -n $NS delete notebook $others" >&2
+  exit 1
+fi
 expect "a notebook above the plan's CPU is refused by the API" 409 POST "/api/v1/workspaces/$WS/notebooks" dev1 \
   "{\"name\":\"$NB-big\",\"image\":\"jupyter-scipy\",\"cpu\":\"64\",\"memory\":\"1Gi\"}"
 result "  with code cpu_per_notebook" "$([ "$(jq -r .code <<<"$BODY")" = cpu_per_notebook ] && echo 1 || echo 0)" "$(jq -r .code <<<"$BODY")"
