@@ -418,6 +418,21 @@ for (const role of ROLES) {
     const appExtras: Record<string, () => Promise<void>> = {
       // An access token made: its secret is shown once, then it is tried in the Playground.
       "nav-tokens": async () => {
+        // Create on an empty form says at each field what is missing, before anything is sent.
+        await must(w, "the new token form says what is missing", async () => {
+          await page.getByTestId("token-new").click({ timeout: 4000 });
+          await page.getByTestId("token-submit").click({ timeout: 4000 });
+          await expect(page.getByTestId("token-name-error")).toBeVisible();
+          await expect(page.getByTestId("token-services-error")).toBeVisible();
+          await expect(page.getByTestId("token-name")).toBeFocused();
+          await page.getByTestId("token-name").fill("Reports App");
+          await expect(page.getByTestId("token-name-error")).toHaveText("Use lowercase letters, digits and - only.");
+          w.screen = "nav-tokens--form-errors";
+          await settle(page, w);
+          await shoot(page, w, "nav-tokens--form-errors");
+          await page.getByTestId("token-new").click({ timeout: 4000 });
+          w.screen = "nav-tokens";
+        });
         await attempt(w, "make an access token", async () => {
           await page.getByTestId("token-new").click({ timeout: 4000 });
           await page.getByTestId("token-name").fill("reports-app-2", { timeout: 4000 });

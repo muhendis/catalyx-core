@@ -91,3 +91,10 @@ code.secret-value { min-width: 0; padding: 0; font-size: var(--text-sm); backgro
   .pg-f-path, .pg-send { grid-column: 1 / -1; }
   .pg-client { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The apps a new access token may call: each with what it does, side by side. */
+.app-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.app-choice { align-items: flex-start; padding: 8px 10px; }
+.app-choice input { flex: none; margin-top: 3px; }
+.app-choice > span { display: flex; flex-direction: column; gap: 1px; }
+.app-choice small { color: var(--muted); }

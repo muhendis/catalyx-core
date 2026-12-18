@@ -1,7 +1,7 @@
 // Access tokens (D48): how programs call the services behind the gateway, with the standard OAuth2
 // client credentials grant. Made, listed, given a new secret and revoked here; each is a Keycloak
 // client whose JWTs the program gets from Keycloak itself.
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import { callApi, errorText, sendApi, type Credential, type GatewayService, type Issued, type TryClient } from "./api";
 import { CheckIcon, CopyIcon, KeyIcon, PlayIcon, PlusIcon, RefreshIcon } from "./icons";
@@ -35,6 +35,17 @@ const EMPTY = { name: "", description: "", services: [] as string[], days: "90",
 /** Suggestions for an access token's requests a minute; any whole number up to MAX_RPM may be typed. */
 const RPM = [60, 300, 600, 1200, 6000];
 const MAX_RPM = 100_000;
+
+/** What is wrong with an access token's name, in the API's rules (gateway.rs check_name), or null. */
+function nameProblem(n: string, list: Credential[] | null): string | null {
+  if (!n) return "Give it a name, for example reports-app.";
+  if (/[^a-z0-9-]/.test(n)) return "Use lowercase letters, digits and - only.";
+  if (n.length < 2) return "At least 2 characters.";
+  if (n.startsWith("-") || n.endsWith("-")) return "It cannot start or end with -.";
+  if (n.startsWith("catalyx-")) return "Names starting with catalyx- are kept for the platform.";
+  if (list?.some((c) => c.name === n)) return `There is already a token called ${n}. Pick another name.`;
+  return null;
+}
 
 const limit = (rpm: number) => (rpm > 0 ? `${rpm.toLocaleString()}/min` : "No limit");
 
@@ -111,6 +122,11 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
   const [form, setForm] = useState(EMPTY);
   const [formError, setFormError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [nameLeft, setNameLeft] = useState(false);
+  const [takenOnServer, setTakenOnServer] = useState<string | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const rpmRef = useRef<HTMLInputElement>(null);
   const [created, setCreated] = useState<Issued | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   // The private CA of this address, when the cluster serves one at /ca.crt (ingress.caSecret, D45).
@@ -145,16 +161,39 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
     load();
   }, [load]);
 
+  const closeForm = () => {
+    setMaking(false);
+    setTried(false);
+    setNameLeft(false);
+    setTakenOnServer(null);
+    setFormError(null);
+  };
+
   const toggle = (name: string) =>
     setForm((f) => ({ ...f, services: f.services.includes(name) ? f.services.filter((s) => s !== name) : [...f.services, name] }));
 
+  // The same checks as the API (gateway.rs check_name, credentials.rs validate), said at the field, before a
+  // request is sent; the API checks again. A name taken by someone else's token comes back as a 409.
+  const name = form.name.trim();
+  const problems = {
+    name: takenOnServer === name && name ? `The name ${name} is taken. Pick another.` : nameProblem(name, list),
+    services: form.services.length === 0 ? "Choose at least one app it may call." : null,
+    rpm: /^\d+$/.test(form.rpm.trim()) && Number(form.rpm) <= MAX_RPM ? null : `A whole number from 0 to ${MAX_RPM.toLocaleString()}.`,
+  };
+  // A name's problem shows once the field is left (or on Create); the others on Create.
+  const show = { name: (tried || nameLeft) && !!problems.name, services: tried && !!problems.services, rpm: tried && !!problems.rpm };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setSending(true);
+    setTried(true);
     setFormError(null);
+    if (problems.name) return nameRef.current?.focus();
+    if (problems.services) return document.querySelector<HTMLInputElement>('[data-testid^="token-service-"]')?.focus();
+    if (problems.rpm) return rpmRef.current?.focus();
+    setSending(true);
     try {
       const r = await sendApi("POST", "/api/credentials", user.access_token, {
-        name: form.name.trim(),
+        name,
         description: form.description.trim() || undefined,
         services: form.services,
         validDays: Number(form.days),
@@ -163,11 +202,17 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
       if (r.status === 201) {
         setCreated(r.body as Issued);
         setForm(EMPTY);
+        setTried(false);
+        setNameLeft(false);
         setMaking(false);
         // Back to the first view, where the new token is on top; it stays on screen whatever comes next.
         rows.reset();
         rows.keep((r.body as Issued).credential.name);
         await load();
+      } else if (r.status === 409) {
+        setTakenOnServer(name);
+        setNameLeft(true);
+        nameRef.current?.focus();
       } else {
         setFormError(errorText(r));
       }
@@ -229,7 +274,7 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
               data-testid="token-new"
               aria-expanded={making}
               aria-controls="token-new-panel"
-              onClick={() => setMaking(!making)}
+              onClick={() => (making ? closeForm() : setMaking(true))}
             >
               <PlusIcon width={14} height={14} />
               New access token
@@ -302,45 +347,85 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
       )}
 
       {making && (
-        <FormPanel title="New access token" id="token-new-panel" closeLabel="Close the new access token form" onClose={() => setMaking(false)}>
-          <form className="form-grid" onSubmit={submit} data-testid="token-form">
+        <FormPanel title="New access token" id="token-new-panel" closeLabel="Close the new access token form" onClose={closeForm}>
+          <form className="form-grid" onSubmit={submit} noValidate data-testid="token-form">
             <label className="field">
               Name
               <input
+                ref={nameRef}
                 data-testid="token-name"
                 value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, name: e.target.value });
+                  setTakenOnServer(null);
+                }}
+                onBlur={() => setNameLeft(true)}
                 placeholder="reports-app"
                 required
+                maxLength={40}
                 autoComplete="off"
+                spellCheck={false}
                 autoFocus
+                aria-invalid={show.name ? true : undefined}
+                aria-describedby="token-name-help"
               />
+              {show.name ? (
+                <small id="token-name-help" className="error" data-testid="token-name-error">
+                  {problems.name}
+                </small>
+              ) : (
+                <small id="token-name-help">
+                  {name ? (
+                    <>
+                      Client ID <code>cred-{name}</code>
+                    </>
+                  ) : (
+                    "Lowercase letters, digits and -; it becomes the client ID."
+                  )}
+                </small>
+              )}
             </label>
             <label className="field span-2">
-              What it is for
+              What it is for (optional)
               <input
                 data-testid="token-description"
                 value={form.description}
+                maxLength={200}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
                 placeholder="Nightly report job of team A"
               />
             </label>
-            <fieldset className="field span-all choices" data-testid="token-services">
+            <fieldset className="field span-all choices" data-testid="token-services" aria-describedby="token-services-help">
               <legend>Apps it may call</legend>
               {services.length === 0 && <small>No published apps yet.</small>}
-              <div className="choice-list">
+              <div className="choice-list app-choices">
                 {services.map((s) => (
-                  <label key={s.name} className="choice">
-                    <input type="checkbox" data-testid={`token-service-${s.name}`} checked={form.services.includes(s.name)} onChange={() => toggle(s.name)} />
-                    <span className="mono-name">{s.name}</span>
+                  <label key={s.name} className="choice app-choice">
+                    <input
+                      type="checkbox"
+                      data-testid={`token-service-${s.name}`}
+                      checked={form.services.includes(s.name)}
+                      onChange={() => toggle(s.name)}
+                      aria-invalid={show.services ? true : undefined}
+                    />
+                    <span className="min0">
+                      <span className="mono-name">{s.name}</span>
+                      {s.description && <small>{s.description}</small>}
+                    </span>
                   </label>
                 ))}
               </div>
-              <small>Only apps you may call yourself{isAdmin ? " (admins: any)" : ""}.</small>
+              {show.services ? (
+                <small id="token-services-help" className="error" data-testid="token-services-error">
+                  {problems.services}
+                </small>
+              ) : (
+                <small id="token-services-help">Only apps you may call yourself{isAdmin ? " (admins: any)" : ""}.</small>
+              )}
             </fieldset>
             <label className="field">
               Ends
-              <select data-testid="token-days" value={form.days} onChange={(e) => setForm({ ...form, days: e.target.value })}>
+              <select data-testid="token-days" value={form.days} onChange={(e) => setForm({ ...form, days: e.target.value })} aria-describedby="token-days-help">
                 {[7, 30, 90, 180, 365].map((d) => (
                   <option key={d} value={d}>
                     in {d} days
@@ -348,11 +433,18 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
                 ))}
                 <option value="0">never (until revoked)</option>
               </select>
-              {form.days === "0" && <small className="warn-text">Works until someone revokes it. Prefer an end date for programs that run unattended.</small>}
+              {form.days === "0" ? (
+                <small id="token-days-help" className="warn-text">
+                  Works until someone revokes it. Prefer an end date for programs that run unattended.
+                </small>
+              ) : (
+                <small id="token-days-help">On {new Date(Date.now() + Number(form.days) * 86_400_000).toLocaleDateString(undefined, { dateStyle: "medium" })}</small>
+              )}
             </label>
             <label className="field span-2">
               Requests per minute
               <input
+                ref={rpmRef}
                 className="token-rpm"
                 type="number"
                 inputMode="numeric"
@@ -364,22 +456,29 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
                 data-testid="token-rpm"
                 value={form.rpm}
                 onChange={(e) => setForm({ ...form, rpm: e.target.value })}
+                aria-invalid={show.rpm ? true : undefined}
+                aria-describedby="token-rpm-help"
               />
               <datalist id="token-rpm-picks">
                 {RPM.map((r) => (
                   <option key={r} value={r} />
                 ))}
               </datalist>
-              <small>0 to {MAX_RPM.toLocaleString()}; 0 = no limit of its own. Counted over all its apps; over it, the gateway answers 429. Each app's own limit still applies.</small>
+              {show.rpm ? (
+                <small id="token-rpm-help" className="error" data-testid="token-rpm-error">
+                  {problems.rpm}
+                </small>
+              ) : (
+                <small id="token-rpm-help">Across all its apps; 0 = no limit of its own. Each app's own limit still applies.</small>
+              )}
             </label>
             <div className="form-actions span-all">
-              <button className="btn btn-primary" type="submit" disabled={sending || form.services.length === 0} data-testid="token-submit">
-                Create access token
+              <button className="btn btn-primary" type="submit" disabled={sending} data-testid="token-submit">
+                {sending ? "Creating…" : "Create access token"}
               </button>
-              <button className="btn btn-quiet" type="button" onClick={() => setMaking(false)}>
+              <button className="btn btn-quiet" type="button" onClick={closeForm}>
                 Cancel
               </button>
-              {form.services.length === 0 && !formError && <small className="muted">Choose at least one app.</small>}
               {formError && (
                 <span className="error" role="alert" data-testid="token-error">
                   {formError}

@@ -170,6 +170,10 @@ a { color: var(--accent-text); text-underline-offset: 2px; }
 .field input:disabled, .field select:disabled, .field textarea:disabled { opacity: 0.6; background: var(--surface-2); }
 .field input[type="checkbox"], .field input[type="radio"] { height: auto; padding: 0; accent-color: var(--accent); }
 .field small { font-size: var(--text-xs); font-weight: var(--weight-normal); color: var(--subtle); overflow-wrap: anywhere; }
+.field small.error { color: var(--bad); }
+.field small.warn-text { color: var(--busy); }
+/* A field with a problem: a red border (and its message under it), the focus ring stays. */
+.field input[aria-invalid="true"]:not([type="checkbox"]), .field select[aria-invalid="true"], .field textarea[aria-invalid="true"] { border-color: var(--bad); }
 
 /* forms in a card: three columns, collapsing to one on phones */
 .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3) var(--space-4); }
