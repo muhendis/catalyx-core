@@ -5,21 +5,21 @@ Catalyx, and reach them through the platform's existing entry points. It runs in
 documented before the next. This page holds the analysis of step 1, the dependency list, the blockers and
 the decisions they need, and the progress of every step.
 
-Status 2026-12-18: **step 1 (analysis) written; waiting for the cluster check and the owner's decisions.**
-Nothing is installed and no code for hosting exists yet.
+Status 2026-12-18: **step 1 done, decisions accepted (D74 to D81); step 3, the deployment core, in progress.**
+The cluster part of step 1 waits for the output of `core/scripts/hosting-preflight.sh`.
 
 ## Progress
 
 | Step | What | State |
 | --- | --- | --- |
-| 1 | Existing platform analysis | This page; the cluster part waits for `core/scripts/hosting-preflight.sh` |
-| 2 | Serving infrastructure (Knative, KServe) | Waits for decisions H1, H2 |
-| 3 | Deployment management core (API) | Waits for H1, H3, H4 |
-| 4 | App hosting: REST, gRPC, MCP, A2A | Waits for step 3 and H5 |
+| 1 | Existing platform analysis | Done; the cluster's answers wait for `core/scripts/hosting-preflight.sh` |
+| 2 | Serving infrastructure | No Knative (D75); KServe is installed; the apps' rights and policies: `catalyx-hosting.yaml` |
+| 3 | Deployment management core (API) | In progress: [design](#step-3-the-deployment-core) |
+| 4 | App hosting: REST, gRPC, MCP, A2A | After step 3; gRPC inside the cluster first (D79) |
 | 5 | App hosting lifecycle | After step 4 |
-| 6 | Classical ML hosting (KServe `InferenceService`) | Waits for H6; the infrastructure is installed |
-| 7 | LLM infrastructure (`LLMInferenceService`, llm-d) | **Blocked on this cluster**, see H7 |
-| 8 | LLM hosting | As step 7, or the alternative in H7 |
+| 6 | Classical ML hosting (KServe `InferenceService`) | After step 5; published through the gateway (D80) |
+| 7 | LLM infrastructure | vLLM on KServe (D81); `LLMInferenceService` and llm-d blocked on this cluster |
+| 8 | LLM hosting | vLLM `InferenceService`, registered in LiteLLM (D81) |
 | 9 | Model hosting lifecycle | After steps 6 and 8 |
 | 10 | Monitoring and security | Partly in place (observability add-on, audit log); extended per step |
 | 11 | OpenShift validation | At the end of every step on the test cluster, in full at the end |
@@ -59,10 +59,10 @@ GPUs on one node; KServe 0.15 from Kubeflow 1.10.2; a Helm release `llmisvc-crd`
 | LiteLLM MCP and A2A registry | The LiteLLM release in use (v1.113.5) must offer MCP servers and A2A agents in its API | To verify against v1.113.5 | Checked in steps 4.3 and 4.4 |
 | GPU metrics | NVIDIA's DCGM exporter (GPU Operator) | In the preflight | Step 10; never a second exporter (todo.md) |
 
-## Proposed decisions (waiting for the owner)
+## Decisions
 
-Each proposal is the secure, Kubernetes-native answer that works on this cluster without upgrading it or
-changing what others share. Once accepted, each becomes a row in [decisions.md](decisions.md).
+Proposed as H1 to H8 and accepted by the owner on 2026-12-18; each is a row in [decisions.md](decisions.md):
+H1 = D75, H2 = D76, H3 = D77, H4 = D78, H5 = D79, H6 = D80, H7 = D81, H8 = D74.
 
 - **H1. Apps run as standard Kubernetes objects first, Knative later and optional.** A hosted app is a
   Deployment, a Service and a HorizontalPodAutoscaler, the way KServe runs models in Standard mode (D56).
@@ -99,6 +99,49 @@ changing what others share. Once accepted, each becomes a row in [decisions.md](
 - **H8. The plan's environment lines follow the repository's decisions.** There is no K3s development cluster
   (D68): the OpenShift test cluster is the only one, and K3s runs only in throwaway containers for the
   automated checks. The namespace is `ai-platform-poc` (from `CATALYX_NAMESPACE`, D69), not `ai-platfom-poc`.
+
+## Step 3: the deployment core
+
+One module of the API, `core/api/src/hosting/`, beside the workspaces it builds on (teams, their members and
+plans, the database `catalyx`, the reconciler). On with chart value `hosting.enabled`, which needs
+`workspaces.enabled`.
+
+**An app** belongs to a team workspace and runs in `<ns>-apps-<team>`. Its name is unique on the platform
+(2 to 30 characters, lowercase letters, digits and `-`), because it is also its gateway path
+`/gateway/<name>/`. Its protocol (`http`, `grpc`, `mcp`, `a2a`) is fixed when it is made.
+
+**A revision** is one version of its spec, kept in the database: image, container port, CPU and memory
+(requests and limits), GPUs, the replicas (minimum and maximum; above the minimum an autoscaler on CPU),
+plain environment variables and the names of secret ones. A change makes a new revision; a rollback makes a
+new revision from an earlier one's spec. Secret values never enter the database: they are written into the
+app's Secret `<app>-env` and never read back.
+
+**The objects** (in `<ns>-apps-<team>`, written by `catalyx-api` with server-side apply): Deployment `<app>`
+(non-root, no privilege escalation, every capability dropped, the default seccomp profile, no service
+account token), Service `<app>` (port 80 to the container port; HTTP/2 for gRPC), HorizontalPodAutoscaler
+`<app>` when the maximum is above the minimum, Secret `<app>-env`. The Deployment carries the revision
+number, so a rollout follows each change.
+
+**The state** is read from Kubernetes, never stored: deploying, running, degraded (fewer ready replicas than
+wanted), failed (with the reason: the image cannot be pulled, the container keeps crashing, the quota is
+full, the rollout timed out) or stopped.
+
+**The gateway**: making an app publishes it (D76), pending until an admin approves it; deleting the app
+removes the service with it.
+
+**Who may do what**: from the team's members, as the reconciler keeps them from Keycloak: leads and members
+make and change apps and their secrets, leads delete them, viewers read; Catalyx admins everything.
+Each change is in the audit log (`catalyx::audit` and the database's audit table).
+
+| Endpoint | What |
+| --- | --- |
+| `GET /api/v1/apps` | The apps of the caller's teams (an admin: all), with their state |
+| `POST /api/v1/apps` | Make an app: its team, name, protocol and the first spec |
+| `GET /api/v1/apps/{name}` | One app: its spec, revisions, state, pods and recent events |
+| `PUT /api/v1/apps/{name}` | A new spec: a new revision, rolled out |
+| `POST /api/v1/apps/{name}/rollback` | Roll out an earlier revision's spec as a new revision |
+| `PUT`, `DELETE /api/v1/apps/{name}/secrets/{key}` | Set or remove a secret value (write-only) |
+| `DELETE /api/v1/apps/{name}` | Delete the app: its objects and its gateway service |
 
 ## Run the cluster check
 
