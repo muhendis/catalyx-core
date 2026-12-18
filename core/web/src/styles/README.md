@@ -35,11 +35,12 @@ empty states (`.kind-icon` sets 15 itself). Product logos: `SystemLogo`, `ToolLo
   Gap between a screen's blocks: `--space-4` (`.stack`); inside a card: `--space-3`.
 - Radii: `--radius-xs` 4 (tags, code), `--radius-sm` 6 (buttons, inputs), `--radius` 8 (cards, tables),
   `--radius-lg` 12 (dialogs, the Home task box), `--radius-full`.
-- Type: `--text-2xs` 10.5 (uppercase labels), `--text-xs` 11.5, `--text-sm` 12.5 (secondary),
+- Type: `--text-2xs` 10.5 (badges), `--text-xs` 11.5, `--text-sm` 12.5 (secondary),
   `--text-base` 13.5 (the app), `--text-md` 14.5 (card/section titles), `--text-lg` 16 (key figures),
   `--text-xl` 21 (page title), `--text-2xl` 26 (the Home greeting only; nothing else is larger). `--weight-normal|medium|semibold`,
   `--leading-tight|--leading`, `--font-sans`, `--font-mono`. `1rem` is 14px; prefer the tokens.
-- Controls: `--control-sm` 28, `--control` 32, `--control-lg` 38 (heights).
+- Controls: `--control-sm` 28, `--control` 32, `--control-lg` 38 (heights); on touch screens
+  (`pointer: coarse`) 36, 40, 44, and menu and picker rows 40.
 - Layout: `--sidebar-w` 224, `--topbar-h` 48, `--content-max` 1200 (centred), `--page-pad` 24 (16 on phones).
 - Elevation: `--shadow-xs`, `--shadow` (barely there), `--shadow-hover`, `--shadow-pop` (menus, toasts),
   `--focus-ring` (box-shadow of a focused control), `--ease` (transition time).
@@ -112,11 +113,11 @@ simply shown (no "show 3 more"). Below these a short list stays a plain table.
 - Forms: `label.field` (label above, 32px control, `small` = hint), `.form-grid` (3 columns; `.span-2`,
   `.span-all`), `.form-actions`, `fieldset.choices` > `.choice-list` > `label.choice`, `.cell-select`;
   outside a field: `.input`, `.select`, `.textarea`.
-- Tables: `.tbl-wrap` > `table.tbl` (36px rows, uppercase heads); `.cell-main`, `.cell-action`,
+- Tables: `.tbl-wrap` > `table.tbl` (36px rows, sentence-case heads); `.cell-main`, `.cell-action`,
   `.row-actions`, `.tbl-empty`, `tr.detail`, `.tbl-select` + `tr.selected`, `.tbl-inner`; `.tbl-scroll`,
   `.tbl-cards`, `.clip`, `.th-sort`, `.list-bar`, `.list-title`, `.list-foot`, `.no-matches`, `.soon`.
 - Text: `.muted`, `.subtle`, `.small`, `.error`, `.warn-text`, `.mono`, `.mono-name`, `.num`, `.nowrap`,
-  `.truncate`, `.sr-only`; `h4` is the small uppercase label.
+  `.truncate`, `.sr-only`; `h4` is the small label (sentence case, like every label).
 - Marks: `.pill.ok|.bad`, `.state.state-<tone>`, `.state-pill`, `.tag`, `.chip`, `.count`, `.pv-tag`,
   `.kind-icon`, `.dot`, `.meter`, `.usage`.
 - Blocks: `.card` (`.card-head`, `.card-title`, `.card-actions`, `.card-body`, `.card-foot`,

@@ -5,7 +5,7 @@
 /* ------------------------------------------------------------------ platform overview
    What waits for an admin comes first: one framed list, a row per matter, its action at the end. */
 .ov-attention { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.ov-attention-title { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 0 14px; font-size: var(--text-2xs); font-weight: var(--weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--subtle); border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.ov-attention-title { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 0 14px; font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
 .ov-attention-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; font-size: var(--text-2xs); letter-spacing: 0; color: var(--busy); background: var(--busy-soft); border-radius: var(--radius-full); font-variant-numeric: tabular-nums; }
 .ov-item { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; padding: 9px 14px; }
 .ov-item + .ov-item { border-top: 1px solid var(--border); }
@@ -91,7 +91,7 @@
 .cw-detail-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .cw-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin: 0; }
 .cw-facts div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.cw-facts dt { font-size: var(--text-2xs); font-weight: var(--weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--subtle); }
+.cw-facts dt { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); }
 .cw-facts dd { margin: 0; font-size: var(--text-base); overflow-wrap: anywhere; }
 .cw-facts dd code { white-space: normal; }
 .cw-detail-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: var(--space-3); align-items: start; }

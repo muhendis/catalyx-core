@@ -2,7 +2,7 @@
 // /config.json, the API, the gateway and /ca.crt are all faked here with page.route, with the sample data
 // of ui-local-mocks.ts. Signs in as a developer, an admin and a person without a role, opens every sidebar
 // item it finds in the page (and the tabs, pickers and expandable parts inside each screen), and saves
-// full-page screenshots: desktop light, desktop dark, phone light. With UI_SCENARIO=many the fakes answer
+// full-page screenshots: desktop light, desktop dark, phone light (as a touch screen). With UI_SCENARIO=many the fakes answer
 // with a real install's size (ui-local-mocks.ts) and the files are named many-…; the sidebar is then also
 // shot in a short window, to see it scroll with the user card in place.
 //
@@ -11,7 +11,7 @@
 //
 // It finds its way by data-testid, aria-pressed/aria-expanded and roles only, never by CSS classes, so a
 // restyle does not break it and a new screen is picked up on its own.
-import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
+import { expect, test, type BrowserContext, type CDPSession, type Page, type Route } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { AUTHORITY, CA_CRT, ENVIRONMENT, NAMESPACE, NOW, ORIGIN_ID, PEOPLE, SCENARIO, apiMock, gatewayMock, type RoleName } from "./ui-local-mocks";
 
@@ -244,6 +244,7 @@ async function setTheme(page: Page, theme: "light" | "dark", viaToggle: boolean)
 async function shoot(page: Page, w: Walk, name: string, overlay = false) {
   for (const v of VARIANTS) {
     await page.setViewportSize(v.viewport);
+    await touch(page, v.size === "phone");
     await setTheme(page, v.theme, !overlay && v.size === "desktop");
     await page.waitForTimeout(60);
     if (v.size === "phone") {
@@ -263,7 +264,17 @@ async function shoot(page: Page, w: Walk, name: string, overlay = false) {
     w.shots++;
   }
   await page.setViewportSize(DESKTOP);
+  await touch(page, false);
   await setTheme(page, "light", !overlay);
+}
+
+/** A phone is a touch screen: `(pointer: coarse)` matches there, so the phone shots show the touch sizes. */
+const sessions = new WeakMap<Page, CDPSession>();
+async function touch(page: Page, on: boolean) {
+  // One session per page, kept open: Chromium drops a session's emulation when it detaches.
+  let cdp = sessions.get(page);
+  if (!cdp) sessions.set(page, (cdp = await page.context().newCDPSession(page)));
+  await cdp.send("Emulation.setTouchEmulationEnabled", on ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
 }
 
 /** A step that depends on today's markup: when its parts are not there, the walk notes it and goes on. */
@@ -493,12 +504,35 @@ for (const role of ROLES) {
       w.screen = "console";
       await toggle.click();
       await settle(page, w);
+      expect(new URL(page.url()).hash, "a console screen's address is under #/console").toMatch(/^#\/console(\/|$)/);
       const consoleItems = (await sidebar(page, w, consoleExtras)).filter((id) => !appItems.includes(id));
       expect(consoleItems.length, "the admin console's sidebar has items of its own").toBeGreaterThan(0);
       w.screen = "console";
       await toggle.click();
     } else {
       await expect(toggle).toHaveCount(0);
+    }
+
+    // Every screen has an address: back returns to the screen before, and a reload (tokens are kept in memory,
+    // so it signs in again) comes back to the same screen with the same tab title.
+    if (appItems.length > 1) {
+      w.screen = "addresses";
+      await page.getByTestId(appItems[1]).first().click();
+      await settle(page, w);
+      const first = new URL(page.url()).hash;
+      const title = await page.title();
+      await page.getByTestId(appItems[0]).first().click();
+      await settle(page, w);
+      expect(new URL(page.url()).hash, "another screen has another address").not.toBe(first);
+      await page.goBack();
+      await expect.poll(() => new URL(page.url()).hash, { message: "back returns to the screen before" }).toBe(first);
+      await expect(page).toHaveTitle(title);
+      await page.reload();
+      await page.getByTestId("sign-in").click();
+      await expect(page.getByTestId("username")).toHaveText(person.username);
+      expect(new URL(page.url()).hash, "a reload signs in again and returns to the same screen").toBe(first);
+      await expect(page).toHaveTitle(title);
+      await settle(page, w);
     }
 
     // The user menu, open, over the first screen.

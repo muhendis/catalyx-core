@@ -524,3 +524,9 @@ th.cw-num .th-sort { flex-direction: row-reverse; }
   .kv dt { padding-bottom: 0; border-bottom: none; font-size: var(--text-sm); }
   .kv dd { padding-top: 0; }
 }
+
+/* Touch screens: picker rows and the search clear button a finger can hit. */
+@media (pointer: coarse) {
+  .picker-item { min-height: 40px; }
+  .search-clear { width: 32px; height: 32px; }
+}

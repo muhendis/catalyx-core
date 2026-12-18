@@ -107,6 +107,11 @@ the realm JSON and the live realm; test a fresh import in a throwaway local Keyc
   the bundled font and the tokens below win over its advice on choosing palettes and typefaces. Use its
   rules on layout, hierarchy, copy, empty states and the "generated look" tells. Wide screens are used
   for content (a side column, a list beside its detail), never left as empty margins.
+- UX and React craft: also load `ux-design` (flows, forms, errors, latency, accessibility, the heuristic
+  review) and `react-ui-design` (components, states, the review checklist). Their *In Catalyx Core*
+  sections at the end override their generic advice (no Tailwind or new libraries, our tokens and font).
+  When asked to make the UI "better", start with a heuristic review: findings ranked by severity, fix
+  the worst first, then screenshots.
 - Look: the Vodafone palette through the CSS variables only, both themes (stone greys by day, charcoal by
   night, never pure white or black), the landing page always dark and one screen. Nothing from the internet:
   the font is bundled, icons are inline SVG, no external images, never redraw the Vodafone logo (D37).

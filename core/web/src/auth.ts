@@ -41,12 +41,20 @@ export function createUserManager(cfg: RuntimeConfig): UserManager {
   });
 }
 
+/** Start the sign-in, remembering the screen's address (#/…) so the callback returns to it. */
+export function signIn(mgr: UserManager): Promise<void> {
+  const here = window.location.hash;
+  return mgr.signinRedirect(/^#\/[a-z/-]*$/.test(here) ? { state: here } : undefined);
+}
+
 /** Finish the redirect from Keycloak if the URL carries `code` and `state`. */
 export async function completeSignIn(mgr: UserManager): Promise<User | null> {
   const params = new URLSearchParams(window.location.search);
   if (params.has("code") && params.has("state")) {
     const user = await mgr.signinRedirectCallback();
-    window.history.replaceState({}, document.title, "/");
+    // Back to the screen the sign-in started from (its #/… address, carried in the OIDC state).
+    const back = typeof user.state === "string" && /^#\/[a-z/-]*$/.test(user.state) ? user.state : "";
+    window.history.replaceState({}, document.title, `/${back}`);
     return user;
   }
   if (params.has("error")) {

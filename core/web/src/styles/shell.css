@@ -24,10 +24,8 @@
 
 .sidebar nav { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .nav-label {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   color: var(--subtle);
   padding: var(--space-3) var(--space-2) var(--space-1);
 }
@@ -161,7 +159,7 @@ a.nav-item { text-decoration: none; }
 .menu-profile .chips { margin-top: 6px; }
 .menu-name { font-weight: var(--weight-semibold); font-size: var(--text-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-sep { height: 1px; margin: var(--space-1) calc(-1 * var(--space-1)); background: var(--border); }
-.menu-label { font-size: var(--text-2xs); font-weight: var(--weight-semibold); letter-spacing: 0.07em; text-transform: uppercase; color: var(--subtle); padding: 6px var(--space-2) 2px; }
+.menu-label { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--subtle); padding: 6px var(--space-2) 2px; }
 .menu-item {
   display: flex;
   align-items: center;
@@ -287,4 +285,9 @@ a.nav-item { text-decoration: none; }
 /* the active item's red bar belongs to the vertical sidebar only */
 @media (max-width: 760px) {
   .nav-item.active::before { display: none; }
+}
+
+/* Touch screens: menu rows a finger can hit (the control sizes grow in tokens.css). */
+@media (pointer: coarse) {
+  .nav-item, .menu-item { min-height: 40px; }
 }

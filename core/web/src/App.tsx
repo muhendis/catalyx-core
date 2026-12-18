@@ -5,6 +5,7 @@ import {
   ROLE_DEVELOPER,
   completeSignIn,
   createUserManager,
+  signIn,
   keycloakAccountUrl,
   keycloakAdminUrl,
   loadConfig,
@@ -100,7 +101,7 @@ export function App() {
     );
   }
   if (!user || user.expired) {
-    return <Landing onSignIn={() => mgr.signinRedirect()} />;
+    return <Landing onSignIn={() => signIn(mgr)} />;
   }
   return <Shell cfg={cfg} mgr={mgr} user={user} />;
 }
@@ -410,6 +411,30 @@ const TITLES: Record<View, string> = {
 /** The admin console's screens: reached with the Console button, admins only (D40). */
 const CONSOLE: View[] = ["admin", "wsadmin", "agents", "software", "hardware", "systems"];
 
+/** Each screen's address (#/…), so back, refresh and a shared link open the same screen. */
+const PATHS: Record<View, string> = {
+  home: "home",
+  chats: "chats",
+  approvals: "approvals",
+  workspaces: "workspaces",
+  deploys: "deploys",
+  tokens: "access-tokens",
+  playground: "playground",
+  status: "systems",
+  admin: "console",
+  wsadmin: "console/workspaces",
+  agents: "console/agents",
+  software: "console/software",
+  hardware: "console/hardware",
+  systems: "console/systems",
+};
+/** The screen of an address; the console's only for admins, anything else is Home. */
+function viewOf(hash: string, isAdmin: boolean): View {
+  const path = hash.replace(/^#\/?/, "");
+  const v = (Object.keys(PATHS) as View[]).find((k) => PATHS[k] === path);
+  return v && (isAdmin || !CONSOLE.includes(v)) ? v : "home";
+}
+
 /** Views wired to the API today; every other view shows sample data. */
 const LIVE: View[] = ["workspaces", "tokens", "playground", "status", "admin", "wsadmin", "systems"];
 
@@ -420,22 +445,37 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
   const hasAccess = isDev || isAdmin;
   const username = user.profile.preferred_username ?? user.profile.sub;
 
-  const [view, setView] = useState<View>("home");
+  const [view, setView] = useState<View>(() => viewOf(window.location.hash, isAdmin));
   // The last screen of each area, so the Console button returns to where the user was.
-  const [lastApp, setLastApp] = useState<View>("home");
-  const [lastConsole, setLastConsole] = useState<View>("admin");
+  const [lastApp, setLastApp] = useState<View>(() => (CONSOLE.includes(view) ? "home" : view));
+  const [lastConsole, setLastConsole] = useState<View>(() => (CONSOLE.includes(view) ? view : "admin"));
   const inConsole = isAdmin && CONSOLE.includes(view);
   const [drafts, setDrafts] = useState<Chat[]>([]);
   const [chatId, setChatId] = useState(CHATS[0].id);
   const [focusKey, setFocusKey] = useState(0);
 
-  const go = (v: View) => {
+  const showView = (v: View) => {
     if (CONSOLE.includes(v)) setLastConsole(v);
     else setLastApp(v);
     setView(v);
     setWsTab(undefined);
     window.scrollTo(0, 0);
   };
+  const go = (v: View) => {
+    if (window.location.hash !== `#/${PATHS[v]}`) window.history.pushState(null, "", `#/${PATHS[v]}`);
+    showView(v);
+  };
+  // Back and forward, and an address typed or pasted while signed in.
+  useEffect(() => {
+    const onMove = () => showView(viewOf(window.location.hash, isAdmin));
+    window.addEventListener("popstate", onMove);
+    return () => window.removeEventListener("popstate", onMove);
+  }, [isAdmin]);
+  // The address names the screen from the start; the tab title too.
+  useEffect(() => {
+    if (window.location.hash !== `#/${PATHS[view]}`) window.history.replaceState(null, "", `#/${PATHS[view]}`);
+    document.title = view === "home" ? "Catalyx" : `${TITLES[view]} – Catalyx${CONSOLE.includes(view) ? " console" : ""}`;
+  }, [view]);
   // A row of the Platform overview leads to the Systems page or to Workspaces → Awaiting deletion.
   const [wsTab, setWsTab] = useState<ConsoleTab | undefined>(undefined);
   const openFromOverview = (target: OverviewTarget) => {

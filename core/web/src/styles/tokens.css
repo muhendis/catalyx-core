@@ -62,7 +62,7 @@
   /* --- type --- */
   --font-sans: "Vodafone Rg", Vodafone, "Inter Variable", Inter, Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --text-2xs: 10.5px;       /* uppercase labels */
+  --text-2xs: 10.5px;       /* badges */
   --text-xs: 11.5px;        /* tags, counts, table heads */
   --text-sm: 12.5px;        /* secondary text, hints, small buttons */
   --text-base: 13.5px;      /* the app's text */
@@ -96,6 +96,16 @@
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 
   --ease: 0.14s ease;
+}
+
+/* Touch screens: controls a finger can hit (WCAG 2.5.8 asks 24px; 40px is the comfortable size).
+   Mouse users keep the dense sizes. */
+@media (pointer: coarse) {
+  :root {
+    --control-sm: 36px;
+    --control: 40px;
+    --control-lg: 44px;
+  }
 }
 
 :root[data-theme="dark"] {
