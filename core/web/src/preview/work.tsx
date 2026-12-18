@@ -17,10 +17,22 @@ export function Approvals({ canApprove, onChat }: { canApprove: boolean; onChat:
       />
       <PreviewNote />
 
+      <div className="approvals-layout">
+        <nav className="approval-queue" aria-label="Waiting for a decision" data-testid="approval-queue">
+          <h2 className="queue-title">
+            Waiting <span className="count">1</span>
+          </h2>
+          <button type="button" className="queue-item active" aria-current="true" data-testid="approval-queue-churn">
+            <span className="queue-item-title">{APPROVAL.title}</span>
+            <span className="queue-item-sub">{APPROVAL.requestedBy}, {APPROVAL.waiting}</span>
+            <StateDot tone="busy">Awaiting approval</StateDot>
+          </button>
+          <p className="queue-empty">Decided changes move to the chat that asked for them.</p>
+        </nav>
+
       <article className="approval">
         <header className="approval-top">
           <div className="min0">
-            <h4>Approval 1 of 1</h4>
             <h2>{APPROVAL.title}</h2>
           </div>
           <StatePill tone="busy">Awaiting approval</StatePill>
@@ -74,6 +86,7 @@ export function Approvals({ canApprove, onChat }: { canApprove: boolean; onChat:
           </button>
         </div>
       </article>
+      </div>
     </section>
   );
 }

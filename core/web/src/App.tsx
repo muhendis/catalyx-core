@@ -615,6 +615,8 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
               focusKey={focusKey}
               onStart={startChat}
               onApprovals={() => go("approvals")}
+              chats={[...drafts, ...CHATS]}
+              onOpenChat={openChat}
             >
               <HomeGlance user={user} onOpen={go} />
             </Home>

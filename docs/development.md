@@ -143,6 +143,7 @@ Two things the tests rely on:
 | The Vodafone logo is never redrawn; the Catalyx mark is our own. The official logo file goes in as an asset when we have it | Brand rules |
 | The landing page fits one screen on a desktop (no scrolling); smaller screens flow naturally | The first screen says everything: what Catalyx does and where to sign in |
 | A screen without a backend is a preview: its sample data lives in [`core/web/src/preview/data.ts`](../core/web/src/preview/data.ts), it shows `PreviewNote`, its actions are `PreviewButton`s (a click only shows a note that nothing changed), and the top bar tags it *Preview*. When a screen gets its backend, drop all three and add the view to `LIVE` in `App.tsx` | Sample rows must never pass for real deployments (D38) |
+| Design work follows the `frontend-design` skill (`.claude/skills/frontend-design`) within the brand rules above: a short plan first, then the code, then screenshots in light, dark and phone (`ui-local.sh`). Wide screens get content (a side column, a list beside its detail), not empty margins | One method for every screen, so new screens look like they belong; the brand rules stay the brief |
 | Keep the `data-testid` attributes when changing the markup | The browser tests find elements by them |
 | Showing or hiding something by role is display only | The API checks every role again |
 

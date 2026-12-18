@@ -12,7 +12,10 @@ export function Home(props: {
   focusKey: number;
   onStart: (text: string) => void;
   onApprovals: () => void;
-  /** Live content under the task box (home-glance.tsx); the rest of Home is a preview. */
+  /** The latest chats, newest first; a row opens its chat. */
+  chats: Chat[];
+  onOpenChat: (id: string) => void;
+  /** Live content in the side column (home-glance.tsx); the rest of Home is a preview. */
   children?: ReactNode;
 }) {
   const [text, setText] = useState("");
@@ -36,58 +39,84 @@ export function Home(props: {
 
   return (
     <section className="home" data-testid="home">
-      <div className="home-head">
-        <p className="home-hello">{props.greeting}</p>
-        <h1>What shall we get done today?</h1>
+      <div className="home-main">
+        <div className="home-head">
+          <p className="home-hello">{props.greeting}</p>
+          <h1>What shall we get done today?</h1>
+        </div>
+
+        <form className="composer" onSubmit={submit}>
+          <textarea
+            ref={input}
+            rows={3}
+            value={text}
+            data-testid="home-composer"
+            aria-label="Tell Catalyx what you want to do"
+            placeholder="Tell Catalyx what you want to do: open a workspace, publish a model, ship to prod…"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) submit(e);
+            }}
+          />
+          <div className="composer-bar">
+            <span className="muted small">
+              <kbd>Enter</kbd> to start, <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line
+            </span>
+            <button className="btn btn-primary btn-sm" data-testid="home-start" disabled={!text.trim()}>
+              Start
+              <ArrowRightIcon width={14} height={14} />
+            </button>
+          </div>
+        </form>
+
+        <div className="quick-row" role="group" aria-label="Suggestions">
+          {QUICK_ACTIONS.map((q, i) => (
+            <button key={q.title} type="button" className="quick" title={q.sub} onClick={() => prefill(q.prompt)}>
+              {QUICK_ICONS[i]}
+              {q.title}
+            </button>
+          ))}
+        </div>
+
+        {props.chats.length > 0 && (
+          <div className="home-block" data-testid="home-recent">
+            <h2 className="home-block-title">Recent chats</h2>
+            <ul className="recent">
+              {props.chats.slice(0, 4).map((c) => (
+                <li key={c.id}>
+                  <button type="button" className="recent-item" onClick={() => props.onOpenChat(c.id)} data-testid={`home-chat-${c.id}`}>
+                    <span className="recent-title">{c.title}</span>
+                    <span className="recent-progress">{c.progress}</span>
+                    <StateDot tone={c.tone}>{c.state}</StateDot>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <PreviewNote>Starting a task opens a sample chat. Chat is not connected yet, so nothing is started.</PreviewNote>
       </div>
 
-      <form className="composer" onSubmit={submit}>
-        <textarea
-          ref={input}
-          rows={3}
-          value={text}
-          data-testid="home-composer"
-          aria-label="Tell Catalyx what you want to do"
-          placeholder="Tell Catalyx what you want to do: open a workspace, publish a model, ship to prod…"
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) submit(e);
-          }}
-        />
-        <div className="composer-bar">
-          <span className="muted small">
-            <kbd>Enter</kbd> to start · <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line
-          </span>
-          <button className="btn btn-primary btn-sm" data-testid="home-start" disabled={!text.trim()}>
-            Start
-            <ArrowRightIcon width={14} height={14} />
+      <aside className="home-rail" aria-label="For you">
+        <div className="home-block">
+          <h2 className="home-block-title">Waiting for you</h2>
+          <button className="banner banner-busy waiting" onClick={props.onApprovals} data-testid="home-approval-banner">
+            <AlertIcon />
+            <span className="min0">
+              <b>1 change is waiting for approval.</b>{" "}
+              {props.canApprove ? "churn-model-v3 to prod, pull request #42." : "churn-model-v3 to prod: you will be told when it is decided."}
+            </span>
+            <ArrowRightIcon className="waiting-go" width={15} height={15} />
           </button>
         </div>
-      </form>
-
-      <div className="quick-row" role="group" aria-label="Suggestions">
-        {QUICK_ACTIONS.map((q, i) => (
-          <button key={q.title} type="button" className="quick" title={q.sub} onClick={() => prefill(q.prompt)}>
-            {QUICK_ICONS[i]}
-            {q.title}
-          </button>
-        ))}
-      </div>
-
-      <button className="banner banner-busy" onClick={props.onApprovals} data-testid="home-approval-banner">
-        <AlertIcon />
-        <span className="min0">
-          <b>1 change is waiting for approval.</b>{" "}
-          {props.canApprove ? "churn-model-v3 to prod, pull request #42." : "churn-model-v3 to prod: you will be told when it is decided."}
-        </span>
-        <span className="banner-link">
-          Open <ArrowRightIcon width={15} height={15} />
-        </span>
-      </button>
-
-      <PreviewNote>Starting a task opens a sample chat. Chat is not connected yet, so nothing is started.</PreviewNote>
-
-      {props.children}
+        {props.children && (
+          <div className="home-block">
+            <h2 className="home-block-title">Your platform</h2>
+            {props.children}
+          </div>
+        )}
+      </aside>
     </section>
   );
 }

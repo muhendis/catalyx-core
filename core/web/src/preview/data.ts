@@ -205,6 +205,8 @@ export const QUICK_ACTIONS = [
 
 export const APPROVAL = {
   title: "Ship churn-model-v3 to prod?",
+  requestedBy: "churn-tahmini developer",
+  waiting: "waiting 2 hours",
   text: "Pull request #42 merges feature/churn-v3 into main. v3 replaces churn model v2. After the merge the rollout starts at 10% of traffic, and the agent rolls back on its own if anything goes wrong.",
   tiles: [
     ["PR #42", "feature/churn-v3 → main"],

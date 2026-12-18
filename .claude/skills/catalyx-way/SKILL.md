@@ -100,6 +100,13 @@ the realm JSON and the live realm; test a fresh import in a throwaway local Keyc
 
 ### The web UI
 
+- Design: for any change people see (a new screen, a layout, "it looks empty or ugly"), load the
+  `frontend-design` skill (`.claude/skills/frontend-design`, Anthropic's, Apache 2.0) and follow its two
+  passes: a short plan (layout as an ASCII sketch, what fills the width and why), reviewed against the
+  brief, then the code, then screenshots and a self-critique. The brief here is fixed: the Vodafone palette,
+  the bundled font and the tokens below win over its advice on choosing palettes and typefaces. Use its
+  rules on layout, hierarchy, copy, empty states and the "generated look" tells. Wide screens are used
+  for content (a side column, a list beside its detail), never left as empty margins.
 - Look: the Vodafone palette through the CSS variables only, both themes (stone greys by day, charcoal by
   night, never pure white or black), the landing page always dark and one screen. Nothing from the internet:
   the font is bundled, icons are inline SVG, no external images, never redraw the Vodafone logo (D37).
