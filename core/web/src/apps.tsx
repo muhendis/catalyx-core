@@ -1,0 +1,1239 @@
+// Apps (D75 to D78, docs/hosting.md): a team's REST APIs, MCP servers and A2A agents, run from the team's
+// own image in its apps namespace and reached only through the gateway once an admin approves them. Each
+// change is a new version; an older version can be rolled out again. The list is #/apps, one app is
+// #/apps/<name>, so back, refresh and a shared link open the same place.
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import type { User } from "oidc-client-ts";
+import {
+  bytesText,
+  callApi,
+  cpuText,
+  errorText,
+  quantity,
+  sendApi,
+  type AppDetail,
+  type AppProtocol,
+  type AppSpec,
+  type AppStateName,
+  type AppTeam,
+  type HostedApp,
+} from "./api";
+import { CopyButton } from "./credentials";
+import { AlertIcon, ArrowRightIcon, BotIcon, CodeIcon, PlugIcon, PlusIcon, RefreshIcon, RoutesIcon, WindowIcon } from "./icons";
+import { Banner, EmptyState, FormPanel, ListBar, ListFoot, NoMatches, PageHead, Section, SortTh, StateDot, StatePill, Tag, by, rowToggle, useList, type ListFilter, type Tone } from "./ui";
+import { when } from "./workspaces";
+
+// ------------------------------------------------------------------ words and marks
+
+export const PROTOCOLS: Record<AppProtocol, { label: string; noun: string; icon: ReactNode; hint: string }> = {
+  http: { label: "REST / HTTP", noun: "HTTP API", icon: <CodeIcon />, hint: "Any HTTP/1.1 API: REST, JSON, a web hook" },
+  mcp: { label: "MCP server", noun: "MCP server", icon: <PlugIcon />, hint: "Tools for AI assistants, over Streamable HTTP" },
+  a2a: { label: "A2A agent", noun: "A2A agent", icon: <BotIcon />, hint: "An agent other agents call (Agent2Agent)" },
+  grpc: { label: "gRPC", noun: "gRPC service", icon: <RoutesIcon />, hint: "Not offered yet: its gateway route comes next" },
+};
+
+const STATE: Record<AppStateName, [Tone, string]> = {
+  running: ["ok", "Running"],
+  deploying: ["busy", "Deploying"],
+  degraded: ["busy", "Partly running"],
+  failed: ["bad", "Failed"],
+  missing: ["bad", "Missing"],
+  stopped: ["idle", "Stopped"],
+  unknown: ["idle", "Unknown"],
+};
+/** Apps in the order of who needs a look: failed, on their way, running, stopped. */
+const RANK: Record<AppStateName, number> = { failed: 0, missing: 0, degraded: 1, deploying: 1, unknown: 2, running: 3, stopped: 4 };
+
+function AppStatus({ app }: { app: HostedApp }) {
+  const [tone, label] = STATE[app.status.state] ?? ["idle", app.status.state];
+  const counts = app.status.wanted > 0 && app.status.state !== "running" ? ` ${app.status.ready}/${app.status.wanted}` : "";
+  return (
+    <div className="nb-status">
+      <StateDot tone={tone}>
+        {label}
+        {counts && <span className="muted">{counts}</span>}
+      </StateDot>
+      {app.status.reason && (
+        <small className="clip" title={app.status.reason}>
+          {app.status.reason}
+        </small>
+      )}
+    </div>
+  );
+}
+
+const GATEWAY: Record<HostedApp["gateway"]["status"], [Tone, string]> = {
+  approved: ["ok", "Live"],
+  pending: ["busy", "Waiting for approval"],
+  missing: ["bad", "Not published"],
+};
+
+/** The tag of an image (after its last `:`), or its digest's start. */
+export function imageTag(image: string | null | undefined): string {
+  if (!image) return "—";
+  const at = image.indexOf("@");
+  if (at >= 0) return image.slice(at + 1, at + 20);
+  const slash = image.lastIndexOf("/");
+  const colon = image.lastIndexOf(":");
+  return colon > slash ? image.slice(colon + 1) : "latest";
+}
+/** The image's name without its registry: `churn-api:v3`. */
+const imageShort = (image: string | null | undefined) => (image ? image.slice(image.lastIndexOf("/") + 1) : "—");
+
+function sizeText(s: AppSpec): string {
+  const parts = [cpuText(quantity(s.cpu)), bytesText(quantity(s.memory))];
+  if (s.gpu > 0) parts.push(`${s.gpu} GPU`);
+  return parts.join(", ");
+}
+function replicasText(s: AppSpec): string {
+  if (s.minReplicas === 0) return "Stopped (0)";
+  if (s.maxReplicas > s.minReplicas) return `${s.minReplicas} to ${s.maxReplicas}, by CPU at ${s.targetCpu}%`;
+  return `${s.minReplicas}`;
+}
+
+const mayChange = (role: string | undefined) => role === "lead" || role === "member" || role === "admin";
+const mayDelete = (role: string | undefined) => role === "lead" || role === "admin";
+
+// ------------------------------------------------------------------ the screen
+
+/** The app named in the address (#/apps/<name>), or null for the list. */
+function fromHash(): string | null {
+  const m = window.location.hash.match(/^#\/apps\/([^/?#]+)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+type AppFilter = "all" | "running" | "look" | "stopped";
+type AppSort = "name" | "state" | "team" | "updated";
+const FILTERS: ListFilter<HostedApp, AppFilter>[] = [
+  { value: "all", label: "All", test: () => true },
+  { value: "running", label: "Running", test: (a) => a.status.state === "running" || a.status.state === "deploying" },
+  { value: "look", label: "Needs a look", test: (a) => RANK[a.status.state] <= 1 && a.status.state !== "deploying", warn: true, hideEmpty: true },
+  { value: "stopped", label: "Stopped", test: (a) => a.status.state === "stopped", hideEmpty: true },
+];
+const ORDER = by.all<HostedApp>(by.num((a) => RANK[a.status.state] ?? 5), by.text((a) => a.name));
+const SORTS: Record<AppSort, (a: HostedApp, b: HostedApp) => number> = {
+  name: by.text((a) => a.name),
+  state: by.num((a) => RANK[a.status.state] ?? 5),
+  team: by.text((a) => a.team),
+  updated: by.date((a) => a.updatedAt),
+};
+
+/** Live: GET /api/v1/apps, the apps of the caller's teams (an admin: all), and those teams. */
+export function Apps({ user }: { user: User }) {
+  const [apps, setApps] = useState<HostedApp[] | null>(null);
+  const [teams, setTeams] = useState<AppTeam[]>([]);
+  const [off, setOff] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [making, setMaking] = useState(false);
+  const [open, setOpen] = useState<string | null>(fromHash);
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    try {
+      const r = await callApi("/api/v1/apps", user.access_token);
+      if (r.status === 200) {
+        const b = r.body as { apps: HostedApp[]; teams: AppTeam[] };
+        setApps(b.apps);
+        setTeams(b.teams);
+        setOff(null);
+        setError(null);
+      } else if (r.status === 404 || r.status === 503) {
+        setOff(errorText(r));
+      } else {
+        setError(errorText(r));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [user]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  // Back and forward between the list and an app.
+  useEffect(() => {
+    const onMove = () => setOpen(fromHash());
+    window.addEventListener("popstate", onMove);
+    return () => window.removeEventListener("popstate", onMove);
+  }, []);
+  const show = (name: string | null) => {
+    const hash = name ? `#/apps/${encodeURIComponent(name)}` : "#/apps";
+    if (window.location.hash !== hash) window.history.pushState(null, "", hash);
+    setOpen(name);
+    window.scrollTo(0, 0);
+  };
+
+  // While an app deploys, look again every few seconds.
+  const moving = apps?.some((a) => a.status.state === "deploying");
+  useEffect(() => {
+    if (!moving || open) return;
+    const t = window.setTimeout(load, 5000);
+    return () => window.clearTimeout(t);
+  }, [moving, apps, load, open]);
+
+  const makers = teams.filter((t) => mayChange(t.role) && t.state === "ready");
+  const rows = useList<HostedApp, AppFilter, AppSort>(apps, {
+    key: (a) => a.name,
+    text: (a) => [a.name, a.team, a.description, a.image, PROTOCOLS[a.protocol]?.noun, STATE[a.status.state]?.[1]],
+    filters: FILTERS,
+    order: ORDER,
+    sorts: SORTS,
+  });
+
+  if (open) {
+    return (
+      <section className="stack" data-testid="apps">
+        <AppView key={open} user={user} name={open} teams={teams} onBack={() => show(null)} onGone={() => { show(null); load(); }} />
+      </section>
+    );
+  }
+
+  const live = apps?.filter((a) => a.status.state === "running").length ?? 0;
+  return (
+    <section className="stack" data-testid="apps">
+      <PageHead
+        title="Apps"
+        text="Your teams' APIs, MCP servers and agents, run from your own image. Each is reached through the gateway once an admin approves it."
+        actions={
+          apps && makers.length > 0 ? (
+            <button className="btn btn-primary btn-sm" data-testid="app-new" aria-expanded={making} aria-controls="app-new-panel" onClick={() => setMaking(!making)}>
+              <PlusIcon width={14} height={14} />
+              New app
+            </button>
+          ) : undefined
+        }
+      />
+      {off && (
+        <EmptyState
+          testId="apps-off"
+          title="Apps are not available"
+          icon={<WindowIcon />}
+          actions={
+            <button className="btn btn-ghost btn-sm" onClick={load}>
+              <RefreshIcon width={14} height={14} />
+              Try again
+            </button>
+          }
+        >
+          {off}
+        </EmptyState>
+      )}
+      {error && (
+        <p className="error" role="alert" data-testid="apps-error">
+          {error}
+        </p>
+      )}
+
+      {making && makers.length > 0 && (
+        <FormPanel title="New app" id="app-new-panel" closeLabel="Close the new app form" onClose={() => setMaking(false)} testId="app-new-panel">
+          <AppForm
+            user={user}
+            teams={makers}
+            onDone={(name) => {
+              setMaking(false);
+              load();
+              show(name);
+            }}
+            onCancel={() => setMaking(false)}
+          />
+        </FormPanel>
+      )}
+
+      {apps && (
+        <section className="section">
+          <ListBar
+            list={rows}
+            search="Find an app, team or image"
+            searchTestId="app-search"
+            filterLabel="Apps"
+            end={
+              <button className="btn btn-ghost btn-sm" onClick={load} disabled={busy} data-testid="apps-refresh">
+                <RefreshIcon width={14} height={14} className={busy ? "spin" : undefined} />
+                Refresh
+              </button>
+            }
+          >
+            <div className="list-title">
+              <h2 className="section-title">Apps</h2>
+              <span className="count" data-testid="apps-count">
+                {apps.length === 0 ? "none" : `${apps.length}, ${live} running`}
+              </span>
+            </div>
+          </ListBar>
+          {teams.length > 0 && makers.length === 0 && (
+            <p className="muted small" data-testid="apps-readonly">
+              You may look at your teams' apps; a team lead can make you a member to deploy your own.
+            </p>
+          )}
+          <div className="tbl-wrap tbl-scroll">
+            <table className="tbl tbl-cards tbl-apps" data-testid="apps-table">
+              <thead>
+                <tr>
+                  <SortTh list={rows} by="name">App</SortTh>
+                  <SortTh list={rows} by="state">Status</SortTh>
+                  <th>Version</th>
+                  <th>Gateway</th>
+                  <SortTh list={rows} by="updated">Changed</SortTh>
+                  <th className="cell-action">
+                    <span className="sr-only">Open</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {apps.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="tbl-empty">
+                      <EmptyState
+                        inline
+                        title="No apps yet."
+                        icon={<WindowIcon />}
+                        actions={
+                          makers.length > 0 && !making ? (
+                            <button className="btn btn-ghost btn-sm" data-testid="app-empty-action" onClick={() => setMaking(true)}>
+                              <PlusIcon width={14} height={14} />
+                              Deploy the first one
+                            </button>
+                          ) : undefined
+                        }
+                      >
+                        {teams.length === 0
+                          ? "Apps belong to a team. Once you are in a team workspace, you can deploy its apps here."
+                          : "An app runs your container image: an HTTP API, an MCP server or an agent. You get its address on the gateway."}
+                      </EmptyState>
+                    </td>
+                  </tr>
+                )}
+                <NoMatches list={rows} noun="apps" colSpan={6} />
+                {rows.rows.map((a) => {
+                  const p = PROTOCOLS[a.protocol];
+                  const [gwTone, gwText] = GATEWAY[a.gateway.status];
+                  return (
+                    <tr key={a.name} className="row-click" onClick={rowToggle} data-testid={`app-row-${a.name}`}>
+                      <td className="c-name">
+                        <div className="cell-main">
+                          <span className={`kind-icon${a.status.state === "running" ? " kind-on" : ""}`}>{p?.icon}</span>
+                          <div className="min0">
+                            <b className="clip" title={a.name}>
+                              {a.name}
+                            </b>
+                            <small className="clip" title={a.description ?? undefined}>
+                              {p?.noun} · {a.team}
+                            </small>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="c-status" data-testid={`app-status-${a.name}`}>
+                        <AppStatus app={a} />
+                      </td>
+                      <td className="c-meta nowrap" data-label="Version" title={a.image ?? undefined}>
+                        v{a.revision}
+                        {imageTag(a.image) !== `v${a.revision}` && <span className="muted"> · {imageTag(a.image)}</span>}
+                      </td>
+                      <td className="c-meta nowrap" data-label="Gateway">
+                        <StateDot tone={gwTone}>{gwText}</StateDot>
+                      </td>
+                      <td className="c-meta nowrap" data-label="Changed">
+                        {when(a.updatedAt)}
+                      </td>
+                      <td className="c-actions cell-action">
+                        <button className="btn btn-ghost btn-sm" data-row-toggle data-testid={`app-open-${a.name}`} onClick={() => show(a.name)} aria-label={`Open ${a.name}`}>
+                          Open
+                          <ArrowRightIcon width={14} height={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <ListFoot list={rows} noun="apps" />
+        </section>
+      )}
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ one app
+
+function AppView(props: { user: User; name: string; teams: AppTeam[]; onBack: () => void; onGone: () => void }) {
+  const { user, name } = props;
+  const [app, setApp] = useState<AppDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const base = `/api/v1/apps/${encodeURIComponent(name)}`;
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    try {
+      const r = await callApi(base, user.access_token);
+      if (r.status === 200) {
+        setApp(r.body as AppDetail);
+        setError(null);
+      } else setError(errorText(r));
+    } finally {
+      setBusy(false);
+    }
+  }, [base, user]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const moving = app?.status.state === "deploying";
+  useEffect(() => {
+    if (!moving) return;
+    const t = window.setTimeout(load, 5000);
+    return () => window.clearTimeout(t);
+  }, [moving, app, load]);
+
+  const team = props.teams.find((t) => t.name === app?.team);
+  const canChange = mayChange(app?.role);
+
+  const roll = async (spec: AppSpec, what: string, done: string) => {
+    setError(null);
+    setNote(null);
+    const r = await sendApi("PUT", base, user.access_token, { spec, note: what });
+    if (r.status === 200) setNote(done);
+    else setError(errorText(r));
+    await load();
+  };
+
+  if (!app) {
+    return (
+      <>
+        <button className="link-btn app-back" onClick={props.onBack} data-testid="app-back">
+          ← All apps
+        </button>
+        {error ? (
+          <EmptyState testId="app-missing" title={`${name} cannot be shown`} icon={<WindowIcon />}>
+            {error}
+          </EmptyState>
+        ) : (
+          <p className="muted">Loading…</p>
+        )}
+      </>
+    );
+  }
+
+  const spec = app.spec;
+  const p = PROTOCOLS[app.protocol];
+  const [tone, label] = STATE[app.status.state] ?? ["idle", app.status.state];
+  const address = `${window.location.origin}${app.gateway.path}`;
+  // Start again with the last minimum above 0, so a stop and a start bring back what ran.
+  const lastMin = app.revisions.find((r) => r.spec.minReplicas > 0)?.spec.minReplicas ?? 1;
+  const stopped = spec?.minReplicas === 0;
+
+  return (
+    <div className="stack" data-testid={`app-${app.name}`}>
+      <button className="link-btn app-back" onClick={props.onBack} data-testid="app-back">
+        ← All apps
+      </button>
+      <PageHead
+        title={app.name}
+        text={
+          <>
+            {p?.noun} of team <b>{team?.displayName ?? app.team}</b>
+            {app.description ? ` · ${app.description}` : ""}
+          </>
+        }
+        actions={
+          <>
+            <StatePill tone={tone}>{label}</StatePill>
+            <button className="btn btn-ghost btn-sm" onClick={load} disabled={busy} data-testid="app-refresh">
+              <RefreshIcon width={14} height={14} className={busy ? "spin" : undefined} />
+              Refresh
+            </button>
+            {canChange && spec && (
+              <button
+                className="btn btn-ghost btn-sm"
+                data-testid={stopped ? "app-start" : "app-stop"}
+                onClick={() =>
+                  stopped
+                    ? roll({ ...spec, minReplicas: lastMin, maxReplicas: Math.max(spec.maxReplicas, lastMin) }, "started", "Starting. It is running again in a minute.")
+                    : roll({ ...spec, minReplicas: 0 }, "stopped", "Stopped. Its settings stay; Start brings it back.")
+                }
+              >
+                {stopped ? "Start" : "Stop"}
+              </button>
+            )}
+            {canChange && spec && (
+              <button className="btn btn-primary btn-sm" data-testid="app-change" aria-expanded={changing} aria-controls="app-change-panel" onClick={() => setChanging(!changing)}>
+                Change
+              </button>
+            )}
+          </>
+        }
+      />
+
+      {app.status.state !== "running" && app.status.state !== "stopped" && app.status.reason && (
+        <Banner tone={tone} icon={<AlertIcon />} testId="app-reason">
+          <b>{label}:</b> {app.status.reason}
+        </Banner>
+      )}
+      {app.gateway.status === "pending" && (
+        <Banner tone="busy" testId="app-gateway-pending">
+          <b>Waiting for an admin's approval.</b> Until then the gateway has no route to it; inside the cluster it already runs.
+        </Banner>
+      )}
+      {app.gateway.status === "missing" && (
+        <Banner tone="bad" testId="app-gateway-missing">
+          <b>Not published.</b> Its gateway service was removed; delete the app and make it again to publish it.
+        </Banner>
+      )}
+      {note && (
+        <Banner tone="ok" testId="app-note">
+          {note}
+        </Banner>
+      )}
+      {error && (
+        <p className="error" role="alert" data-testid="app-error">
+          {error}
+        </p>
+      )}
+
+      {changing && spec && team && (
+        <FormPanel title={`Change ${app.name}`} text={`Saved as version ${app.revision + 1} and rolled out; version ${app.revision} stays to roll back to.`} id="app-change-panel" closeLabel="Close the change form" onClose={() => setChanging(false)} testId="app-change-panel">
+          <AppForm
+            user={user}
+            teams={[team]}
+            app={app}
+            onDone={() => {
+              setChanging(false);
+              setNote("Saved. The new version rolls out now.");
+              load();
+            }}
+            onCancel={() => setChanging(false)}
+          />
+        </FormPanel>
+      )}
+
+      {spec && (
+        <div className="ws-summary" data-testid="app-facts">
+          <dl className="ws-facts app-facts">
+            <div>
+              <dt>Address</dt>
+              <dd className="app-address">
+                <code className="clip" title={address}>
+                  {app.gateway.path}
+                </code>
+                {app.gateway.status === "approved" && <CopyButton text={address} testId="app-copy-address" />}
+              </dd>
+            </div>
+            <div>
+              <dt>Image</dt>
+              <dd>
+                <code className="clip" title={spec.image}>
+                  {imageShort(spec.image)}
+                </code>
+              </dd>
+            </div>
+            <div>
+              <dt>Each replica</dt>
+              <dd>{sizeText(spec)}</dd>
+            </div>
+            <div>
+              <dt>Replicas</dt>
+              <dd data-testid="app-replicas">
+                {replicasText(spec)}
+                {!stopped && (
+                  <small className="muted">
+                    {" "}
+                    · {app.status.ready} of {app.status.wanted} ready
+                  </small>
+                )}
+              </dd>
+            </div>
+          </dl>
+          {app.gateway.status === "approved" && (
+            <div className="ws-use-row app-call">
+              <h4>Call it</h4>
+              <p className="muted small min0">
+                With an access token that includes <b>{app.name}</b> (Access tokens): <code>Authorization: Bearer &lt;token&gt;</code> on{" "}
+                <code>{address}</code>
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      <Pods app={app} />
+      <Versions app={app} canChange={canChange} onRollback={async (n) => {
+        setError(null);
+        setNote(null);
+        const r = await sendApi("POST", `${base}/rollback`, user.access_token, { revision: n });
+        if (r.status === 200) setNote(`Version ${n} rolls out again, as version ${app.revision + 1}.`);
+        else setError(errorText(r));
+        await load();
+      }} />
+      {spec && <Secrets user={user} app={app} spec={spec} canChange={canChange} />}
+      <Events app={app} />
+
+      {mayDelete(app.role) && (
+        <Section title="Delete this app" text="Its pods, Service and gateway route go at once; its versions stay in the audit trail. This cannot be undone." testId="app-danger">
+          <div>
+            <button
+              className="btn btn-ghost btn-sm danger"
+              data-testid="app-delete"
+              onClick={async () => {
+                if (!window.confirm(`Delete the app ${app.name}? Callers get no answer from ${app.gateway.path} any more. This cannot be undone.`)) return;
+                const r = await sendApi("DELETE", base, user.access_token);
+                if (r.status === 204) props.onGone();
+                else setError(errorText(r));
+              }}
+            >
+              Delete {app.name}
+            </button>
+          </div>
+        </Section>
+      )}
+      {!canChange && (
+        <p className="muted small" data-testid="app-readonly">
+          You may look at this app; its team's leads and members change it.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Pods({ app }: { app: AppDetail }) {
+  return (
+    <Section title="Replicas" text={app.pods.length === 0 ? undefined : "The pods that run it now; restarts and the reason when one does not run."} testId="app-pods">
+      {app.pods.length === 0 ? (
+        <p className="muted small">{app.status.state === "stopped" ? "None: the app is stopped." : "None yet."}</p>
+      ) : (
+        <div className="tbl-wrap">
+          <table className="tbl tbl-cards">
+            <thead>
+              <tr>
+                <th>Pod</th>
+                <th>State</th>
+                <th>Version</th>
+                <th>Restarts</th>
+                <th>Started</th>
+              </tr>
+            </thead>
+            <tbody>
+              {app.pods.map((p) => (
+                <tr key={p.name} data-testid={`app-pod-${p.name}`}>
+                  <td className="c-name">
+                    <code className="clip" title={p.name}>
+                      {p.name}
+                    </code>
+                  </td>
+                  <td className="c-status">
+                    <StateDot tone={p.ready ? "ok" : p.reason ? "bad" : "busy"}>{p.ready ? "Ready" : (p.reason ?? p.phase)}</StateDot>
+                  </td>
+                  <td className="c-meta nowrap" data-label="Version">
+                    {p.revision ? `v${p.revision}` : "—"}
+                  </td>
+                  <td className={`c-meta nowrap${p.restarts > 3 ? " warn-text" : ""}`} data-label="Restarts">
+                    {p.restarts}
+                  </td>
+                  <td className="c-meta nowrap" data-label="Started">
+                    {when(p.startedAt)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function Versions({ app, canChange, onRollback }: { app: AppDetail; canChange: boolean; onRollback: (n: number) => void }) {
+  return (
+    <Section title="Versions" text="Every change is a version. Rolling back rolls an earlier one out again, as a new version." testId="app-versions">
+      <div className="tbl-wrap">
+        <table className="tbl tbl-cards tbl-versions">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Image</th>
+              <th>What changed</th>
+              <th>By</th>
+              <th className="cell-action">
+                <span className="sr-only">Roll back</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {app.revisions.map((r) => (
+              <tr key={r.revision} data-testid={`app-version-${r.revision}`}>
+                <td className="c-name">
+                  <b>v{r.revision}</b> {r.revision === app.revision && <Tag>current</Tag>}
+                </td>
+                <td className="c-meta nowrap" data-label="Image" title={r.spec.image}>
+                  {imageShort(r.spec.image)}
+                </td>
+                <td className="c-meta" data-label="What changed">
+                  {r.note ?? <span className="muted">—</span>}
+                </td>
+                <td className="c-meta nowrap" data-label="By">
+                  {r.createdBy} <span className="muted">· {when(r.createdAt)}</span>
+                </td>
+                <td className="c-actions cell-action">
+                  {canChange && r.revision !== app.revision && (
+                    <button
+                      className="btn btn-quiet btn-sm"
+                      data-testid={`app-rollback-${r.revision}`}
+                      onClick={() => {
+                        if (window.confirm(`Roll ${app.name} back to version ${r.revision} (${imageShort(r.spec.image)})? It becomes version ${app.revision + 1}.`)) onRollback(r.revision);
+                      }}
+                    >
+                      Roll back
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Section>
+  );
+}
+
+function Secrets({ user, app, spec, canChange }: { user: User; app: AppDetail; spec: AppSpec; canChange: boolean }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [value, setValue] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const valueRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) valueRef.current?.focus();
+  }, [editing]);
+  const path = (k: string) => `/api/v1/apps/${encodeURIComponent(app.name)}/secrets/${encodeURIComponent(k)}`;
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    const r = await sendApi("PUT", path(editing), user.access_token, { value });
+    setMsg(r.status === 204 ? { ok: true, text: `${editing} is set. The app restarts to read it.` } : { ok: false, text: errorText(r) });
+    if (r.status === 204) {
+      setEditing(null);
+      setValue("");
+    }
+  };
+  return (
+    <Section
+      title="Secret values"
+      text="Passwords and keys the app reads as environment variables. Catalyx writes them into the app's Kubernetes Secret and never shows them again; set one anew to change it."
+      testId="app-secrets"
+    >
+      {spec.secretEnv.length === 0 ? (
+        <p className="muted small">None. Name them under Change → Environment, then set their values here.</p>
+      ) : (
+        <ul className="secret-list">
+          {spec.secretEnv.map((k) => (
+            <li key={k} data-testid={`app-secret-${k}`}>
+              <code>{k}</code>
+              {editing === k ? (
+                <form className="secret-form" onSubmit={save}>
+                  <label className="sr-only" htmlFor="app-secret-value">
+                    Value of {k}
+                  </label>
+                  <input
+                    id="app-secret-value"
+                    ref={valueRef}
+                    className="input"
+                    type="password"
+                    autoComplete="off"
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setEditing(null);
+                    }}
+                    data-testid="app-secret-value"
+                  />
+                  <button className="btn btn-primary btn-sm" type="submit" data-testid="app-secret-save">
+                    Save
+                  </button>
+                  <button className="btn btn-quiet btn-sm" type="button" onClick={() => setEditing(null)}>
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                canChange && (
+                  <span className="row-actions">
+                    <button className="btn btn-ghost btn-sm" data-testid={`app-secret-set-${k}`} onClick={() => { setEditing(k); setValue(""); setMsg(null); }}>
+                      Set value
+                    </button>
+                    <button
+                      className="btn btn-quiet btn-sm danger"
+                      data-testid={`app-secret-remove-${k}`}
+                      onClick={async () => {
+                        if (!window.confirm(`Remove the value of ${k}? The app restarts without it and may not start until it is set again.`)) return;
+                        const r = await sendApi("DELETE", path(k), user.access_token);
+                        setMsg(r.status === 204 ? { ok: true, text: `${k} is removed.` } : { ok: false, text: errorText(r) });
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </span>
+                )
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {msg && (
+        <p className={msg.ok ? "muted small" : "error"} role={msg.ok ? "status" : "alert"} data-testid="app-secret-msg">
+          {msg.text}
+        </p>
+      )}
+    </Section>
+  );
+}
+
+function Events({ app }: { app: AppDetail }) {
+  if (app.events.length === 0) return null;
+  return (
+    <Section title="Recent events" text="What Kubernetes reported about the app's rollout and pods, newest first." testId="app-events">
+      <ul className="event-list">
+        {app.events.map((e, i) => (
+          <li key={i} className={e.type === "Warning" ? "warn" : undefined}>
+            <span className="nowrap muted small">{when(e.at)}</span>
+            <span className="min0">
+              <b>{e.reason}</b> {e.message}
+              {e.count && e.count > 1 ? <span className="muted"> ×{e.count}</span> : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+// ------------------------------------------------------------------ the form: a new app, or a change
+
+const CPU = ["100m", "250m", "500m", "1", "2", "4", "8", "16"];
+const MEMORY = ["128Mi", "256Mi", "512Mi", "1Gi", "2Gi", "4Gi", "8Gi", "16Gi", "32Gi", "64Gi"];
+const MAX_REPLICAS = 20;
+type Field = "team" | "name" | "image" | "port" | "cpu" | "replicas" | "env" | "secrets" | "description";
+
+/** What is wrong with an app's name, in the API's rules (hosting/mod.rs check_app_name), or null. */
+export function appNameProblem(n: string): string | null {
+  if (!n) return "Give it a name.";
+  if (!/^[a-z0-9-]+$/.test(n)) return "Use lowercase letters, digits and - only.";
+  if (!/^[a-z]/.test(n)) return "Start with a letter.";
+  if (n.length < 2 || n.length > 30) return "2 to 30 characters.";
+  if (n.endsWith("-") || n.includes("--")) return "No - at the end, and no two in a row.";
+  if (n.startsWith("catalyx")) return "Names starting with catalyx are kept for the platform.";
+  return null;
+}
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
+
+/** KEY=value lines; blank lines and # comments are skipped. */
+export function parseEnv(text: string): { env: Record<string, string>; problem: string | null } {
+  const env: Record<string, string> = {};
+  for (const [i, raw] of text.split("\n").entries()) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    const k = eq < 0 ? line : line.slice(0, eq).trim();
+    if (eq < 0) return { env, problem: `Line ${i + 1}: write NAME=value.` };
+    if (!ENV_NAME.test(k)) return { env, problem: `Line ${i + 1}: ${k || "the name"} is not a variable name (letters, digits, _).` };
+    if (k in env) return { env, problem: `Line ${i + 1}: ${k} is set twice.` };
+    env[k] = line.slice(eq + 1).trim();
+  }
+  return { env, problem: null };
+}
+
+/** The field an API message is about: its messages start with the field ("image: …"). */
+function fieldOf(message: string): Field | null {
+  const head = message.split(":")[0].trim();
+  const map: Record<string, Field> = {
+    name: "name",
+    image: "image",
+    port: "port",
+    cpu: "cpu",
+    cpuLimit: "cpu",
+    memory: "cpu",
+    gpu: "cpu",
+    replicas: "replicas",
+    minReplicas: "replicas",
+    maxReplicas: "replicas",
+    targetCpu: "replicas",
+    env: "env",
+    "env, secretEnv": "env",
+    secretEnv: "secrets",
+    description: "description",
+    protocol: "name",
+  };
+  if (message.startsWith("one replica is larger")) return "cpu";
+  return map[head] ?? null;
+}
+
+function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone: (name: string) => void; onCancel: () => void }) {
+  const edit = props.app;
+  const s = edit?.spec;
+  const [form, setForm] = useState(() => ({
+    team: edit?.team ?? props.teams[0]?.name ?? "",
+    name: edit?.name ?? "",
+    protocol: (edit?.protocol ?? "http") as AppProtocol,
+    description: edit?.description ?? "",
+    image: s?.image ?? "",
+    port: String(s?.port ?? 8080),
+    cpu: s?.cpu ?? "250m",
+    memory: s?.memory ?? "256Mi",
+    gpu: String(s?.gpu ?? 0),
+    min: String(s?.minReplicas ?? 1),
+    max: String(s?.maxReplicas ?? 1),
+    env: s ? Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join("\n") : "",
+    secrets: s?.secretEnv.join(" ") ?? "",
+    note: "",
+  }));
+  const [tried, setTried] = useState(false);
+  const [server, setServer] = useState<{ field: Field | null; text: string } | null>(null);
+  const [sending, setSending] = useState(false);
+  const refs = useRef<Partial<Record<Field, HTMLElement | null>>>({});
+  const team = props.teams.find((t) => t.name === form.team) ?? props.teams[0];
+  const set = (k: keyof typeof form, v: string) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    setServer(null);
+  };
+
+  const cpus = useMemo(() => {
+    const max = quantity(team?.plan.cpu);
+    const list = CPU.filter((c) => quantity(c) <= max);
+    return list.includes(form.cpu) ? list : [...list, form.cpu];
+  }, [team, form.cpu]);
+  const mems = useMemo(() => {
+    const max = quantity(team?.plan.memory);
+    const list = MEMORY.filter((m) => quantity(m) <= max);
+    return list.includes(form.memory) ? list : [...list, form.memory];
+  }, [team, form.memory]);
+
+  const parsed = parseEnv(form.env);
+  const secretNames = form.secrets.split(/[\s,]+/).filter(Boolean);
+  const problems: Partial<Record<Field, string>> = {};
+  if (!edit) {
+    if (!team) problems.team = "Pick a team.";
+    const np = appNameProblem(form.name.trim());
+    if (np) problems.name = np;
+  }
+  const img = form.image.trim();
+  if (!img) problems.image = "Give the image to run.";
+  else if (/\s/.test(img)) problems.image = "An image name has no spaces.";
+  else if (team && !team.registries.some((r) => img.startsWith(r) && img.length > r.length)) problems.image = `It must come from ${team.registries.join(" or ")}`;
+  const port = Number(form.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) problems.port = "A port from 1 to 65535.";
+  const min = Number(form.min);
+  const max = Number(form.max);
+  if (!Number.isInteger(min) || min < 0 || min > MAX_REPLICAS) problems.replicas = `Minimum: 0 to ${MAX_REPLICAS}.`;
+  else if (!Number.isInteger(max) || max < 1 || max > MAX_REPLICAS) problems.replicas = `Maximum: 1 to ${MAX_REPLICAS}.`;
+  else if (max < min) problems.replicas = "The maximum is below the minimum.";
+  if (parsed.problem) problems.env = parsed.problem;
+  const badSecret = secretNames.find((k) => !ENV_NAME.test(k));
+  if (badSecret) problems.secrets = `${badSecret} is not a variable name (letters, digits, _).`;
+  else if (secretNames.some((k) => k in parsed.env)) problems.secrets = `${secretNames.find((k) => k in parsed.env)} is also a plain variable; keep it in one place.`;
+  else if (new Set(secretNames).size !== secretNames.length) problems.secrets = "A name is listed twice.";
+  if (form.description.length > 200) problems.description = "At most 200 characters.";
+
+  // A problem shows once the form was sent, or once the field has something in it.
+  const shown = (f: Field): string | undefined => {
+    if (server?.field === f) return server.text;
+    const p = problems[f];
+    if (!p) return undefined;
+    const typed = f === "name" ? form.name : f === "image" ? form.image : "x";
+    return tried || (typed !== "" && f !== "team") ? p : undefined;
+  };
+  const order: Field[] = ["team", "name", "image", "port", "cpu", "replicas", "env", "secrets", "description"];
+  const envOpen = !!(shown("env") || shown("secrets") || shown("port")) || !!edit;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    setServer(null);
+    const first = order.find((f) => problems[f]);
+    if (first) {
+      refs.current[first]?.focus();
+      return;
+    }
+    const spec: AppSpec = {
+      image: img,
+      port,
+      cpu: form.cpu,
+      memory: form.memory,
+      gpu: Number(form.gpu),
+      minReplicas: min,
+      maxReplicas: max,
+      targetCpu: s?.targetCpu ?? 70,
+      env: parsed.env,
+      secretEnv: secretNames,
+      ...(s?.cpuLimit ? { cpuLimit: s.cpuLimit } : {}),
+    };
+    setSending(true);
+    try {
+      const r = edit
+        ? await sendApi("PUT", `/api/v1/apps/${encodeURIComponent(edit.name)}`, props.user.access_token, { spec, note: form.note.trim() || undefined })
+        : await sendApi("POST", "/api/v1/apps", props.user.access_token, {
+            team: team!.name,
+            name: form.name.trim(),
+            protocol: form.protocol,
+            description: form.description.trim() || undefined,
+            spec,
+          });
+      if (r.status === 200 || r.status === 201) {
+        props.onDone(edit?.name ?? form.name.trim());
+        return;
+      }
+      const text = errorText(r);
+      const field = r.status === 409 && /exists/.test(text) ? "name" : fieldOf(text);
+      setServer({ field, text });
+      if (field) refs.current[field]?.focus();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const help = (f: Field, normal: ReactNode) => {
+    const p = shown(f);
+    return p ? (
+      <small id={`app-${f}-help`} className="error" data-testid={`app-${f}-error`}>
+        {p}
+      </small>
+    ) : (
+      <small id={`app-${f}-help`}>{normal}</small>
+    );
+  };
+  const inv = (f: Field) => (shown(f) ? true : undefined);
+  const name = form.name.trim();
+
+  return (
+    <form className="form-grid app-form" onSubmit={submit} noValidate data-testid="app-form">
+      {!edit && (
+        <>
+          <label className="field">
+            Team
+            <select
+              ref={(el) => {
+                refs.current.team = el;
+              }}
+              data-testid="app-team"
+              value={form.team}
+              onChange={(e) => set("team", e.target.value)}
+              aria-describedby="app-team-help"
+            >
+              {props.teams.map((t) => (
+                <option key={t.name} value={t.name}>
+                  {t.displayName}
+                </option>
+              ))}
+            </select>
+            {help("team", team ? `Runs in ${team.namespace}, within the plan's ${cpuText(quantity(team.plan.cpu))} and ${bytesText(quantity(team.plan.memory))}.` : "")}
+          </label>
+          <label className="field">
+            Name
+            <input
+              ref={(el) => {
+                refs.current.name = el;
+              }}
+              data-testid="app-name"
+              value={form.name}
+              onChange={(e) => set("name", e.target.value)}
+              placeholder="churn-api"
+              maxLength={30}
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              aria-invalid={inv("name")}
+              aria-describedby="app-name-help"
+            />
+            {help("name", name && !problems.name ? <>Its address: <code>/gateway/{name}/</code></> : "Lowercase letters, digits and -; it becomes the address.")}
+          </label>
+          <label className="field">
+            What it is for (optional)
+            <input
+              ref={(el) => {
+                refs.current.description = el;
+              }}
+              data-testid="app-description"
+              value={form.description}
+              maxLength={200}
+              onChange={(e) => set("description", e.target.value)}
+              placeholder="Churn score of a subscriber"
+              aria-invalid={inv("description")}
+            />
+          </label>
+          <fieldset className="field span-all choices" data-testid="app-protocol">
+            <legend>What it is</legend>
+            <div className="choice-list app-choices">
+              {(["http", "mcp", "a2a", "grpc"] as AppProtocol[]).map((k) => (
+                <label key={k} className={`choice app-choice${k === "grpc" ? " is-off" : ""}`}>
+                  <input type="radio" name="app-protocol" value={k} checked={form.protocol === k} disabled={k === "grpc"} onChange={() => set("protocol", k)} data-testid={`app-protocol-${k}`} />
+                  <span className="min0">
+                    <b>{PROTOCOLS[k].label}</b>
+                    <small>{PROTOCOLS[k].hint}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </>
+      )}
+      <label className="field span-2">
+        Image
+        <input
+          ref={(el) => {
+            refs.current.image = el;
+          }}
+          data-testid="app-image"
+          value={form.image}
+          onChange={(e) => set("image", e.target.value)}
+          placeholder={team ? `${team.registries[0]}${name || "my-app"}:v1` : ""}
+          autoComplete="off"
+          spellCheck={false}
+          autoFocus={!!edit}
+          aria-invalid={inv("image")}
+          aria-describedby="app-image-help"
+        />
+        {help(
+          "image",
+          team ? (
+            <>
+              From <code>{team.registries.join(" or ")}</code>. A fixed tag (v3) or a digest keeps each version exact.
+            </>
+          ) : (
+            ""
+          ),
+        )}
+      </label>
+      <label className="field">
+        Port
+        <input
+          ref={(el) => {
+            refs.current.port = el;
+          }}
+          data-testid="app-port"
+          inputMode="numeric"
+          value={form.port}
+          onChange={(e) => set("port", e.target.value.replace(/\D/g, ""))}
+          aria-invalid={inv("port")}
+          aria-describedby="app-port-help"
+        />
+        {help("port", "The port the container listens on.")}
+      </label>
+      <div className="field app-size">
+        <span id="app-size-label">Each replica</span>
+        <div className="app-size-row" role="group" aria-labelledby="app-size-label">
+          <select
+            ref={(el) => {
+              refs.current.cpu = el;
+            }}
+            aria-label="CPU"
+            data-testid="app-cpu"
+            value={form.cpu}
+            onChange={(e) => set("cpu", e.target.value)}
+            aria-invalid={inv("cpu")}
+          >
+            {cpus.map((c) => (
+              <option key={c} value={c}>
+                {cpuText(quantity(c))}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Memory" data-testid="app-memory" value={form.memory} onChange={(e) => set("memory", e.target.value)}>
+            {mems.map((m) => (
+              <option key={m} value={m}>
+                {bytesText(quantity(m))}
+              </option>
+            ))}
+          </select>
+          <select aria-label="GPU" data-testid="app-gpu" value={form.gpu} onChange={(e) => set("gpu", e.target.value)} disabled={(team?.plan.gpu ?? 0) === 0}>
+            {Array.from({ length: (team?.plan.gpu ?? 0) + 1 }, (_, i) => (
+              <option key={i} value={i}>
+                {i === 0 ? "No GPU" : `${i} GPU`}
+              </option>
+            ))}
+          </select>
+        </div>
+        {help("cpu", (team?.plan.gpu ?? 0) === 0 ? "CPU, memory; the team's plan has no GPU." : "CPU, memory and GPUs.")}
+      </div>
+      <div className="field">
+        <span id="app-replicas-label">Replicas</span>
+        <div className="app-size-row" role="group" aria-labelledby="app-replicas-label">
+          <input
+            ref={(el) => {
+              refs.current.replicas = el;
+            }}
+            aria-label="Minimum"
+            data-testid="app-min"
+            inputMode="numeric"
+            value={form.min}
+            onChange={(e) => set("min", e.target.value.replace(/\D/g, ""))}
+            aria-invalid={inv("replicas")}
+          />
+          <span className="muted small">to</span>
+          <input aria-label="Maximum" data-testid="app-max" inputMode="numeric" value={form.max} onChange={(e) => set("max", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("replicas")} />
+        </div>
+        {help("replicas", max > min && min >= 1 ? "Adds replicas when CPU use passes 70%." : "A maximum above the minimum scales on CPU; 0 stops it.")}
+      </div>
+      <details className="span-all app-more" open={envOpen}>
+        <summary>Environment</summary>
+        <div className="form-grid">
+          <label className="field span-2">
+            Variables
+            <textarea
+              ref={(el) => {
+                refs.current.env = el;
+              }}
+              data-testid="app-env"
+              rows={4}
+              value={form.env}
+              onChange={(e) => set("env", e.target.value)}
+              placeholder={"LOG_LEVEL=info\nMODEL_URL=http://..."}
+              spellCheck={false}
+              aria-invalid={inv("env")}
+              aria-describedby="app-env-help"
+            />
+            {help("env", "One NAME=value per line. Not for passwords: those are secret values.")}
+          </label>
+          <label className="field">
+            Secret values
+            <input
+              ref={(el) => {
+                refs.current.secrets = el;
+              }}
+              data-testid="app-secrets"
+              value={form.secrets}
+              onChange={(e) => set("secrets", e.target.value)}
+              placeholder="DB_PASSWORD API_KEY"
+              spellCheck={false}
+              autoComplete="off"
+              aria-invalid={inv("secrets")}
+              aria-describedby="app-secrets-help"
+            />
+            {help("secrets", edit ? "Their names; set the values under Secret values." : "Their names; you set the values once the app is made.")}
+          </label>
+        </div>
+      </details>
+      {edit && (
+        <label className="field span-all">
+          What changed (optional)
+          <input data-testid="app-note" value={form.note} maxLength={200} onChange={(e) => set("note", e.target.value)} placeholder="New model, more memory" />
+        </label>
+      )}
+      <div className="form-actions span-all">
+        <button className="btn btn-primary" type="submit" disabled={sending} data-testid="app-submit">
+          {sending ? (edit ? "Saving…" : "Deploying…") : edit ? "Save and roll out" : "Deploy app"}
+        </button>
+        <button className="btn btn-quiet" type="button" onClick={props.onCancel}>
+          Cancel
+        </button>
+        <small className="muted">
+          {edit
+            ? "A rollout replaces the replicas one by one; it waits until each new one is ready."
+            : "It runs in the team's namespace at once and is published on the gateway; an admin approves it before anyone outside the cluster can call it."}
+        </small>
+        {server && !server.field && (
+          <span className="error" role="alert" data-testid="app-form-error">
+            {server.text}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}

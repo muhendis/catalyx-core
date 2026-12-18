@@ -5,7 +5,8 @@ Catalyx, and reach them through the platform's existing entry points. It runs in
 documented before the next. This page holds the analysis of step 1, the dependency list, the blockers and
 the decisions they need, and the progress of every step.
 
-Status 2026-12-18: **step 1 done, decisions accepted (D74 to D81); step 3, the deployment core, in progress.**
+Status 2026-12-18: **step 1 done, decisions accepted (D74 to D82); step 3, the deployment core, built; step 4,
+the Apps screen, built.**
 The cluster part of step 1 waits for the output of `core/scripts/hosting-preflight.sh`.
 
 ## Progress
@@ -15,7 +16,7 @@ The cluster part of step 1 waits for the output of `core/scripts/hosting-preflig
 | 1 | Existing platform analysis | Done; the cluster's answers wait for `core/scripts/hosting-preflight.sh` |
 | 2 | Serving infrastructure | No Knative (D75); KServe is installed; the apps' rights and policies: `catalyx-hosting.yaml` |
 | 3 | Deployment management core (API) | Built and unit-tested (`core/api/src/hosting/`, chart value `hosting`); waits for its first run on the cluster ([turn it on](#turn-it-on)) |
-| 4 | App hosting: REST, gRPC, MCP, A2A | After step 3; gRPC inside the cluster first (D79) |
+| 4 | App hosting: REST, gRPC, MCP, A2A | 4.1 the **Apps** screen built ([below](#step-41-the-apps-screen)); 4.2 gRPC through the gateway, 4.3 MCP and 4.4 A2A checks next (D79) |
 | 5 | App hosting lifecycle | After step 4 |
 | 6 | Classical ML hosting (KServe `InferenceService`) | After step 5; published through the gateway (D80) |
 | 7 | LLM infrastructure | vLLM on KServe (D81); `LLMInferenceService` and llm-d blocked on this cluster |
@@ -135,7 +136,7 @@ Each change is in the audit log (`catalyx::audit` and the database's audit table
 
 | Endpoint | What |
 | --- | --- |
-| `GET /api/v1/apps` | The apps of the caller's teams (an admin: all), with their state |
+| `GET /api/v1/apps` | The apps of the caller's teams (an admin: all), with their state and current image, and those teams (role, apps namespace, allowed registries, plan) |
 | `POST /api/v1/apps` | Make an app: its team, name, protocol and the first spec |
 | `GET /api/v1/apps/{name}` | One app: its spec, revisions, state, pods and recent events |
 | `PUT /api/v1/apps/{name}` | A new spec: a new revision, rolled out |
@@ -177,6 +178,28 @@ the workspace.
 **Not yet:** gRPC apps are refused until their gateway route is built (step 4.2: a gRPC client cannot add the
 `/gateway/<app>/` prefix); apps keep no data (no volumes); a team cannot size apps apart from notebooks
 (the plan's totals apply to each).
+
+### Step 4.1: the Apps screen
+
+**Apps** under My work (`core/web/src/apps.tsx`) is what a developer sees of step 3; every action is one of
+its endpoints, and the API checks the role again:
+
+- **The list** (`GET /api/v1/apps`, which also gives the caller's teams with their role, apps namespace,
+  allowed registries and plan): each app's kind (REST/HTTP, MCP server, A2A agent), state from Kubernetes
+  with its reason, version and image tag, and whether the gateway serves it yet (*Waiting for approval* until
+  an admin approves it). Filters for what needs a look; it looks again every 5 s while an app deploys.
+- **New app** (team leads and members of a ready team): team, name (the address `/gateway/<name>/`), kind,
+  image (only from the team's registries), port, CPU, memory and GPUs within the plan, replicas (a maximum
+  above the minimum scales on CPU), environment variables and the names of secret values. Each field says
+  what is wrong before anything is sent, and the API's own refusals land at their field.
+- **One app** at `#/apps/<name>`: its address (copy it once approved), image, size and replicas; its pods
+  with restarts and why one does not run; recent events; versions with *Roll back*; secret values (*Set
+  value* writes the Secret, nothing is shown again); *Change* (a new version), *Stop* (no replicas, the
+  settings stay) and *Start*, and *Delete* for leads and admins. Viewers see the same without the actions.
+
+**Not yet:** the sample app hello cannot be deployed this way until an app can be given a start command (its
+binary is in the API image) and the apps namespaces can reach Keycloak's keys, which hello checks tokens
+with (a new NetworkPolicy contract); both are open in `docs/todo.md`.
 
 ### Turn it on
 

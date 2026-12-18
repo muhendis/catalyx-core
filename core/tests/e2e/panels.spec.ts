@@ -55,6 +55,11 @@ test("developer lands on Home, works in the app, and has no admin console", asyn
   await page.getByTestId("nav-workspace").click();
   await expect(page.getByTestId("workspaces")).toBeVisible();
   await expect(page.getByTestId("workspaces").getByTestId("preview-note")).toHaveCount(0);
+
+  // Apps is live (D75): its list, or why hosting is off in this install.
+  await page.getByTestId("nav-apps").click();
+  await expect(page.getByTestId("apps-table").or(page.getByTestId("apps-off"))).toBeVisible();
+  await expect(page.getByTestId("apps").getByTestId("preview-note")).toHaveCount(0);
 });
 
 test("admin works like a developer and switches to the admin console and back", async ({ page }) => {

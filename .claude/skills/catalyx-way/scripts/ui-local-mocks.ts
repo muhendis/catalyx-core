@@ -737,6 +737,148 @@ function many() {
   };
 }
 
+// ------------------------------------------------------------------ app hosting (core/api/src/hosting/api.rs)
+
+const appsNs = (team: string) => `${NAMESPACE}-apps-${team}`;
+const registry = (team: string) => `image-registry.openshift-image-registry.svc:5000/${appsNs(team)}/`;
+
+/** The caller's teams as /api/v1/apps lists them: the roles of myWorkspaces(), every state. */
+function appTeams(admin: boolean) {
+  const team = (name: string, displayName: string, role: string, o: Record<string, unknown> = {}) => ({
+    name,
+    displayName,
+    role: admin ? "admin" : role,
+    state: "ready",
+    namespace: appsNs(name),
+    registries: [registry(name)],
+    plan: { cpu: "8", memory: "32Gi", gpu: 0 },
+    ...o,
+  });
+  return [
+    team("fraud-ml", "Fraud ML", "lead", { plan: { cpu: "16", memory: "64Gi", gpu: 2 } }),
+    team("churn-analytics", "Churn Analytics", "viewer"),
+    team("contract-search", "Contract Search", "member", { state: "creating" }),
+  ];
+}
+
+type AppState = "running" | "deploying" | "degraded" | "failed" | "missing" | "stopped" | "unknown";
+const hosted = (name: string, team: string, o: { protocol?: string; description?: string | null; revision?: number; state?: AppState; reason?: string | null; ready?: number; wanted?: number; gateway?: string; changed?: number; by?: string } = {}) => {
+  const revision = o.revision ?? 1;
+  const state = o.state ?? "running";
+  const wanted = o.wanted ?? (state === "stopped" ? 0 : 1);
+  return {
+    name,
+    team,
+    namespace: appsNs(team),
+    protocol: o.protocol ?? "http",
+    description: o.description ?? null,
+    revision,
+    image: `${registry(team)}${name}:v${revision}`,
+    createdBy: o.by ?? "elif.kaya",
+    createdAt: ago(24 * 21),
+    updatedAt: ago(o.changed ?? 26),
+    status: { state, reason: o.reason ?? null, revision, ready: o.ready ?? (state === "running" ? wanted : 0), wanted },
+    gateway: { path: `/gateway/${name}/`, status: o.gateway ?? "approved" },
+  };
+};
+type Hosted = ReturnType<typeof hosted>;
+
+const APPS_FEW: Hosted[] = [
+  hosted("churn-scoring", "churn-analytics", { description: "Churn probability for a subscriber", revision: 4, wanted: 2, by: "zeynep.demir", changed: 50 }),
+  hosted("fraud-tools", "fraud-ml", { protocol: "mcp", description: "Payment lookups and fraud rules as tools for assistants", revision: 2, changed: 4 }),
+  hosted("dispute-agent", "fraud-ml", { protocol: "a2a", description: "Drafts the answer to a chargeback dispute", revision: 3, state: "deploying", reason: "Rolling out version 3: 1 of 2 new replicas ready", ready: 1, wanted: 2, gateway: "pending", changed: 0.1 }),
+  hosted("invoice-ocr", "fraud-ml", { description: "Reads invoice PDFs into fields", state: "failed", reason: "ImagePullBackOff: the image cannot be pulled (manifest unknown)", gateway: "pending", changed: 1.5, by: "can.yilmaz" }),
+  hosted("contract-qa", "churn-analytics", { protocol: "mcp", description: "Questions over the contract archive", revision: 2, state: "stopped", changed: 24 * 6 }),
+];
+
+/** A real install's size: 36 apps over the three teams, every state, long names. */
+function appsMany(): Hosted[] {
+  const r = seeded(20261219);
+  const WHAT = ["scoring", "search", "agent", "tools", "summarizer", "router", "classifier", "extractor", "assistant", "ranker"];
+  const OF = ["churn", "fraud", "invoice", "contract", "tariff", "roaming", "kyc", "call-centre", "network", "billing", "campaign", "retention"];
+  const out = [...APPS_FEW, hosted("customer-360-nightly-reconciliation-agent-eu", "fraud-ml", { protocol: "a2a", description: "Reconciles the customer view across billing, CRM and the network inventory every night, and reports what differs", revision: 17, wanted: 3, changed: 3 })];
+  while (out.length < 36) {
+    const name = `${r.pick(OF)}-${r.pick(WHAT)}${r.chance(0.2) ? "-v2" : ""}`;
+    if (out.some((a) => a.name === name)) continue;
+    const state = r.pick<AppState>(["running", "running", "running", "running", "running", "stopped", "deploying", "degraded", "failed", "missing"]);
+    const wanted = state === "stopped" ? 0 : r.pick([1, 1, 2, 3]);
+    out.push(
+      hosted(name, r.pick(["fraud-ml", "fraud-ml", "churn-analytics"]), {
+        protocol: r.pick(["http", "http", "http", "mcp", "a2a"]),
+        description: r.chance(0.8) ? `${name.split("-")[0]} ${name.split("-").slice(1).join(" ")} for the ${r.pick(["call centre", "web portal", "retention squad", "finance team", "network operations"])}` : null,
+        revision: r.int(1, 12),
+        state,
+        wanted,
+        ready: state === "degraded" ? wanted - 1 : state === "deploying" ? r.int(0, wanted) : undefined,
+        reason:
+          state === "failed"
+            ? r.pick(["CrashLoopBackOff: the container exits with code 1 (restarted 14 times)", "ImagePullBackOff: the image cannot be pulled (manifest unknown)"])
+            : state === "degraded"
+              ? "1 replica is not ready: Readiness probe failed: dial tcp 10.128.4.17:8080: connect: connection refused"
+              : state === "missing"
+                ? "Its Deployment is not in the namespace; a change rolls it out again"
+                : state === "deploying"
+                  ? "Rolling out a new version"
+                  : null,
+        gateway: r.chance(0.15) ? "pending" : "approved",
+        changed: r.next() * 24 * 40,
+        by: r.pick(["elif.kaya", "zeynep.demir", "can.yilmaz", "burak.sahin"]),
+      }),
+    );
+  }
+  return out;
+}
+
+const APPS: Hosted[] = SCENARIO === "many" ? appsMany() : APPS_FEW;
+
+/** GET /api/v1/apps/<name>: the list's entry with the caller's role, spec, versions, pods and events. */
+function appDetail(a: Hosted, admin: boolean) {
+  const role = appTeams(admin).find((t) => t.name === a.team)?.role ?? "viewer";
+  const spec = (n: number) => ({
+    image: `${registry(a.team)}${a.name}:v${n}`,
+    port: 8080,
+    cpu: n >= 3 ? "1" : "500m",
+    memory: n >= 3 ? "2Gi" : "1Gi",
+    gpu: 0,
+    minReplicas: a.status.state === "stopped" && n === a.revision ? 0 : Math.max(1, a.status.wanted),
+    maxReplicas: a.name === "churn-scoring" ? 4 : Math.max(1, a.status.wanted),
+    targetCpu: 70,
+    env: { LOG_LEVEL: "info", MODEL_URL: `http://models.${NAMESPACE}-models.svc/v1/${a.name.split("-")[0]}` },
+    secretEnv: a.protocol === "http" ? ["DB_PASSWORD", "PARTNER_API_KEY"] : ["OPENAI_API_KEY"],
+  });
+  const NOTES = ["First version", "More memory for the bigger model", "Reads the tariff table from the new schema", "Stopped", "Started", "Rolled back to version 2", null];
+  const revisions = Array.from({ length: Math.min(a.revision, 8) }, (_, i) => a.revision - i).map((n) => ({
+    revision: n,
+    spec: spec(n),
+    note: n === 1 ? NOTES[0] : a.status.state === "stopped" && n === a.revision ? "Stopped" : NOTES[1 + (n % (NOTES.length - 1))],
+    createdBy: n === a.revision ? a.createdBy : "elif.kaya",
+    createdAt: n === a.revision ? a.updatedAt : ago(24 * (a.revision - n + 1) * 3),
+  }));
+  const pod = (i: number, o: Record<string, unknown>) => ({ name: `${a.name}-7c9d8b6f5-${["x2k4q", "p8m3z", "c7v1n", "h4t9w"][i]}`, revision: a.revision, phase: "Running", ready: true, restarts: 0, reason: null, startedAt: ago(20 + i), ...o });
+  const pods =
+    a.status.state === "stopped"
+      ? []
+      : a.status.state === "failed"
+        ? [pod(0, { phase: "Pending", ready: false, reason: a.status.reason?.split(":")[0] ?? "Error", restarts: a.status.reason?.startsWith("Crash") ? 14 : 0, startedAt: null })]
+        : Array.from({ length: a.status.wanted }, (_, i) =>
+            i < a.status.ready ? pod(i, a.status.state === "deploying" ? { revision: a.revision - 1 } : {}) : pod(i, { ready: false, phase: a.status.state === "deploying" ? "Pending" : "Running", startedAt: ago(0.05) }),
+          );
+  const event = (type: string, reason: string, message: string, hours: number, count: number | null = null) => ({ type, reason, message, object: `Pod/${pods[0]?.name ?? a.name}`, count, at: ago(hours) });
+  const events =
+    a.status.state === "failed"
+      ? [
+          event("Warning", "Failed", `Failed to pull image "${registry(a.team)}${a.name}:v${a.revision}": manifest unknown`, 0.2, 6),
+          event("Normal", "BackOff", `Back-off pulling image "${registry(a.team)}${a.name}:v${a.revision}"`, 0.3, 11),
+          event("Normal", "Scheduled", "Successfully assigned the pod to worker-3", 1.5),
+        ]
+      : a.status.state === "deploying"
+        ? [event("Normal", "ScalingReplicaSet", `Scaled up replica set ${a.name}-7c9d8b6f5 to 2`, 0.05), event("Normal", "Pulled", "Container image pulled in 4.2s", 0.04)]
+        : a.status.state === "stopped"
+          ? []
+          : [event("Normal", "Started", "Started container app", 20)];
+  return { ...a, role, spec: spec(a.revision), revisions, pods, events };
+}
+
 // ------------------------------------------------------------------ the router
 
 /** The lists the router answers with: today's handful, or the generated large install. */
@@ -808,6 +950,8 @@ export function apiMock(method: string, path: string, query: URLSearchParams, ro
         return { status: 200, body: { workspaces: D.adminWorkspaces } };
       case "/api/v1/admin/notebooks":
         return { status: 200, body: { notebooks: D.adminNotebooks } };
+      case "/api/v1/apps":
+        return { status: 200, body: { apps: APPS.filter((a) => admin || appTeams(false).some((t) => t.name === a.team)), teams: appTeams(admin) } };
       case "/api/v1/admin/deletions":
         return { status: 200, body: { deletions: query.get("all") === "true" ? [...D.deletionsOpen, ...D.deletionsDone] : D.deletionsOpen, fourEyes: SETTINGS.fourEyes } };
       case "/api/v1/admin/audit":
@@ -816,6 +960,10 @@ export function apiMock(method: string, path: string, query: URLSearchParams, ro
           status: 200,
           body: { entries: (D.audit as { id: number }[]).filter((a) => !query.get("before") || a.id < Number(query.get("before"))).slice(0, Number(query.get("limit") ?? 50)) },
         };
+    }
+    if (seg[1] === "v1" && seg[2] === "apps" && seg.length === 4) {
+      const a = APPS.find((x) => x.name === seg[3]);
+      return a ? { status: 200, body: appDetail(a, admin) } : { status: 404, body: { error: `no app ${seg[3]}`, source: "catalyx-api" } };
     }
     // /api/v1/workspaces/<ws>[/notebooks|/limits|/members]
     if (seg[1] === "v1" && seg[2] === "workspaces" && seg[3]) {
@@ -852,6 +1000,17 @@ export function apiMock(method: string, path: string, query: URLSearchParams, ro
   if (seg[1] === "v1" && seg[2] === "workspaces" && seg[4] === "notebooks" && method === "POST") {
     if (seg.length === 5) return { status: 201, body: notebook(seg[3], String(body.name ?? "new-notebook"), { status: "starting", createdAt: NOW.toISOString() }) };
     return { status: 200, body: { name: seg[5], status: last === "stop" ? "stopping" : "starting" } };
+  }
+  if (seg[1] === "v1" && seg[2] === "apps") {
+    const changed = (a: Hosted) => ({ ...a, revision: a.revision + 1, status: { ...a.status, state: "deploying", revision: a.revision + 1 }, updatedAt: NOW.toISOString() });
+    const a = APPS.find((x) => x.name === seg[3]);
+    if (seg.length === 3 && method === "POST") {
+      const made = hosted(String(body.name ?? "new-app"), String(body.team ?? "fraud-ml"), { protocol: String(body.protocol ?? "http"), description: (body.description as string) ?? null, state: "deploying", gateway: "pending", changed: 0 });
+      return { status: 201, body: made };
+    }
+    if (a && seg.length === 4 && method === "PUT") return { status: 200, body: changed(a) };
+    if (a && last === "rollback" && method === "POST") return { status: 200, body: changed(a) };
+    if (a && seg[4] === "secrets" && method === "PUT") return { status: 204 };
   }
   if (seg[1] === "v1" && seg[2] === "workspaces" && seg[4] === "deletion-requests") return { status: 201, body: { id: 45, state: "pending" } };
   if (seg[1] === "v1" && seg[2] === "workspaces" && seg[4] === "members" && method === "PUT") return { status: 200, body: member(2, seg[5], String(body.role ?? "member")) };

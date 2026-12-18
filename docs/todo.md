@@ -59,6 +59,8 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 - [ ] App and model hosting, step 1: run `core/scripts/hosting-preflight.sh` (read-only, cluster admin) and send the output ([hosting.md](hosting.md)).
 
 - [ ] App hosting, step 3: after the images of this commit are built, `addons/kubeflow/install.sh apply` (adds `catalyx-hosting.yaml`), then `hosting.enabled: true` and a core upgrade; check `oc get ns -l catalyx.io/apps` ([hosting.md](hosting.md#turn-it-on)).
+- [ ] App hosting, step 4.1: with hosting on, open **Apps**, deploy an app from a team's own image (pushed or `oc tag`ged into `<ns>-apps-<team>`), approve it in the gateway, call `/gateway/<app>/` with an access token; send screenshots of anything odd.
+- [ ] Hosting, hello as an app: give an app spec an optional start command (hello is a binary in the API image), and allow the apps namespaces to reach Keycloak's keys (a NetworkPolicy contract row) so apps can check tokens themselves, as hello does (step 4).
 - [ ] Hosting: `addons/kubeflow/uninstall.sh` blocks while apps namespaces (`<ns>-apps-*`) exist, as it does for workspaces (with the hosting lifecycle, step 5).
 
 ## Decisions waiting for the owner

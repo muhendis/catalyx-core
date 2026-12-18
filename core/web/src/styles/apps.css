@@ -1,0 +1,55 @@
+/* Apps (apps.tsx): the list of a team's apps, one app (its address, replicas, versions, secret values,
+   events) and the form behind "New app" and "Change". */
+
+/* ------------------------------------------------------------------ the list: a row never grows with
+   what it holds (a long name, Kubernetes' message, a digest) */
+.tbl-apps .cell-main .min0 { max-width: var(--clip-w); }
+
+/* ------------------------------------------------------------------ one app */
+.app-back { align-self: flex-start; font-size: var(--text-sm); }
+.app-facts { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.2fr); }
+.app-address { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.app-address code { flex: 0 1 auto; }
+.app-call p { margin: 0; }
+/* Long registry paths and addresses wrap in running text instead of widening the page. */
+.app-call code, .app-form small code { white-space: normal; overflow-wrap: anywhere; }
+
+.secret-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.secret-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-height: 48px; padding: 6px 14px; }
+.secret-list li + li { border-top: 1px solid var(--border); }
+.secret-list .row-actions { margin-left: auto; }
+.secret-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-left: auto; }
+.secret-form .input { width: min(22rem, 100%); }
+
+.event-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.event-list li { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: var(--space-3); padding: 8px 14px; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.event-list li + li { border-top: 1px solid var(--border); }
+.event-list li.warn b { color: var(--busy); }
+
+/* ------------------------------------------------------------------ the form */
+.app-form .app-size { grid-column: span 2; }
+.app-size-row { display: flex; align-items: center; gap: var(--space-2); }
+.app-size-row > select, .app-size-row > input { flex: 1 1 0; }
+.app-size-row > input { max-width: 6rem; }
+.app-choices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.app-choice { align-items: flex-start; padding: 8px 10px; min-height: 0; }
+.app-choice input { margin-top: 3px; }
+.app-choice .min0 { display: flex; flex-direction: column; gap: 1px; }
+.app-choice small { font-size: var(--text-xs); color: var(--muted); line-height: 1.35; }
+.app-choice.is-off { cursor: not-allowed; opacity: 0.6; }
+.app-choice.is-off:hover { border-color: var(--border); }
+.app-more summary { width: max-content; cursor: pointer; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
+.app-more summary:hover { color: var(--text); }
+.app-more[open] summary { margin-bottom: var(--space-3); }
+.app-form .form-actions small { flex: 1 1 280px; font-size: var(--text-sm); }
+
+@media (max-width: 960px) {
+  .app-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .app-form .app-size { grid-column: auto; }
+  .app-choices { grid-template-columns: minmax(0, 1fr); }
+  .event-list li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .secret-form, .secret-list .row-actions { margin-left: 0; }
+}

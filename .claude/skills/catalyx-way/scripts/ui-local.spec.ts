@@ -248,8 +248,20 @@ async function shoot(page: Page, w: Walk, name: string, overlay = false) {
     await setTheme(page, v.theme, !overlay && v.size === "desktop");
     await page.waitForTimeout(60);
     if (v.size === "phone") {
-      const wide = await page.evaluate(() => ({ scroll: document.scrollingElement?.scrollWidth ?? 0, inner: window.innerWidth }));
-      if (wide.scroll > wide.inner + 1) problem(w, `horizontal scrollbar at ${PHONE.width}px (content is ${wide.scroll}px wide)`);
+      const wide = await page.evaluate(() => {
+        // The innermost element whose right edge passes the window's, outside any area that scrolls on its own.
+        const own = (el: Element) => {
+          for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+            if (/(auto|scroll)/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth + 1) return true;
+          }
+          return false;
+        };
+        const out = Array.from(document.querySelectorAll("body *")).filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1 && !own(el));
+        const el = out.find((e) => !out.some((o) => o !== e && e.contains(o)));
+        const name = el ? `${el.tagName.toLowerCase()}${el.getAttribute("data-testid") ? `[${el.getAttribute("data-testid")}]` : ""}${el.className && typeof el.className === "string" ? `.${el.className.trim().split(/\s+/).join(".")}` : ""}` : "";
+        return { scroll: document.scrollingElement?.scrollWidth ?? 0, inner: window.innerWidth, name };
+      });
+      if (wide.scroll > wide.inner + 1) problem(w, `horizontal scrollbar at ${PHONE.width}px (content is ${wide.scroll}px wide${wide.name ? `; it sticks out: ${wide.name}` : ""})`);
     }
     const hidden = await page.evaluate(() => {
       let extra = 0;
@@ -471,6 +483,40 @@ for (const role of ROLES) {
             await shoot(page, w, "nav-workspace--no-matches", true);
             await search.fill("");
           }
+        });
+      },
+      // Apps: the form says at each field what is wrong before anything is sent; an app opens from its row on
+      // its own address (#/apps/<name>), and back goes to the list.
+      "nav-apps": async () => {
+        if (!(await page.getByTestId("app-new").isVisible().catch(() => false))) return;
+        await must(w, "the new app form says what is wrong at the field", async () => {
+          await page.getByTestId("app-new").click({ timeout: 4000 });
+          await page.getByTestId("app-submit").click({ timeout: 4000 });
+          await expect(page.getByTestId("app-name-error")).toBeVisible();
+          await expect(page.getByTestId("app-image-error")).toBeVisible();
+          await expect(page.getByTestId("app-name")).toBeFocused();
+          await page.getByTestId("app-name").fill("Churn API");
+          await expect(page.getByTestId("app-name-error")).toHaveText("Use lowercase letters, digits and - only.");
+          await page.getByTestId("app-image").fill("docker.io/library/nginx:1.27");
+          await expect(page.getByTestId("app-image-error")).toContainText("It must come from");
+          w.screen = "nav-apps--form-errors";
+          await settle(page, w);
+          await shoot(page, w, "nav-apps--form-errors");
+          await page.getByTestId("app-new").click({ timeout: 4000 });
+          w.screen = "nav-apps";
+        });
+        await must(w, "an app opens from its row, and back goes to the list", async () => {
+          for (const name of ["invoice-ocr", "churn-scoring"]) {
+            await page.getByTestId(`app-row-${name}`).locator("td").first().click({ timeout: 4000 });
+            await expect(page.getByTestId(`app-${name}`)).toBeVisible();
+            expect(new URL(page.url()).hash).toBe(`#/apps/${name}`);
+            await screen(page, w, `nav-apps--${name}`);
+            if (name === "invoice-ocr") await page.goBack();
+            else await page.getByTestId("app-back").click({ timeout: 4000 });
+            await expect(page.getByTestId("apps-table")).toBeVisible();
+            expect(new URL(page.url()).hash).toBe("#/apps");
+          }
+          w.screen = "nav-apps";
         });
       },
       // A chat opened from the list: on a phone the conversation takes the screen, "Chats" goes back.

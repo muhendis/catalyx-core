@@ -322,3 +322,86 @@ export function bytesText(n: number): string {
 export function cpuText(n: number): string {
   return Number.isFinite(n) ? `${+n.toFixed(2)} CPU` : "—";
 }
+
+// ------------------------------------------------------------------ app hosting (D75, /api/v1/apps)
+
+export type AppProtocol = "http" | "grpc" | "mcp" | "a2a";
+/** Read from Kubernetes on every call (core/api/src/hosting/objects.rs, app_status). */
+export type AppStateName = "missing" | "stopped" | "deploying" | "running" | "degraded" | "failed" | "unknown";
+
+/** One version of an app: what its pods run (core/api/src/hosting/mod.rs, Spec). */
+export interface AppSpec {
+  image: string;
+  port: number;
+  cpu: string;
+  cpuLimit?: string;
+  memory: string;
+  gpu: number;
+  minReplicas: number;
+  maxReplicas: number;
+  targetCpu: number;
+  env: Record<string, string>;
+  secretEnv: string[];
+}
+
+export interface HostedApp {
+  name: string;
+  team: string;
+  namespace: string;
+  protocol: AppProtocol;
+  description: string | null;
+  revision: number;
+  image: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  status: { state: AppStateName; reason: string | null; revision: number | null; ready: number; wanted: number };
+  gateway: { path: string; status: "pending" | "approved" | "missing" };
+}
+
+/** A team the caller may see apps of, with what its apps may use. */
+export interface AppTeam {
+  name: string;
+  displayName: string;
+  role: "lead" | "member" | "viewer" | "admin";
+  state: Workspace["state"];
+  namespace: string;
+  registries: string[];
+  plan: { cpu: string; memory: string; gpu: number };
+}
+
+export interface AppPod {
+  name: string;
+  revision: number | null;
+  phase: string;
+  ready: boolean;
+  restarts: number;
+  reason: string | null;
+  startedAt: string | null;
+}
+
+export interface AppEvent {
+  type: string;
+  reason: string;
+  message: string;
+  object: string;
+  count: number | null;
+  at: string | null;
+}
+
+export interface AppRevision {
+  revision: number;
+  spec: AppSpec;
+  note: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+/** GET /api/v1/apps/<name>. */
+export interface AppDetail extends HostedApp {
+  role: AppTeam["role"];
+  spec: AppSpec | null;
+  revisions: AppRevision[];
+  pods: AppPod[];
+  events: AppEvent[];
+}

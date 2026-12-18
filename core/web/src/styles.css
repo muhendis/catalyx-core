@@ -10,6 +10,7 @@
 @import "./styles/landing.css";            /* the landing page and the manifesto (own fixed dark palette) */
 @import "./styles/home-chat.css";          /* Home, Chats, Approvals, Deploys */
 @import "./styles/workspaces.css";         /* Workspaces */
+@import "./styles/apps.css";               /* Apps */
 @import "./styles/tokens-playground.css";  /* Access tokens, Playground */
 @import "./styles/console.css";            /* admin console: Platform overview, Console → Workspaces, platform previews */
 @import "./styles/systems.css";            /* Systems */

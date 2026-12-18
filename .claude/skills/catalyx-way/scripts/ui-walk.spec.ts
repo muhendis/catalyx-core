@@ -9,6 +9,7 @@ const APP: [string, string][] = [
   ["nav-chat", "chats"],
   ["nav-approvals", "approvals"],
   ["nav-workspace", "workspaces"],
+  ["nav-apps", "apps"],
   ["nav-deploys", "deploys"],
   ["nav-tokens", "access-tokens"],
   ["nav-playground", "playground"],

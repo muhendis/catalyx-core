@@ -176,6 +176,7 @@ fn app_json(a: &App, status: &AppStatus, gw: Option<&Service>) -> Value {
         "protocol": a.protocol,
         "description": a.description,
         "revision": a.revision,
+        "image": a.image,
         "createdBy": a.created_by,
         "createdAt": a.created_at,
         "updatedAt": a.updated_at,
@@ -208,10 +209,43 @@ async fn gateway_services(state: &AppState) -> HashMap<String, Service> {
 
 // ---------------------------------------------------------------------- endpoints
 
-/// The apps of the caller's teams (an admin: every app), with their state.
+/// The caller's teams (an admin: every team), with their role, the registries their apps may use and the
+/// plan's totals, which one replica must fit: what the new app form offers.
+async fn teams_of(w: &Workspaces, h: &HostingConfig, user: &AuthUser) -> Res<Vec<Value>> {
+    let mut teams: Vec<(Workspace, String)> =
+        w.db.memberships(&user.subject).await.map_err(db)?.into_iter().filter(|(ws, _)| ws.kind == "team").collect();
+    if is_admin(user) {
+        for ws in w.db.workspaces().await.map_err(db)? {
+            if ws.kind == "team" && ws.state != "deleted" && !teams.iter().any(|(t, _)| t.id == ws.id) {
+                teams.push((ws, "admin".into()));
+            }
+        }
+        for t in &mut teams {
+            t.1 = "admin".into();
+        }
+    }
+    let mut out = Vec::new();
+    for (ws, r) in teams {
+        let Some(ns) = apps_namespace(&w.cfg.release_namespace, &ws.namespace) else { continue };
+        let l = w.db.limits(&ws, None).await.map_err(db)?;
+        out.push(json!({
+            "name": ws.name,
+            "displayName": ws.display_name,
+            "role": r,
+            "state": ws.state,
+            "namespace": ns,
+            "registries": h.registries_for(&ns),
+            "plan": { "cpu": l.total_cpu, "memory": l.total_memory, "gpu": l.total_gpu },
+        }));
+    }
+    Ok(out)
+}
+
+/// The apps of the caller's teams (an admin: every app), with their state, and the caller's teams.
 async fn list(State(state): State<AppState>, user: AuthUser) -> Res<Json<Value>> {
     user.require(ROLE_DEVELOPER)?;
-    let (w, _) = enabled(&state)?;
+    let (w, h) = enabled(&state)?;
+    let teams = teams_of(&w, &h, &user).await?;
     let apps = if is_admin(&user) {
         w.db.apps(None).await.map_err(db)?
     } else {
@@ -249,7 +283,7 @@ async fn list(State(state): State<AppState>, user: AuthUser) -> Res<Json<Value>>
             app_json(a, &status, gw.get(&a.name))
         })
         .collect();
-    Ok(Json(json!({ "apps": list })))
+    Ok(Json(json!({ "apps": list, "teams": teams })))
 }
 
 /// One app: its spec, revisions, state, pods and recent events.
@@ -379,7 +413,8 @@ fn note(n: Option<&str>) -> Res<Option<String>> {
 }
 
 /// Stores the spec as the next revision and rolls it out; the same spec again changes nothing.
-async fn roll_out(w: &Workspaces, h: &HostingConfig, user: &AuthUser, name: &str, spec: Spec, note: Option<String>, action: &str) -> Res<Json<Value>> {
+#[allow(clippy::too_many_arguments)]
+async fn roll_out(state: &AppState, w: &Workspaces, h: &HostingConfig, user: &AuthUser, name: &str, spec: Spec, note: Option<String>, action: &str) -> Res<Json<Value>> {
     let (a, ws, my_role) = find(w, name, user).await?;
     if !may_change(&my_role) {
         return Err(ApiError::Denied(format!("a {my_role} may not change apps in {}", ws.name)));
@@ -406,7 +441,8 @@ async fn roll_out(w: &Workspaces, h: &HostingConfig, user: &AuthUser, name: &str
     }
     let a = w.db.app(name).await.map_err(db)?.ok_or_else(|| ApiError::NotFound(format!("no app {name}")))?;
     let (status, _) = status_of(w, &a).await;
-    Ok(Json(app_json(&a, &status, None)))
+    let gw = gateway_services(state).await;
+    Ok(Json(app_json(&a, &status, gw.get(&a.name))))
 }
 
 async fn update(State(state): State<AppState>, user: AuthUser, Path(name): Path<String>, b: Result<Json<Change>, JsonRejection>) -> Res<Json<Value>> {
@@ -414,7 +450,7 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(name): Path<
     let c = body(b)?;
     let (w, h) = enabled(&state)?;
     let n = note(c.note.as_deref())?;
-    roll_out(&w, &h, &user, &name, c.spec, n, "app.update").await
+    roll_out(&state, &w, &h, &user, &name, c.spec, n, "app.update").await
 }
 
 #[derive(Deserialize)]
@@ -442,7 +478,7 @@ async fn rollback(State(state): State<AppState>, user: AuthUser, Path(name): Pat
         Some(why) => format!("rollback to {}: {why}", r.revision),
         None => format!("rollback to {}", r.revision),
     });
-    roll_out(&w, &h, &user, &name, old.spec, n, "app.rollback").await
+    roll_out(&state, &w, &h, &user, &name, old.spec, n, "app.rollback").await
 }
 
 /// Deletes the app: its objects, its gateway service; its revisions stay in the audit trail.

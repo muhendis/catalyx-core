@@ -47,6 +47,7 @@ import {
   SunIcon,
   UserIcon,
   UsersIcon,
+  WindowIcon,
 } from "./icons";
 import { Centered, EmptyState, PreviewToast } from "./ui";
 import { Chats, Home, draftChat } from "./preview/chat";
@@ -56,6 +57,7 @@ import { CHATS, type Chat } from "./preview/data";
 import { HardwareLayer, PlatformAgents, SoftwareLayer } from "./preview/platform";
 import { Approvals, Deploys } from "./preview/work";
 import { Workspaces } from "./workspaces";
+import { Apps } from "./apps";
 import { ConsoleWorkspaces, useAwaitingDeletion, type ConsoleTab } from "./console-workspaces";
 
 export function App() {
@@ -376,6 +378,7 @@ type View =
   | "chats"
   | "approvals"
   | "workspaces"
+  | "apps"
   | "deploys"
   | "tokens"
   | "playground"
@@ -392,6 +395,7 @@ const TITLES: Record<View, string> = {
   chats: "Chats",
   approvals: "Approvals",
   workspaces: "Workspaces",
+  apps: "Apps",
   deploys: "Deploys",
   tokens: "Access tokens",
   playground: "Playground",
@@ -410,6 +414,7 @@ const ICONS: Record<View, ReactNode> = {
   chats: <ChatIcon />,
   approvals: <MergeIcon />,
   workspaces: <NotebookIcon />,
+  apps: <WindowIcon />,
   deploys: <BoxIcon />,
   tokens: <KeyIcon />,
   playground: <PlayIcon />,
@@ -422,13 +427,14 @@ const ICONS: Record<View, ReactNode> = {
   systems: <NetworkIcon />,
 };
 /** The app's screens in sidebar order (the console's are CONSOLE). */
-const APP: View[] = ["home", "chats", "approvals", "workspaces", "deploys", "tokens", "playground", "status"];
+const APP: View[] = ["home", "chats", "approvals", "workspaces", "apps", "deploys", "tokens", "playground", "status"];
 /** More words the command palette finds a screen by. */
 const KEYWORDS: Partial<Record<View, string>> = {
   tokens: "credentials client secret oauth",
   playground: "curl try call api gateway",
   status: "health state down",
   workspaces: "notebooks jupyter vscode kubeflow",
+  apps: "deploy host api rest mcp a2a agent service image container",
   wsadmin: "notebooks plans exceptions deletions images audit",
   admin: "overview",
 };
@@ -442,6 +448,7 @@ const PATHS: Record<View, string> = {
   chats: "chats",
   approvals: "approvals",
   workspaces: "workspaces",
+  apps: "apps",
   deploys: "deploys",
   tokens: "access-tokens",
   playground: "playground",
@@ -453,15 +460,17 @@ const PATHS: Record<View, string> = {
   hardware: "console/hardware",
   systems: "console/systems",
 };
-/** The screen of an address; the console's only for admins, anything else is Home. */
+/** The screen of an address; the console's only for admins, anything else is Home. One app (#/apps/<name>)
+ * is on the Apps screen, which reads the name itself. */
 function viewOf(hash: string, isAdmin: boolean): View {
   const path = hash.replace(/^#\/?/, "");
+  if (/^apps\/[^/]+$/.test(path)) return "apps";
   const v = (Object.keys(PATHS) as View[]).find((k) => PATHS[k] === path);
   return v && (isAdmin || !CONSOLE.includes(v)) ? v : "home";
 }
 
 /** Views wired to the API today; every other view shows sample data. */
-const LIVE: View[] = ["workspaces", "tokens", "playground", "status", "admin", "wsadmin", "systems"];
+const LIVE: View[] = ["workspaces", "apps", "tokens", "playground", "status", "admin", "wsadmin", "systems"];
 
 function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user: User }) {
   const roles = useMemo(() => rolesFromToken(user.access_token, cfg.roleClient), [user, cfg]);
@@ -491,8 +500,11 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
     setWsTab(undefined);
     window.scrollTo(0, 0);
   };
+  // Counts the times a screen was chosen, so choosing the screen one is on starts it afresh (Apps: back to its list).
+  const [chosen, setChosen] = useState(0);
   const go = (v: View) => {
     if (window.location.hash !== `#/${PATHS[v]}`) window.history.pushState(null, "", `#/${PATHS[v]}`);
+    setChosen((n) => n + 1);
     showView(v);
   };
   // Back and forward, and an address typed or pasted while signed in.
@@ -503,7 +515,8 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
   }, [isAdmin]);
   // The address names the screen from the start; the tab title too.
   useEffect(() => {
-    if (window.location.hash !== `#/${PATHS[view]}`) window.history.replaceState(null, "", `#/${PATHS[view]}`);
+    const here = window.location.hash;
+    if (here !== `#/${PATHS[view]}` && !(view === "apps" && here.startsWith("#/apps/"))) window.history.replaceState(null, "", `#/${PATHS[view]}`);
     document.title = view === "home" ? "Catalyx" : `${TITLES[view]} – Catalyx${CONSOLE.includes(view) ? " console" : ""}`;
   }, [view]);
   // A row of the Platform overview leads to the Systems page or to Workspaces → Awaiting deletion.
@@ -649,6 +662,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
                   {nav("approvals", "nav-approvals", ICONS.approvals)}
                   <div className="nav-label">My work</div>
                   {nav("workspaces", "nav-workspace", ICONS.workspaces)}
+                  {nav("apps", "nav-apps", ICONS.apps)}
                   {nav("deploys", "nav-deploys", ICONS.deploys)}
                   <div className="nav-label">APIs</div>
                   {nav("tokens", "nav-tokens", ICONS.tokens)}
@@ -765,6 +779,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           )}
           {hasAccess && view === "approvals" && <Approvals canApprove={isAdmin} onChat={() => openChat("churn")} />}
           {hasAccess && view === "workspaces" && <Workspaces user={user} />}
+          {hasAccess && view === "apps" && <Apps key={chosen} user={user} />}
           {hasAccess && view === "deploys" && <Deploys onApprovals={() => go("approvals")} />}
           {hasAccess && view === "tokens" && <AccessTokens user={user} isAdmin={isAdmin} onTry={tryToken} />}
           {hasAccess && view === "playground" && (

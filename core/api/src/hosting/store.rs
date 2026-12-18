@@ -21,6 +21,8 @@ pub struct App {
     pub protocol: Protocol,
     pub description: Option<String>,
     pub revision: i32,
+    /// The current revision's image.
+    pub image: Option<String>,
     pub created_by: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -36,7 +38,8 @@ pub struct Revision {
     pub created_at: DateTime<Utc>,
 }
 
-const APP_SELECT: &str = "SELECT a.*, w.name AS team FROM apps a JOIN workspaces w ON w.id = a.workspace_id WHERE a.state = 'active'";
+const APP_SELECT: &str = "SELECT a.*, w.name AS team, r.spec->>'image' AS image FROM apps a JOIN workspaces w ON w.id = a.workspace_id \
+    LEFT JOIN app_revisions r ON r.app_id = a.id AND r.revision = a.current_revision WHERE a.state = 'active'";
 
 fn app(r: &PgRow) -> Result<App> {
     let protocol: String = r.get("protocol");
@@ -49,6 +52,7 @@ fn app(r: &PgRow) -> Result<App> {
         protocol: Protocol::parse(&protocol).with_context(|| format!("app protocol {protocol:?}"))?,
         description: r.get("description"),
         revision: r.get("current_revision"),
+        image: r.get("image"),
         created_by: r.get("created_by"),
         created_at: r.get("created_at"),
         updated_at: r.get("updated_at"),
@@ -202,6 +206,7 @@ mod db_tests {
         let mut v2 = spec.clone();
         v2.image = "r/x:v2".into();
         assert_eq!(s.add_revision(a.id, &v2, Some("v2"), "veli").await.unwrap(), 2);
+        assert_eq!(s.app("hello").await.unwrap().unwrap().image.as_deref(), Some("r/x:v2"));
         let revs = s.revisions(a.id, 10).await.unwrap();
         assert_eq!(revs.iter().map(|r| r.revision).collect::<Vec<_>>(), [2, 1]);
         assert_eq!(s.revision(a.id, 1).await.unwrap().unwrap().spec, spec);
