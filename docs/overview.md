@@ -77,7 +77,9 @@ row that opens the page.
 
 **Preview screens** show how deploying by chat will work, with sample data: a *Preview* tag in the top bar,
 a note on every screen, and actions that only say nothing changed. A task typed on Home opens a draft chat that says nothing
-was started. Nothing on them reads or changes the cluster ([D38](decisions.md)); the backend comes next.
+was started. **Chats** lists the conversations with their last activity; an open one shows the task's way to
+prod as steps (done, where it is now, what comes next) and, behind *Agent steps*, what the agents did. On a
+phone the list and a conversation take turns (*Chats* goes back). Nothing on them reads or changes the cluster ([D38](decisions.md)); the backend comes next.
 
 Before signing in, a one-screen landing page leads with the **AI for AI** motto (a link opens the manifesto: six
 rules for how Catalyx builds), what Catalyx is, and *Sign in* with the company account (and who to ask when a

@@ -22,12 +22,23 @@ export type Message =
   | { from: "user"; time: string; text: string }
   | { from: "bot"; time: string; text: string; card?: ResultCard; steps?: [string, string][] };
 
+/** A step of a task's way to prod: done, where it is now, or still to come. */
+export interface Stage {
+  label: string;
+  state: "done" | "now" | "next";
+  /** What "now" waits for, said after the label. */
+  note?: string;
+}
+
 export interface Chat {
   id: string;
   title: string;
   tone: Tone;
   state: string;
+  /** One line for lists (Home's recent chats). */
   progress: string;
+  /** The task's way to prod, shown as steps in the conversation's head; without it, `progress`. */
+  stages?: Stage[];
   messages: Message[];
 }
 
@@ -38,6 +49,12 @@ export const CHATS: Chat[] = [
     tone: "busy",
     state: "Awaiting approval",
     progress: "Workspace ✓ · Code ✓ · Staging ✓ · Prod awaiting approval",
+    stages: [
+      { label: "Workspace", state: "done" },
+      { label: "Code", state: "done" },
+      { label: "Staging", state: "done" },
+      { label: "Prod", state: "now", note: "awaiting approval" },
+    ],
     messages: [
       { from: "user", time: "09:41", text: "Open an H200 workspace for the churn model. Take the code from the vf-ai/churn-model repo." },
       {
@@ -139,6 +156,10 @@ export const CHATS: Chat[] = [
     tone: "ok",
     state: "Completed",
     progress: "Completed · in prod",
+    stages: [
+      { label: "Staging", state: "done" },
+      { label: "Prod", state: "done" },
+    ],
     messages: [
       { from: "user", time: "Yesterday 16:58", text: "Ship fatura-siniflandirma v7 to prod." },
       {
@@ -168,6 +189,11 @@ export const CHATS: Chat[] = [
     tone: "idle",
     state: "In progress",
     progress: "In staging · eval running",
+    stages: [
+      { label: "Code", state: "done" },
+      { label: "Staging", state: "now", note: "eval running" },
+      { label: "Prod", state: "next" },
+    ],
     messages: [
       { from: "user", time: "Yesterday 11:02", text: "Ship rag-asistan v1.5.0 to staging." },
       {

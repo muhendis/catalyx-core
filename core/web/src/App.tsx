@@ -477,6 +477,9 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
   const inConsole = isAdmin && CONSOLE.includes(view);
   const [drafts, setDrafts] = useState<Chat[]>([]);
   const [chatId, setChatId] = useState(CHATS[0].id);
+  // On a narrow screen Chats shows the list or one conversation: a chat opened from Home, a new task or the
+  // list shows its conversation; the sidebar and the palette show the list.
+  const [chatOpen, setChatOpen] = useState(false);
   const [focusKey, setFocusKey] = useState(0);
   const [theme, toggleTheme] = useTheme();
   const [palette, setPalette] = useState(false);
@@ -517,13 +520,20 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
     const chat = draftChat(text, drafts.length + 1);
     setDrafts((d) => [chat, ...d]);
     setChatId(chat.id);
+    setChatOpen(true);
     go("chats");
   };
   const openChat = (id: string) => {
     setChatId(id);
+    setChatOpen(true);
     go("chats");
   };
   const toggleConsole = () => go(inConsole ? lastApp : lastConsole);
+  /** A screen opened from the sidebar or the palette: Chats starts at its list. */
+  const visit = (v: View) => {
+    if (v === "chats") setChatOpen(false);
+    go(v);
+  };
   // ⌘K / Ctrl K opens the command palette (and closes it again).
   useEffect(() => {
     if (!hasAccess) return;
@@ -542,7 +552,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
     icon: ICONS[v],
     hint: LIVE.includes(v) ? undefined : "Preview",
     keywords: KEYWORDS[v],
-    run: () => go(v),
+    run: () => visit(v),
   });
   const paletteItems: PaletteItem[] = [
     ...APP.map((v) => screen(v, "Go to")),
@@ -582,7 +592,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
   // Workspace deletions waiting for an admin (D57): a count on the console's Workspaces item.
   const awaiting = useAwaitingDeletion(user, inConsole, view);
   const nav = (v: View, testId: string, icon: ReactNode, badge?: number | null) => (
-    <NavItem testId={testId} icon={icon} active={view === v} onClick={() => go(v)} badge={badge}>
+    <NavItem testId={testId} icon={icon} active={view === v} onClick={() => visit(v)} badge={badge}>
       {TITLES[v]}
     </NavItem>
   );
@@ -740,7 +750,18 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
             </HomeLive>
           )}
           {hasAccess && view === "chats" && (
-            <Chats drafts={drafts} selected={chatId} onSelect={setChatId} onNew={newTask} onApprovals={() => go("approvals")} />
+            <Chats
+              drafts={drafts}
+              selected={chatId}
+              open={chatOpen}
+              onBack={() => setChatOpen(false)}
+              onSelect={(id) => {
+                setChatId(id);
+                setChatOpen(true);
+              }}
+              onNew={newTask}
+              onApprovals={() => go("approvals")}
+            />
           )}
           {hasAccess && view === "approvals" && <Approvals canApprove={isAdmin} onChat={() => openChat("churn")} />}
           {hasAccess && view === "workspaces" && <Workspaces user={user} />}

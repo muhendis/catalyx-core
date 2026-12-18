@@ -458,6 +458,22 @@ for (const role of ROLES) {
           }
         });
       },
+      // A chat opened from the list: on a phone the conversation takes the screen, "Chats" goes back.
+      "nav-chat": async () => {
+        await must(w, "a chat opens from the list", async () => {
+          await page.getByTestId("chat-item-gpu").click({ timeout: 4000 });
+          await expect(page.getByTestId("conversation").locator("h1")).toHaveText("GPU usage, November");
+          w.screen = "nav-chat--open";
+          await settle(page, w);
+          await shoot(page, w, "nav-chat--open");
+          await page.setViewportSize(PHONE);
+          await page.getByTestId("conv-back").click({ timeout: 4000 });
+          await expect(page.getByTestId("chat-item-gpu")).toBeVisible();
+          await expect(page.getByTestId("conversation")).toBeHidden();
+          await page.setViewportSize(DESKTOP);
+          w.screen = "nav-chat";
+        });
+      },
       // A click anywhere on a row opens its details, like its chevron does.
       "nav-deploys": async () => {
         await must(w, "a click on a deploy's row opens it", async () => {

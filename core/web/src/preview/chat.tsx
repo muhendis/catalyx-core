@@ -142,6 +142,9 @@ export function draftChat(text: string, id: number): Chat {
 export function Chats(props: {
   drafts: Chat[];
   selected: string;
+  /** On a narrow screen one pane shows: the list, or (true) the open conversation with a way back. */
+  open: boolean;
+  onBack: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onApprovals: () => void;
@@ -157,7 +160,7 @@ export function Chats(props: {
   }, [chat.id]);
 
   return (
-    <section className="chats" data-testid="chats">
+    <section className="chats" data-testid="chats" data-pane={props.open ? "conv" : "list"}>
       <aside className="chat-list" aria-label="Chats">
         <div className="chat-list-head">
           <h4>Chats</h4>
@@ -172,8 +175,10 @@ export function Chats(props: {
                 className={`chat-item${c.id === chat.id ? " active" : ""}`}
                 aria-current={c.id === chat.id ? "true" : undefined}
                 onClick={() => props.onSelect(c.id)}
+                data-testid={`chat-item-${c.id}`}
               >
-                <b>{c.title}</b>
+                <b title={c.title}>{c.title}</b>
+                <time>{c.messages[c.messages.length - 1]?.time}</time>
                 <StateDot tone={c.tone}>{c.state}</StateDot>
               </button>
             </li>
@@ -183,9 +188,24 @@ export function Chats(props: {
 
       <div className="conv" data-testid="conversation">
         <header className="conv-head">
+          <button type="button" className="btn btn-quiet btn-sm conv-back" onClick={props.onBack} data-testid="conv-back">
+            <ArrowRightIcon className="flip" width={14} height={14} /> Chats
+          </button>
           <div className="min0">
             <h1>{chat.title}</h1>
-            <p className="muted small">{chat.progress}</p>
+            {chat.stages ? (
+              <ol className="stages" aria-label="Steps">
+                {chat.stages.map((s) => (
+                  <li key={s.label} className={`stage stage-${s.state}`} aria-current={s.state === "now" ? "step" : undefined}>
+                    {s.state === "done" ? <CheckIcon width={12} height={12} /> : <i aria-hidden="true" />}
+                    {s.label}
+                    {s.note && <span className="stage-note">{s.note}</span>}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="muted small">{chat.progress}</p>
+            )}
           </div>
           <StatePill tone={chat.tone}>{chat.state}</StatePill>
         </header>
