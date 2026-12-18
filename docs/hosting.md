@@ -16,7 +16,7 @@ The cluster part of step 1 waits for the output of `core/scripts/hosting-preflig
 | 1 | Existing platform analysis | Done; the cluster's answers wait for `core/scripts/hosting-preflight.sh` |
 | 2 | Serving infrastructure | No Knative (D75); KServe is installed; the apps' rights and policies: `catalyx-hosting.yaml` |
 | 3 | Deployment management core (API) | Built and unit-tested (`core/api/src/hosting/`, chart value `hosting`); waits for its first run on the cluster ([turn it on](#turn-it-on)) |
-| 4 | App hosting: REST, gRPC, MCP, A2A | 4.1 the **Apps** screen built ([below](#step-41-the-apps-screen)); 4.2 gRPC through the gateway, 4.3 MCP and 4.4 A2A checks next (D79) |
+| 4 | App hosting: REST, gRPC, MCP, A2A | 4.1 the **Apps** screen built ([below](#step-41-the-apps-screen)); safe defaults (D84) in progress: version tags, read-only file system and secret names done; outgoing connections, who may call, digests, the new form and scaling (D85) next; Knative as a second runtime (D83) once the platform installs it; 4.2 gRPC, 4.3 MCP and 4.4 A2A after that |
 | 5 | App hosting lifecycle | After step 4 |
 | 6 | Classical ML hosting (KServe `InferenceService`) | After step 5; published through the gateway (D80) |
 | 7 | LLM infrastructure | vLLM on KServe (D81); `LLMInferenceService` and llm-d blocked on this cluster |
@@ -178,6 +178,21 @@ the workspace.
 **Not yet:** gRPC apps are refused until their gateway route is built (step 4.2: a gRPC client cannot add the
 `/gateway/<app>/` prefix); apps keep no data (no volumes); a team cannot size apps apart from notebooks
 (the plan's totals apply to each).
+
+### What an image needs
+
+Every rule below is checked by the API before anything is written and again by the admission policy
+`catalyx-apps` in Kubernetes (D78, D84):
+
+- It comes from the team's own registry project (D82) and names one version: a tag other than `latest`
+  (`churn-api:v3`) or a digest (`churn-api@sha256:…`).
+- It runs as a non-root user with any UID (OpenShift gives each namespace its own range) and group 0.
+- Its root file system is read-only: it writes only under `/tmp`, 64 MiB in memory, counted in its memory
+  limit and gone with the pod. Data belongs in a database.
+- It listens on the port given in the form, on `0.0.0.0`; it is ready once that port accepts connections.
+- It reads its settings from environment variables; passwords and keys only as secret values (a plain
+  variable named like `DB_PASSWORD`, `CLIENT_SECRET`, `API_KEY` or `GITHUB_TOKEN` is refused).
+- It logs to stdout.
 
 ### Step 4.1: the Apps screen
 

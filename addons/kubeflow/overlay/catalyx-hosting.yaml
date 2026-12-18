@@ -197,6 +197,19 @@ spec:
           has(c.resources.limits) && 'cpu' in c.resources.limits && 'memory' in c.resources.limits)
       message: every container needs CPU and memory requests and limits
       reason: Invalid
+    # D84: what runs cannot change by itself (a version tag other than latest, or a digest), and the image
+    # cannot be changed by the app (a read-only root file system; writable space only in volumes).
+    - expression: >-
+        variables.containers.all(c, c.image.substring(c.image.lastIndexOf('/') + 1).matches('@sha256:[0-9a-f]{64}$') ||
+          c.image.substring(c.image.lastIndexOf('/') + 1).matches('^[^@]*:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$') &&
+          !c.image.endsWith(':latest'))
+      message: every image needs a version tag other than latest, or a digest
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c, has(c.securityContext) &&
+          has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem)
+      message: every container must set readOnlyRootFilesystem to true
+      reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

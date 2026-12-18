@@ -12,6 +12,8 @@ use crate::workspaces::{self, Limits, WsConfig};
 pub const APPS_PER_TEAM: u32 = 20;
 /// The rollout of a change must finish within this; then the app is `failed`.
 const PROGRESS_DEADLINE: u32 = 600;
+/// The app's writable /tmp, in memory (D84).
+const TMP_SIZE: &str = "64Mi";
 /// Pod template annotation the secrets endpoint changes, so pods restart with the new values.
 pub const SECRETS_CHANGED: &str = "catalyx.io/secrets-changed";
 
@@ -164,7 +166,10 @@ pub fn app_objects(namespace: &str, app: &str, protocol: Protocol, revision: i32
             "allowPrivilegeEscalation": false,
             "capabilities": { "drop": ["ALL"] },
             "runAsNonRoot": true,
+            // Nothing in the image can be changed by a taken-over app (D84); /tmp is the one place to write.
+            "readOnlyRootFilesystem": true,
         },
+        "volumeMounts": [ { "name": "tmp", "mountPath": "/tmp" } ],
     });
     // A GPU replica cannot start beside the one it replaces when the GPUs are all in use: replace in place.
     let strategy = if spec.gpu > 0 {
@@ -191,6 +196,8 @@ pub fn app_objects(namespace: &str, app: &str, protocol: Protocol, revision: i32
                     "securityContext": { "runAsNonRoot": true, "seccompProfile": { "type": "RuntimeDefault" } },
                     "terminationGracePeriodSeconds": 30,
                     "containers": [container],
+                    // In memory, counted in the container's memory limit; gone with the pod.
+                    "volumes": [ { "name": "tmp", "emptyDir": { "medium": "Memory", "sizeLimit": TMP_SIZE } } ],
                 },
             },
         },
@@ -426,7 +433,11 @@ mod tests {
         assert_eq!(c["resources"]["limits"]["cpu"], "250m");
         assert_eq!(c["resources"]["limits"]["memory"], "256Mi");
         assert_eq!(c["env"][1]["valueFrom"]["secretKeyRef"]["name"], "hello-env");
-        assert!(pod.get("hostNetwork").is_none() && pod.get("volumes").is_none());
+        assert!(pod.get("hostNetwork").is_none());
+        // A read-only image; /tmp in memory, never a host path or a claim.
+        assert_eq!(c["securityContext"]["readOnlyRootFilesystem"], true);
+        assert_eq!(c["volumeMounts"][0]["mountPath"], "/tmp");
+        assert_eq!(pod["volumes"], json!([{ "name": "tmp", "emptyDir": { "medium": "Memory", "sizeLimit": "64Mi" } }]));
         assert_eq!(o[1]["spec"]["type"], "ClusterIP");
         assert_eq!(o[1]["spec"]["ports"][0]["port"], 80);
         assert!(o[1]["spec"]["ports"][0].get("appProtocol").is_none());

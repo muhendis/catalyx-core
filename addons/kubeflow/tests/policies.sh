@@ -198,7 +198,7 @@ echo "== app hosting (catalyx-hosting.yaml, D77, D78)"
 APPS=ai-platform-poc-apps-data; REG=image-registry.openshift-image-registry.svc:5000/ai-platform-poc/
 dep() { # dep <ns> <name> <image> [pod securityContext] [container securityContext] [extra pod spec]
   cat <<Y
-{apiVersion: apps/v1, kind: Deployment, metadata: {name: $2, namespace: $1}, spec: {selector: {matchLabels: {app: $2}}, template: {metadata: {labels: {app: $2}}, spec: {securityContext: ${4:-{runAsNonRoot: true\}}, ${6:-}containers: [{name: app, image: $3, securityContext: ${5:-{allowPrivilegeEscalation: false\}}, resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 500m, memory: 256Mi}}}]}}}}
+{apiVersion: apps/v1, kind: Deployment, metadata: {name: $2, namespace: $1}, spec: {selector: {matchLabels: {app: $2}}, template: {metadata: {labels: {app: $2}}, spec: {securityContext: ${4:-{runAsNonRoot: true\}}, ${6:-}containers: [{name: app, image: $3, securityContext: ${5:-{allowPrivilegeEscalation: false, readOnlyRootFilesystem: true\}}, resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 500m, memory: 256Mi}}}]}}}}
 Y
 }
 expect allow "an apps namespace with its label and registries" "" -- kubectl "${REC[@]}" apply -f - <<<"{apiVersion: v1, kind: Namespace, metadata: {name: $APPS, labels: {catalyx.io/apps: data}, annotations: {catalyx.io/registries: '$REG,quay.io/catalyx/'}}}"
@@ -222,6 +222,10 @@ expect deny  "privilege escalation not turned off" "allowPrivilegeEscalation to 
 expect deny  "a privileged container" "must not be privileged" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS priv ${REG}x:v1 '' '{privileged: true}')"
 expect deny  "host network" "host network, PID and IPC" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS hostnet ${REG}x:v1 '' '' 'hostNetwork: true, ')"
 expect deny  "a host path volume" "host path volumes" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS hostpath ${REG}x:v1 '' '' 'volumes: [{name: h, hostPath: {path: /}}], ')"
+expect deny  "an image without a version" "version tag other than latest" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS untagged ${REG}x)"
+expect deny  "an image at :latest" "version tag other than latest" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS latest ${REG}x:latest)"
+expect allow "an image by digest" "" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS digest ${REG}x@sha256:$(printf 'a%.0s' $(seq 64)))"
+expect deny  "a writable root file system" "readOnlyRootFilesystem to true" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS writable ${REG}x:v1 '' '{allowPrivilegeEscalation: false}')"
 expect deny  "no resource limits" "requests and limits" -- kubectl "${API[@]}" apply -f - <<<"{apiVersion: apps/v1, kind: Deployment, metadata: {name: nolimits, namespace: $APPS}, spec: {selector: {matchLabels: {app: nolimits}}, template: {metadata: {labels: {app: nolimits}}, spec: {securityContext: {runAsNonRoot: true}, containers: [{name: app, image: ${REG}x:v1, securityContext: {allowPrivilegeEscalation: false}}]}}}}"
 expect allow "a ClusterIP Service" "" -- kubectl "${API[@]}" -n $APPS create service clusterip hello --tcp=80:8080
 expect deny  "a NodePort Service (the gateway is the one way in)" "only ClusterIP Services" -- kubectl "${API[@]}" -n $APPS create service nodeport np --tcp=80:8080

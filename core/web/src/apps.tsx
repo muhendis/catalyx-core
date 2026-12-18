@@ -825,6 +825,23 @@ export function appNameProblem(n: string): string | null {
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 
+/** What is wrong with an image's version, in the API's rules (hosting/mod.rs image_version_problem), or null. */
+export function imageVersionProblem(image: string): string | null {
+  const last = image.slice(image.lastIndexOf("/") + 1);
+  const at = last.indexOf("@");
+  if (at >= 0) return /^sha256:[0-9a-f]{64}$/.test(last.slice(at + 1)) ? null : "A digest is @sha256: and 64 hex digits.";
+  const colon = last.indexOf(":");
+  if (colon < 0 || colon === last.length - 1) return "Give a version tag, such as :v3 (without one, Kubernetes runs :latest).";
+  if (last.slice(colon + 1) === "latest") return ":latest changes under the app; give a version tag, such as :v3.";
+  return null;
+}
+
+/** A plain variable whose name says it holds a password or key (hosting/mod.rs names_a_secret). */
+export function namesASecret(name: string): boolean {
+  const words = name.toUpperCase().split("_").filter(Boolean);
+  return words.some((w) => ["PASSWORD", "PASSWD", "SECRET", "CREDENTIALS"].includes(w)) || ["TOKEN", "KEY", "APIKEY"].includes(words[words.length - 1] ?? "");
+}
+
 /** KEY=value lines; blank lines and # comments are skipped. */
 export function parseEnv(text: string): { env: Record<string, string>; problem: string | null } {
   const env: Record<string, string> = {};
@@ -836,6 +853,7 @@ export function parseEnv(text: string): { env: Record<string, string>; problem: 
     if (eq < 0) return { env, problem: `Line ${i + 1}: write NAME=value.` };
     if (!ENV_NAME.test(k)) return { env, problem: `Line ${i + 1}: ${k || "the name"} is not a variable name (letters, digits, _).` };
     if (k in env) return { env, problem: `Line ${i + 1}: ${k} is set twice.` };
+    if (namesASecret(k)) return { env, problem: `Line ${i + 1}: ${k} looks like a password or key; add it under secret values instead.` };
     env[k] = line.slice(eq + 1).trim();
   }
   return { env, problem: null };
@@ -918,6 +936,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
   if (!img) problems.image = "Give the image to run.";
   else if (/\s/.test(img)) problems.image = "An image name has no spaces.";
   else if (team && !team.registries.some((r) => img.startsWith(r) && img.length > r.length)) problems.image = `It must come from ${team.registries.join(" or ")}`;
+  else if (imageVersionProblem(img)) problems.image = imageVersionProblem(img) ?? undefined;
   const port = Number(form.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) problems.port = "A port from 1 to 65535.";
   const min = Number(form.min);
@@ -1094,7 +1113,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
           "image",
           team ? (
             <>
-              From <code>{team.registries.join(" or ")}</code>. A fixed tag (v3) or a digest keeps each version exact.
+              From <code>{team.registries.join(" or ")}</code>, with a version tag (v3) or a digest; not latest.
             </>
           ) : (
             ""

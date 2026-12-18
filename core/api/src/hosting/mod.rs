@@ -179,6 +179,9 @@ impl Spec {
         if !registries.iter().any(|r| img.starts_with(r.as_str()) && img.len() > r.len()) {
             return Err(format!("image: only from the allowed registries ({})", registries.join(", ")));
         }
+        if let Some(problem) = image_version_problem(img) {
+            return Err(format!("image: {problem}"));
+        }
         if self.port == 0 {
             return Err("port: 1 to 65535".into());
         }
@@ -209,6 +212,9 @@ impl Spec {
             if !is_env_name(k) {
                 return Err(format!("env: {k:?} is not a variable name (letters, digits, _; not starting with a digit)"));
             }
+            if names_a_secret(k) {
+                return Err(format!("env: {k} looks like a password or key; make it a secret value, which is never shown again"));
+            }
             if v.len() > 4096 {
                 return Err(format!("env: {k} is longer than 4096 characters; put large values in a secret or the image"));
             }
@@ -233,6 +239,32 @@ impl Spec {
         }
         Ok(())
     }
+}
+
+/// What is wrong with an image's version: it must name one fixed version, a tag other than `latest` or a
+/// digest, so that what runs does not change by itself (D84). Only the last path segment is looked at; a
+/// registry's port (`host:5000/…`) is not a tag.
+pub fn image_version_problem(image: &str) -> Option<&'static str> {
+    let last = image.rsplit('/').next().unwrap_or(image);
+    if let Some((_, digest)) = last.split_once('@') {
+        let ok = digest.strip_prefix("sha256:").is_some_and(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()));
+        return (!ok).then_some("a digest is @sha256: and 64 hex digits");
+    }
+    match last.split_once(':') {
+        None | Some((_, "")) => Some("give a version tag (such as :v3) or a digest; without one Kubernetes runs :latest"),
+        Some((_, "latest")) => Some(":latest changes under the app; give a version tag (such as :v3) or a digest"),
+        Some(_) => None,
+    }
+}
+
+/// A plain variable's name that says it holds a password or key (D84): PASSWORD, PASSWD, SECRET or
+/// CREDENTIALS anywhere, TOKEN, KEY or APIKEY at the end (`API_KEY`, `GITHUB_TOKEN`, but not `TOKEN_URL`
+/// or `KEYCLOAK_URL`).
+pub fn names_a_secret(name: &str) -> bool {
+    let up = name.to_ascii_uppercase();
+    let words: Vec<&str> = up.split('_').filter(|w| !w.is_empty()).collect();
+    words.iter().any(|w| matches!(*w, "PASSWORD" | "PASSWD" | "SECRET" | "CREDENTIALS"))
+        || words.last().is_some_and(|w| matches!(*w, "TOKEN" | "KEY" | "APIKEY"))
 }
 
 /// An environment variable name, as Kubernetes and shells accept it.
@@ -298,6 +330,37 @@ mod tests {
         assert!(spec("docker.io/library/nginx").validate(&regs, &plan).is_err());
         assert!(spec("quay.io/catalyx/").validate(&regs, &plan).is_err());
         assert!(spec("quay.io/catalyx/a b").validate(&regs, &plan).is_err());
+    }
+
+    #[test]
+    fn images_name_one_version() {
+        let plan = defaults::team();
+        let regs = [REG.to_string()];
+        let d = "a".repeat(64);
+        for ok in [format!("{REG}app:v3"), format!("{REG}app:2.1.0"), format!("{REG}app@sha256:{d}"), format!("{REG}app:v3@sha256:{d}")] {
+            assert!(spec(&ok).validate(&regs, &plan).is_ok(), "{ok}");
+        }
+        for bad in [format!("{REG}app"), format!("{REG}app:latest"), format!("{REG}app:"), format!("{REG}app@sha256:abc"), format!("{REG}app@md5:{d}")] {
+            assert!(spec(&bad).validate(&regs, &plan).is_err(), "{bad}");
+        }
+        // The registry's port is not a tag.
+        assert!(image_version_problem("r.svc:5000/ns/app").is_some());
+    }
+
+    #[test]
+    fn secrets_are_not_plain_variables() {
+        for s in ["DB_PASSWORD", "password", "CLIENT_SECRET", "API_KEY", "GITHUB_TOKEN", "AWS_CREDENTIALS", "OPENAI_APIKEY", "SECRET_KEY_BASE"] {
+            assert!(names_a_secret(s), "{s}");
+        }
+        for s in ["TOKEN_URL", "KEYCLOAK_URL", "CACHE_KEY_PREFIX", "LOG_LEVEL", "MODEL_URL", "PWD"] {
+            assert!(!names_a_secret(s), "{s}");
+        }
+        let mut sp = spec(&format!("{REG}a:v1"));
+        sp.env.insert("DB_PASSWORD".into(), "x".into());
+        assert!(sp.validate(&[REG.to_string()], &defaults::team()).is_err());
+        sp.env.clear();
+        sp.secret_env.push("DB_PASSWORD".into());
+        assert!(sp.validate(&[REG.to_string()], &defaults::team()).is_ok());
     }
 
     #[test]
