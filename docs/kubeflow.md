@@ -28,7 +28,7 @@ New objects:
 | --- | --- |
 | Cluster | 25 CRDs (notebooks, profiles, pod defaults, Pipelines, Argo Workflows, Metacontroller, KServe; only KServe's `clusterstoragecontainers` may exist before, and is then shared), 46 ClusterRoles and 19 bindings (no aggregation into the built-in admin, edit and view roles), 9 webhooks (only on Kubeflow's own namespaces, KServe's own objects and model pods), 11 KServe model servers (`ClusterServingRuntime`s), PriorityClass `workflow-controller`, namespaces `kubeflow` and `oauth2-proxy` |
 | `kubeflow` | Dashboard, notebook controller and UI, Pipelines (with MySQL and SeaweedFS as the artifact store, 2 PVCs on the default StorageClass, Secrets `mysql-secret` and `mlpipeline-minio-artifact`), profile controller, KServe and its models page, the gateway, NetworkPolicies, `istio-cni` network (the cluster's Istio CNI runs through Multus), `nonroot-v2` for the 21 accounts whose pods run as fixed non-root UIDs (Pipelines, SeaweedFS, Metacontroller, the gateway, the models page) or get Istio's proxy, which runs as UID 1337 (the dashboard, notebook and profile controllers, Argo, KServe's local model controller) |
-| `oauth2-proxy` | oauth2-proxy (2 replicas), Secret `catalyx-kubeflow-oidc`, Ingress `catalyx-kubeflow` |
+| `oauth2-proxy` | oauth2-proxy (2 replicas), Secret `catalyx-kubeflow-oidc`, Ingresses `catalyx-kubeflow` (Kubeflow) and `catalyx-notebooks` (the notebooks, only `/notebook/` and `/oauth2/`, D73) |
 | Cluster, for Catalyx workspaces (D57) | `catalyx-workspaces.yaml`: ClusterRoles `catalyx-workspaces` (the reconciler: profiles, the namespaces' labels, volumes, bindings, Istio and network policies in workspace namespaces), `catalyx-notebooks` (bound per workspace for the API) and `catalyx-api-read` (the API reads notebooks), two bindings, and ValidatingAdmissionPolicies `catalyx-workspaces-scope` (the reconciler changes only `ai-platform-poc-u-*` and `ai-platform-poc-ws-*`) and `catalyx-notebooks` (images and sizes in workspace namespaces). Unused until Catalyx's `workspaces.enabled` |
 | `ai-platform-poc-models` | The model-serving profile (D64): KServe models and nothing else. Owner: one Catalyx user; the people who serve models are its contributors. [`models-namespace.yaml`](../addons/kubeflow/models-namespace.yaml): `istio-cni`, `nonroot-v2` for `default` (model servers with a fixed UID), quota `catalyx-serving-only` (no notebooks, no pipeline runs: those belong in workspaces), and `catalyx-models-from-litellm` (only LiteLLM reaches models) |
 
@@ -62,6 +62,7 @@ export KUBECONFIG=~/.kube/config                 # the file oc login wrote
 export CATALYX_NAMESPACE=ai-platform-poc         # Catalyx's namespace; models go into $CATALYX_NAMESPACE-models (D69)
 APPS=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
 H=kubeflow-ai-platform-poc.$APPS                 # Kubeflow's address
+NB=notebooks-ai-platform-poc.$APPS               # where notebooks open (D73): an origin of their own
 ID=id-ai-platform-poc.$APPS                      # the Catalyx identity address
 OWNER=admin1@catalyx.test                        # the Catalyx account that owns the profile
 oc auth can-i create customresourcedefinitions   # must say: yes
@@ -95,7 +96,7 @@ ours (`OK`): running `apply` again continues that install.
 ### 5. Plan: see what would be installed
 
 ```bash
-addons/kubeflow/install.sh plan $H $ID $OWNER
+addons/kubeflow/install.sh plan $H $NB $ID $OWNER
 ```
 
 It fetches Kubeflow's manifests (git, tag `v1.10.2`) into `addons/kubeflow/upstream`, builds the overlay into
@@ -103,7 +104,7 @@ It fetches Kubeflow's manifests (git, tag `v1.10.2`) into `addons/kubeflow/upstr
 
 | Line | Must show |
 | --- | --- |
-| `rendered … objects` | 313 (304 for Kubeflow, 9 for the Catalyx workspaces) |
+| `rendered … objects` | 315 (306 for Kubeflow and its sign-in, 9 for the Catalyx workspaces) |
 | `cluster …, user …` | This cluster and your user |
 | `what would be created` | Objects per kind and namespace, then the Secrets and the profile that `apply` writes |
 | `cluster-wide objects that exist already` | `none that would be changed`. Before it, `SHARED` lines are fine: KServe's `clusterstoragecontainers` CRD and its `default` object, used as they are. On the test cluster both show `Helm release kserve/llmisvc-crd` |
@@ -119,7 +120,7 @@ It is not in Git; read it or hand it to whoever approves changes on the cluster.
 ### 7. Apply: install
 
 ```bash
-addons/kubeflow/install.sh apply $H $ID $OWNER
+addons/kubeflow/install.sh apply $H $NB $ID $OWNER
 ```
 
 Paste this line alone and type `yes` by hand when asked: the question reads the next line of the terminal,
@@ -144,12 +145,14 @@ Running `apply` again is safe at any point: it continues where it stopped and ke
 ### 8. Check the pods
 
 ```bash
-oc -n oauth2-proxy get pods,ingress      # 2 oauth2-proxy pods Running, Ingress catalyx-kubeflow with host $H
+oc -n oauth2-proxy get pods,ingress      # 2 oauth2-proxy pods Running, Ingresses catalyx-kubeflow ($H) and catalyx-notebooks ($NB)
 oc -n kubeflow get pods                  # all Running; 2/2 where Istio added its proxy
 oc -n kubeflow get deploy kserve-controller-manager kserve-models-web-app   # both 1/1 available
 oc -n kubeflow get pods | grep -v -e Running -e Completed -e NAME    # must print nothing
 curl -sk -o /dev/null -w '%{http_code}\n' https://$H/            # 403: the sign-in page (not signed in)
 curl -sk -o /dev/null -w '%{http_code}\n' https://$H/pipeline/   # 403
+curl -sk -o /dev/null -w '%{http_code}\n' https://$NB/notebook/   # 403: the sign-in page, on the notebooks' address
+curl -sk -o /dev/null -w '%{http_code}\n' https://$NB/           # 503: the notebooks' address serves nothing else
 ```
 
 ### 9. Sign in
@@ -288,7 +291,7 @@ oc -n kubeflow delete deploy mysql seaweedfs                       # apply makes
 oc -n kubeflow delete pvc mysql-pv-claim seaweedfs-pvc
 oc -n kubeflow delete secret mysql-secret mlpipeline-minio-artifact
 oc -n kubeflow get pvc                                             # wait until both are gone
-addons/kubeflow/install.sh apply $H $ID $OWNER                    # new volumes, new random credentials
+addons/kubeflow/install.sh apply $H $NB $ID $OWNER                    # new volumes, new random credentials
 ```
 
 `apply` restarts the Pipelines pods that read the credentials when it writes new ones.
@@ -302,7 +305,7 @@ in it, so `apply` asks first:
 
 1. Before `apply`: copy what people need from the old notebooks' volumes
    (`oc -n ai-platform-poc-kubeflow get pvc`).
-2. `addons/kubeflow/install.sh apply $H $ID $OWNER` makes the new profile and its objects, then shows what
+2. `addons/kubeflow/install.sh apply $H $NB $ID $OWNER` makes the new profile and its objects, then shows what
    is still in the old one (models, notebooks, volumes) and asks for its name. Enter keeps it.
 3. Before you type the name: apply each model again in `ai-platform-poc-models` (the example:
    `oc -n $CATALYX_NAMESPACE-models apply -f addons/kubeflow/examples/sklearn-iris.yaml`), wait for `READY True`, and change its

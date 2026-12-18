@@ -341,7 +341,7 @@ pub struct NotebookView {
     pub volumes: Vec<String>,
 }
 
-pub fn view(nb: &Value, kubeflow_url: &str) -> NotebookView {
+pub fn view(nb: &Value, notebooks_url: &str) -> NotebookView {
     let md = &nb["metadata"];
     let ns = md["namespace"].as_str().unwrap_or_default().to_string();
     let name = md["name"].as_str().unwrap_or_default().to_string();
@@ -367,7 +367,7 @@ pub fn view(nb: &Value, kubeflow_url: &str) -> NotebookView {
         .map(|v| v.iter().filter_map(|v| v["persistentVolumeClaim"]["claimName"].as_str().map(str::to_string)).collect())
         .unwrap_or_default();
     NotebookView {
-        url: format!("{kubeflow_url}/notebook/{ns}/{name}/"),
+        url: format!("{notebooks_url}/notebook/{ns}/{name}/"),
         name,
         namespace: ns,
         owner_sub: md["labels"][OWNER_LABEL].as_str().map(str::to_string),
@@ -394,6 +394,7 @@ mod tests {
         WsConfig {
             release_namespace: "ai-platform-poc".into(),
             kubeflow_url: "https://kf.example.com".into(),
+            notebooks_url: "https://nb.example.com".into(),
             litellm_namespace: "ai-platform-poc-litellm".into(),
             observability_namespace: "ai-platform-poc-observability".into(),
             gateway_principal: "cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway".into(),

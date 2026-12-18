@@ -179,6 +179,7 @@ Five addresses lead into the cluster, all on the router's wildcard domain (`<app
 | `id-ai-platform-poc.<apps-domain>` | Keycloak: sign-in pages, account page, admin consoles, the token URL | Every browser sign-in; programs getting JWTs |
 | `litellm-ai-platform-poc.<apps-domain>` | LiteLLM: model API `/v1`, admin UI `/ui` | Programs with a LiteLLM key; Catalyx admins in the UI |
 | `kubeflow-ai-platform-poc.<apps-domain>` | Kubeflow: dashboard, notebooks `/notebook/…`, Pipelines `/pipeline` | Data scientists and developers |
+| `notebooks-ai-platform-poc.<apps-domain>` | The notebooks only (`/notebook/…`, sign-in `/oauth2/…`), Kubeflow's oauth2-proxy on an origin of its own (D73); Catalyx's *Open* goes here | Workspace members |
 | `grafana-ai-platform-poc.<apps-domain>` | Grafana: dashboards, logs, alerts | Catalyx admins |
 
 ### One sign-in for the whole platform
@@ -465,7 +466,7 @@ What the realm `catalyx` contains:
 | Client `catalyx-web` | Public client of the web UI: Authorization Code + PKCE, redirects only to the app address |
 | Client `catalyx-api` | Holds the roles. An audience mapper on `catalyx-web` puts `catalyx-api` into every token. Confidential, with a service account the API uses to keep published services and access tokens (D42, D48) |
 | Client `svc-hello` | The sample app's permission: role `invoke` |
-| Clients `kubeflow`, `litellm` | Sign-in of Kubeflow (oauth2-proxy) and of LiteLLM's admin UI: confidential, Authorization Code, one redirect each, a `groups` claim. Not in the realm file: the admin Job keeps them from `hosts.kubeflow` / `hosts.litellm` (D53) |
+| Clients `kubeflow`, `litellm` | Sign-in of Kubeflow (oauth2-proxy; it also signs in on `hosts.notebooks`, a second redirect, D73) and of LiteLLM's admin UI: confidential, Authorization Code, one redirect each, a `groups` claim. Not in the realm file: the admin Job keeps them from `hosts.kubeflow` / `hosts.litellm` (D53) |
 | Clients `svc-<name>`, `cred-<name>` | Made by the API: a service published from the app (role `invoke`, attributes `catalyx.gateway.*`); an access token (confidential, service account, JWTs of 5 minutes, the app's address as web origin, attributes `catalyx.credential.*`) |
 | Roles | `catalyx-developer` (includes `svc-hello` `invoke`), `catalyx-admin` (includes `catalyx-developer`), `catalyx-model-host` ([access.md](access.md)) |
 | Group `catalyx-admins` | Catalyx admins: the `catalyx-admin` role plus user management in this realm |

@@ -52,6 +52,7 @@ namespace with its own install. The order: [openshift.md](openshift.md#the-whole
 | App address (`hosts.app`) | The web UI, the API under `/api`, the published services under `/gateway/<service>/` |
 | Identity address (`hosts.identity`) | Keycloak: sign-in pages and admin console |
 | Kubeflow address (`hosts.kubeflow`, optional) | Not served by this chart: Kubeflow's own address. Set, the chart creates the Keycloak client `kubeflow` for it ([access.md](access.md#apps-that-sign-in-with-keycloak)) |
+| Notebooks address (`hosts.notebooks`, with workspaces) | Not served by this chart: where notebooks open, Kubeflow's oauth2-proxy on an origin of its own (D73); a second sign-in address of the client `kubeflow`. The same name goes to `addons/kubeflow/install.sh` |
 | LiteLLM address (`hosts.litellm`, optional) | Not served by this chart: LiteLLM's address ([litellm.md](litellm.md)). Set, the chart creates the Keycloak client `litellm` |
 | Grafana address (`hosts.grafana`, optional) | Not served by this chart: the monitoring's address ([observability.md](observability.md)). Set, the chart creates the Keycloak client `grafana` |
 
@@ -135,6 +136,7 @@ helm upgrade --install catalyx core/chart -n ai-platform-poc \
   --set hosts.app=catalyx-ai-platform-poc.$APPS \
   --set hosts.identity=id-ai-platform-poc.$APPS \
   --set hosts.kubeflow=kubeflow-ai-platform-poc.$APPS \
+  --set hosts.notebooks=notebooks-ai-platform-poc.$APPS \
   --set hosts.litellm=litellm-ai-platform-poc.$APPS \
   --set hosts.grafana=grafana-ai-platform-poc.$APPS \
   --set imageRegistry=image-registry.openshift-image-registry.svc:5000/ai-platform-poc \
@@ -180,7 +182,7 @@ install starts.
 
 | What | Settings |
 | --- | --- |
-| Addresses | `hosts.app`, `hosts.identity` (given in the install command); `hosts.kubeflow`, `hosts.litellm`, `hosts.grafana` (optional: the Keycloak clients of those apps) |
+| Addresses | `hosts.app`, `hosts.identity` (given in the install command); `hosts.kubeflow`, `hosts.notebooks`, `hosts.litellm`, `hosts.grafana` (optional: the Keycloak clients of those apps; `hosts.notebooks` is where notebooks open) |
 | Image registry | `imageRegistry` (given in the install command); `api.image`, `web.image` are `name:commit`, written by the build scripts |
 | Ingress | `ingress.className` (empty: the cluster's default), `ingress.tlsSecret` (empty: the controller's certificate), `ingress.annotations`, `ingress.caSecret` (a Secret whose key `ca.crt` is a private CA the app offers for download at `/ca.crt`; missing = nothing offered) |
 | Each component | `api`, `web`, `keycloak`, `postgres`: `image`, `replicas`, `resources` |
@@ -194,7 +196,7 @@ install starts.
 | Images | `imagePullPolicy`, `imagePullSecrets` |
 | Labels | `commonLabels`, `podAnnotations` |
 | Test users | `testUsers` (off by default) |
-| Workspaces | `workspaces.enabled` (off by default; needs `hosts.kubeflow`, the API and Kubeflow with `addons/kubeflow/overlay/catalyx-workspaces.yaml`), `workspaces.replicas`, `reconcileSeconds`, `litellmNamespace`, `database`, `resources` ([workspaces.md](workspaces.md)) |
+| Workspaces | `workspaces.enabled` (off by default; needs `hosts.kubeflow`, `hosts.notebooks`, the API and Kubeflow with `addons/kubeflow/overlay/catalyx-workspaces.yaml`), `workspaces.replicas`, `reconcileSeconds`, `litellmNamespace`, `database`, `resources` ([workspaces.md](workspaces.md)) |
 | Metrics | `metrics.enabled` |
 | Name shown in the admin console | `environment` (empty: the app address) |
 

@@ -108,7 +108,9 @@ expect "the same name again is refused" 409 POST "/api/v1/workspaces/$WS/noteboo
 status() { api GET "/api/v1/workspaces/$WS/notebooks" dev1; [ "$(jq -r --arg n "$NB" '.notebooks[] | select(.name==$n) | .status' <<<"$BODY")" = "$1" ]; }
 until_ok 900 "$NB running (the first image pull takes minutes)" status running
 result "it runs (image pulled, volume mounted)" "$RESULT" "$(jq -r --arg n "$NB" '.notebooks[] | select(.name==$n) | .status + " " + (.message // "")' <<<"$BODY")"
-result "its URL is Kubeflow's notebook path" "$(grep -q "/notebook/$NS/$NB/$" <<<"$(jq -r --arg n "$NB" '.notebooks[] | select(.name==$n) | .url' <<<"$BODY")" && echo 1 || echo 0)" ""
+NB_URL="$(kubectl -n "$NAMESPACE" get configmap catalyx-api-config -o jsonpath='{.data.CATALYX_NOTEBOOKS_URL}')"
+URL="$(jq -r --arg n "$NB" '.notebooks[] | select(.name==$n) | .url' <<<"$BODY")"
+result "its URL is on the notebooks' own address (D73)" "$([ -n "$NB_URL" ] && [ "$URL" = "$NB_URL/notebook/$NS/$NB/" ] && echo 1 || echo 0)" "$URL"
 expect "both1 (not in dev1's workspace) may not stop it" 403 POST "/api/v1/workspaces/$WS/notebooks/$NB/stop" both1
 expect "an admin sees it in the console list" 200 GET /api/v1/admin/notebooks admin1
 result "  listed with its workspace" "$(jq -e --arg n "$NB" --arg w "$WS" '.notebooks | any(.name==$n and .workspace==$w)' <<<"$BODY" >/dev/null && echo 1 || echo 0)" ""

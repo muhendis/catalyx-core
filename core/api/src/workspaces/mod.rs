@@ -194,8 +194,11 @@ impl Settings {
 pub struct WsConfig {
     /// Namespace of the Catalyx release; workspace namespaces are `<it>-u-<user>` and `<it>-ws-<team>`.
     pub release_namespace: String,
-    /// https://<hosts.kubeflow>: notebooks open at <it>/notebook/<ns>/<name>/.
+    /// https://<hosts.kubeflow>: Kubeflow's dashboard (the Kubeflow link of Workspaces).
     pub kubeflow_url: String,
+    /// https://<hosts.notebooks>: notebooks open at <it>/notebook/<ns>/<name>/ (D73), on an origin of
+    /// their own; Kubeflow's address when unset.
+    pub notebooks_url: String,
     /// LiteLLM's namespace: the only one that reaches a team's models.
     pub litellm_namespace: String,
     /// The observability namespace: its Prometheus reads the models' Istio proxies (port 15020).
@@ -215,6 +218,7 @@ impl WsConfig {
             observability_namespace: format!("{release_namespace}-observability"),
             release_namespace,
             kubeflow_url: get("CATALYX_KUBEFLOW_URL", "").trim_end_matches('/').to_string(),
+            notebooks_url: get("CATALYX_NOTEBOOKS_URL", &get("CATALYX_KUBEFLOW_URL", "")).trim_end_matches('/').to_string(),
             gateway_principal: get("CATALYX_KUBEFLOW_GATEWAY_PRINCIPAL", "cluster.local/ns/kubeflow/sa/kubeflow-ingressgateway"),
             reconcile_seconds: get("CATALYX_RECONCILE_SECONDS", "30").parse().context("CATALYX_RECONCILE_SECONDS")?,
         })

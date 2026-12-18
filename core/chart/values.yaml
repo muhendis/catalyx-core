@@ -19,6 +19,11 @@ hosts:
   # oauth2-proxy; litellm: LiteLLM's admin UI and grafana: Grafana, Catalyx admins only); "" removes
   # that client.
   kubeflow: ""               # e.g. kubeflow-ai-platform-poc.<apps-domain>
+  # Where notebooks open (D73): https://<notebooks>/notebook/<namespace>/<name>/, served by Kubeflow's
+  # oauth2-proxy like hosts.kubeflow but on an origin of its own, so the code people run in a notebook
+  # never shares an origin with Catalyx or the Kubeflow dashboard. Needed with workspaces.enabled; the
+  # same name goes to addons/kubeflow/install.sh. Also a sign-in address of the Keycloak client kubeflow.
+  notebooks: ""              # e.g. notebooks-ai-platform-poc.<apps-domain>
   litellm: ""                # e.g. litellm-ai-platform-poc.<apps-domain>
   grafana: ""                # e.g. grafana-ai-platform-poc.<apps-domain> (addons/observability/chart)
 

@@ -140,7 +140,13 @@ topologySpreadConstraints:
 {{- fail "workspaces.enabled needs api.enabled: people make notebooks through the API" -}}
 {{- end -}}
 {{- if and .Values.workspaces.enabled (not .Values.hosts.kubeflow) -}}
-{{- fail "workspaces.enabled needs hosts.kubeflow: notebooks open at https://<hosts.kubeflow>/notebook/... (docs/workspaces.md)" -}}
+{{- fail "workspaces.enabled needs hosts.kubeflow: Kubeflow runs the notebooks (docs/workspaces.md)" -}}
+{{- end -}}
+{{- if and .Values.workspaces.enabled (not .Values.hosts.notebooks) -}}
+{{- fail "workspaces.enabled needs hosts.notebooks: notebooks open at https://<hosts.notebooks>/notebook/... (D73, docs/workspaces.md)" -}}
+{{- end -}}
+{{- if and .Values.hosts.notebooks (not .Values.hosts.kubeflow) -}}
+{{- fail "hosts.notebooks needs hosts.kubeflow: Kubeflow's oauth2-proxy serves both, with the Keycloak client kubeflow" -}}
 {{- end -}}
 {{- with .Values.passwords.existingSecret -}}
 {{- $s := lookup "v1" "Secret" $.Release.Namespace . -}}

@@ -30,7 +30,7 @@ import sys, yaml
 docs = [d for d in yaml.safe_load_all(sys.stdin) if d and d.get("kind") == "NetworkPolicy"]
 print(yaml.safe_dump_all(docs))'; }
 helm template catalyx "$ROOT/core/chart" -n $CORE --set hosts.app=a.example.com --set hosts.identity=b.example.com \
-  --set imageRegistry=localhost:5000/catalyx-core --set workspaces.enabled=true --set hosts.kubeflow=k.example.com \
+  --set imageRegistry=localhost:5000/catalyx-core --set workspaces.enabled=true --set hosts.kubeflow=k.example.com --set hosts.notebooks=nb.example.com \
   | only_netpol > "$W/core.yaml"
 helm template litellm "$ROOT/addons/litellm/chart" -n $LLM --set hosts.litellm=litellm.example.com | only_netpol > "$W/litellm.yaml"
 helm template observability "$ROOT/addons/observability/chart" -n $OBS --set hosts.grafana=grafana.example.com \

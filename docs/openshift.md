@@ -119,6 +119,7 @@ helm upgrade --install catalyx core/chart -n $CATALYX_NAMESPACE \
   --set hosts.app=catalyx-ai-platform-poc.$APPS \
   --set hosts.identity=id-ai-platform-poc.$APPS \
   --set hosts.kubeflow=kubeflow-ai-platform-poc.$APPS \
+  --set hosts.notebooks=notebooks-ai-platform-poc.$APPS \
   --set hosts.litellm=litellm-ai-platform-poc.$APPS \
   --set hosts.grafana=grafana-ai-platform-poc.$APPS \
   --set imageRegistry=image-registry.openshift-image-registry.svc:5000/$CATALYX_NAMESPACE \
@@ -127,7 +128,8 @@ helm upgrade --install catalyx core/chart -n $CATALYX_NAMESPACE \
 ```
 
 `hosts.kubeflow`, `hosts.litellm` and `hosts.grafana` make Keycloak clients for Kubeflow, LiteLLM and
-Grafana (sign-in with the Catalyx accounts); leave out those not installed. LiteLLM:
+Grafana (sign-in with the Catalyx accounts); leave out those not installed. `hosts.notebooks` is where
+notebooks open (D73), signed in by Kubeflow's client; it goes with `hosts.kubeflow`. LiteLLM:
 [litellm.md](litellm.md). Metrics, logs and Grafana (cluster admin): [observability.md](observability.md).
 
 **Workspaces** (notebooks from Catalyx, D57): after Kubeflow is installed ([kubeflow.md](kubeflow.md); its

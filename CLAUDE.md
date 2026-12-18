@@ -107,7 +107,11 @@ Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.ap
 - **Keycloak clients of other apps are kept by the admin Job, not the realm file (D53)**: `hosts.kubeflow` →
   client `kubeflow`, `hosts.litellm` → client `litellm`, `hosts.grafana` → client `grafana` (confidential,
   `groups` claim, secrets `kubeflow-client-secret` / `litellm-client-secret` / `grafana-client-secret`);
-  unset removes the client.
+  unset removes the client. `hosts.notebooks` is a second address of client `kubeflow`.
+- **Notebooks open on an origin of their own (D73)**: `https://<hosts.notebooks>/notebook/<ns>/<name>/`,
+  Kubeflow's oauth2-proxy behind Ingress `catalyx-notebooks` (only `/notebook/` and `/oauth2/`), never under
+  the Catalyx or Kubeflow host: a notebook runs what people write, and on the app's origin it could read
+  the app's tokens. `workspaces.enabled` needs it; `addons/kubeflow/install.sh` takes the same name.
 - **Issuer = public identity URL; JWKS from the in-cluster Service** `catalyx-keycloak:8080`.
 - **API health and metrics on port 8081** (`/metrics`: requests by route, method, status, D62), not in the Service, never routed. The gateway does the same (`/ready`, metrics on 8081; Envoy admin on 127.0.0.1 only).
 - **API gateway = Envoy in our namespace (D41)**, no Istio/kgateway/CRDs. Services at `/gateway/<name>/`; Envoy checks

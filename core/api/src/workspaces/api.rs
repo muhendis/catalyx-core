@@ -149,7 +149,7 @@ fn workspace_json(w: &Workspaces, ws: &Workspace, role: &str) -> Value {
 
 async fn notebooks_in(w: &Workspaces, ns: &str) -> Res<Vec<NotebookView>> {
     let items = w.kube.list(&paths::notebooks(ns), None).await.map_err(kube)?;
-    Ok(items.iter().map(|n| objects::view(n, &w.cfg.kubeflow_url)).collect())
+    Ok(items.iter().map(|n| objects::view(n, &w.cfg.notebooks_url)).collect())
 }
 
 fn is_mine(nb: &NotebookView, user: &AuthUser) -> bool {
@@ -355,7 +355,7 @@ async fn create_notebook(
     )
     .await
     .map_err(db)?;
-    Ok((StatusCode::CREATED, Json(json!(objects::view(&made, &w.cfg.kubeflow_url)))))
+    Ok((StatusCode::CREATED, Json(json!(objects::view(&made, &w.cfg.notebooks_url)))))
 }
 
 fn check_size(l: &Limits, cpu: u64, mem: u64, gpu: u32) -> Res<()> {
@@ -946,7 +946,7 @@ async fn admin_notebooks(State(state): State<AppState>, user: AuthUser) -> Res<J
     let list: Vec<Value> = items
         .iter()
         .filter_map(|n| {
-            let v = objects::view(n, &w.cfg.kubeflow_url);
+            let v = objects::view(n, &w.cfg.notebooks_url);
             let ws = spaces.iter().find(|s| s.namespace == v.namespace)?;
             let mut j = json!(v);
             j["workspace"] = json!(ws.name);

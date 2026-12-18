@@ -46,7 +46,7 @@ if grep -Eq '^\s*(runAsUser|fsGroup):' <<<"$rendered"; then bad "a fixed runAsUs
 dups="$(printf '%s\n' "$rendered" | awk '/^---/{k=""; m=0} /^kind:/{k=$2} /^metadata:/{m=1; next} m && /^  name:/{print k "/" $2; m=0} /^[a-z]/{m=0}' | sort | uniq -d | tr '\n' ' ')"
 [ -z "$dups" ] && ok "every object is rendered once" || bad "rendered twice: $dups"
 # Workspaces (D57): the reconciler and its database Job, only with the API and a Kubeflow host.
-WSET=("${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=kubeflow.example.com)
+WSET=("${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=kubeflow.example.com --set hosts.notebooks=notebooks.example.com)
 if wrendered="$(helm template catalyx "$CHART" -n ai-platform-poc "${WSET[@]}" 2>&1)"; then
   wkinds="$(printf '%s\n' "$wrendered" | awk '/^kind:/{print $2}' | sort -u | tr '\n' ' ')"
   wodd=""; for k in $wkinds; do [[ " $std ServiceAccount Role RoleBinding " == *" $k "* ]] || wodd="$wodd $k"; done
@@ -74,7 +74,10 @@ if grep -q 'RUST_LOG: "debug"' <<<"$lvl" && grep -q 'name: RUST_LOG, value: "war
 else bad "logs: levels"; fi
 expect_fail "an unknown log level" "${SET[@]}" --set api.logLevel=verbose
 expect_fail "workspaces without hosts.kubeflow" "${SET[@]}" --set workspaces.enabled=true
-expect_fail "workspaces without the API" "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=kubeflow.example.com --set api.enabled=false --set gateway.enabled=false
+expect_fail "workspaces without hosts.notebooks" "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=kubeflow.example.com
+expect_fail "hosts.notebooks without hosts.kubeflow" "${SET[@]}" --set hosts.notebooks=notebooks.example.com
+expect_fail "notebooks host that is not a DNS name" "${SET[@]}" --set hosts.notebooks=https://nb.example.com
+expect_fail "workspaces without the API" "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=kubeflow.example.com --set hosts.notebooks=notebooks.example.com --set api.enabled=false --set gateway.enabled=false
 
 echo "== chart catalyx-litellm (LiteLLM, namespace ai-platform-poc-litellm)"
 LCHART="$ROOT/addons/litellm/chart"
@@ -172,7 +175,7 @@ else bad "pipeline in containers"; printf '%s\n' "$out" | grep -v '^  ok' | tail
 echo "== addons/kubeflow/overlay (only with the upstream manifests in addons/kubeflow/upstream: addons/kubeflow/install.sh plan fetches them)"
 if [ -d "$ROOT/addons/kubeflow/upstream/.git" ] && command -v kubectl >/dev/null; then
   if [ -f "$ROOT/addons/kubeflow/overlay/cluster.env" ]; then kenv=""; else kenv="$ROOT/addons/kubeflow/overlay/cluster.env"
-    printf 'KUBEFLOW_HOST=kubeflow.example.com\nIDENTITY_HOST=id.example.com\n' > "$kenv"; fi
+    printf 'KUBEFLOW_HOST=kubeflow.example.com\nNOTEBOOKS_HOST=notebooks.example.com\nIDENTITY_HOST=id.example.com\n' > "$kenv"; fi
   if kubectl kustomize "$ROOT/addons/kubeflow/overlay" 2>/dev/null | sed "s/__CATALYX_NAMESPACE__/ai-platform-poc/g" > "$CHECK_DIR/kubeflow.yaml" && [ -s "$CHECK_DIR/kubeflow.yaml" ]; then
     ok "renders ($(grep -c '^kind:' "$CHECK_DIR/kubeflow.yaml") objects)"
     # OpenShift: a pod Istio injects runs its proxy as UID 1337, which restricted-v2 refuses; its service
@@ -218,7 +221,7 @@ echo "== namespaces (D64, D65, D69: every name follows the Catalyx namespace; Ne
 # Every name follows the namespace Catalyx is installed in (D69): render everything for another one and
 # look for the old name, a token left in, and the derived names where they belong.
 P=acme-ai; ND="$CHECK_DIR/ns"; mkdir -p "$ND"
-helm template catalyx "$ROOT/core/chart" -n $P "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=k.example.com > "$ND/core.yaml" 2>&1
+helm template catalyx "$ROOT/core/chart" -n $P "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=k.example.com --set hosts.notebooks=nb.example.com > "$ND/core.yaml" 2>&1
 helm template litellm "$ROOT/addons/litellm/chart" -n $P-litellm --set hosts.litellm=l.example.com --set hosts.identity=id.example.com > "$ND/litellm.yaml" 2>&1
 helm template observability "$ROOT/addons/observability/chart" -n $P-observability --set hosts.grafana=g.example.com --set hosts.identity=id.example.com > "$ND/obs.yaml" 2>&1
 for f in catalyx-workspaces.yaml istio-auth.yaml oauth2_proxy.cfg; do sed "s/__CATALYX_NAMESPACE__/$P/g" "$ROOT/addons/kubeflow/overlay/$f" > "$ND/kf-$f"; done
@@ -304,7 +307,7 @@ for d in yaml.safe_load_all(sys.stdin):
     n += 1
     if (t.get("labels") or {}).get("app.kubernetes.io/part-of") != want: bad.append(k + "/" + d["metadata"]["name"])
 print(n, " ".join(bad)); sys.exit(1 if bad or not n else 0)' "$1"; }
-for spec in "core|catalyx|$(helm template catalyx "$ROOT/core/chart" -n ai-platform-poc "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=k.example.com 2>/dev/null)" \
+for spec in "core|catalyx|$(helm template catalyx "$ROOT/core/chart" -n ai-platform-poc "${SET[@]}" --set workspaces.enabled=true --set hosts.kubeflow=k.example.com --set hosts.notebooks=nb.example.com 2>/dev/null)" \
             "litellm|catalyx|$(helm template litellm "$ROOT/addons/litellm/chart" -n ai-platform-poc-litellm --set hosts.litellm=l.example.com 2>/dev/null)" \
             "observability|catalyx-observability|$(helm template observability "$ROOT/addons/observability/chart" -n ai-platform-poc-observability --set hosts.grafana=g.example.com --set hosts.identity=i.example.com 2>/dev/null)"; do
   chart="${spec%%|*}"; rest="${spec#*|}"; label="${rest%%|*}"; out="$(printf '%s' "${rest#*|}" | partof "$label")"

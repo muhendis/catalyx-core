@@ -1,7 +1,7 @@
 # Kubeflow's own entry, so the cluster's shared Istio ingress gateway and the mesh configuration stay as
 # they are (D54). The path of a request:
 #
-#   OpenShift router (Ingress catalyx-kubeflow, edge TLS) -> oauth2-proxy (Keycloak sign-in, adds the ID
+#   OpenShift router (Ingress catalyx-kubeflow, edge TLS; catalyx-notebooks for the notebooks) -> oauth2-proxy (Keycloak sign-in, adds the ID
 #   token as Authorization: Bearer) -> kubeflow-ingressgateway (Istio checks the token, routes by the
 #   VirtualServices of kubeflow-gateway) -> Kubeflow's services
 #
@@ -92,6 +92,38 @@ spec:
       http:
         paths:
           - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: oauth2-proxy
+                port: { number: 80 }
+---
+# The notebooks' own address (D73): the same oauth2-proxy, but only the notebooks (/notebook/) and the
+# sign-in (/oauth2/) on a host of their own. A notebook runs what people write in it; on its own origin
+# that code can never read the Catalyx app's or the Kubeflow dashboard's pages or tokens. Signing in
+# here is one more click on "Sign in with Catalyx", with no password while the Keycloak session lasts.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: catalyx-notebooks
+  namespace: oauth2-proxy
+  annotations:
+    route.openshift.io/termination: edge
+    # JupyterLab and VS Code keep websockets open and wait on long cells; the router's default is 30 s.
+    haproxy.router.openshift.io/timeout: 300s
+spec:
+  tls: [{}]
+  rules:
+    - host: PATCH_ME
+      http:
+        paths:
+          - path: /notebook/
+            pathType: Prefix
+            backend:
+              service:
+                name: oauth2-proxy
+                port: { number: 80 }
+          - path: /oauth2/
             pathType: Prefix
             backend:
               service:

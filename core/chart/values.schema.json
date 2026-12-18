@@ -133,6 +133,9 @@
         "kubeflow": {
           "$ref": "#/definitions/host"
         },
+        "notebooks": {
+          "$ref": "#/definitions/host"
+        },
         "litellm": {
           "$ref": "#/definitions/host"
         },

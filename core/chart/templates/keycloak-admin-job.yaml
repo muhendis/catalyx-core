@@ -32,6 +32,7 @@ spec:
             {{- end }}
             # Sign-in clients of the AI platform (D50); an empty URL removes the client.
             - { name: KUBEFLOW_URL, value: {{ with .Values.hosts.kubeflow }}{{ printf "https://%s" . | quote }}{{ else }}""{{ end }} }
+            - { name: NOTEBOOKS_URL, value: {{ with .Values.hosts.notebooks }}{{ printf "https://%s" . | quote }}{{ else }}""{{ end }} }
             - { name: LITELLM_URL, value: {{ with .Values.hosts.litellm }}{{ printf "https://%s" . | quote }}{{ else }}""{{ end }} }
             - { name: GRAFANA_URL, value: {{ with .Values.hosts.grafana }}{{ printf "https://%s" . | quote }}{{ else }}""{{ end }} }
             {{- range $var, $key := dict "KUBEFLOW_SECRET" "kubeflow-client-secret" "LITELLM_SECRET" "litellm-client-secret" "GRAFANA_SECRET" "grafana-client-secret" }}
@@ -64,11 +65,14 @@ spec:
               id="$(kc get users -r master -q "username=$BOOT_USER" -q exact=true --fields id --format csv --noquotes)"
               if [ -n "$id" ]; then kc delete "users/$id" -r master; echo "deleted $BOOT_USER"; fi
 
-              # client <clientId> <url> <redirect path> <secret>: a confidential sign-in client of the
-              # catalyx realm, kept as the values say (created, or updated to the url and secret).
+              # client <clientId> <url> <redirect path> <secret> [<more url>]: a confidential sign-in client of
+              # the catalyx realm, kept as the values say (created, or updated to the urls and secret). A
+              # second url signs in at the same redirect path on another host (kubeflow: the notebooks, D73).
               # Its tokens carry the user's groups (claim "groups", e.g. catalyx-admins).
               client() {
-                local cid="$1" url="$2" path="$3" secret="$4" id
+                local cid="$1" url="$2" path="$3" secret="$4" more="${5:-}" id redirects origins
+                redirects="\"$url$path\""; origins="\"$url\""
+                if [ -n "$url" ] && [ -n "$more" ]; then redirects="$redirects,\"$more$path\""; origins="$origins,\"$more\""; fi
                 id="$(kc get clients -r catalyx -q "clientId=$cid" --fields id --format csv --noquotes)"
                 if [ -z "$url" ]; then
                   if [ -n "$id" ]; then kc delete "clients/$id" -r catalyx; echo "removed client $cid"; fi
@@ -78,7 +82,7 @@ spec:
                 set -- -s "clientId=$cid" -s "name=$cid" -s enabled=true -s protocol=openid-connect \
                   -s publicClient=false -s clientAuthenticatorType=client-secret -s "secret=$secret" \
                   -s standardFlowEnabled=true -s implicitFlowEnabled=false -s directAccessGrantsEnabled=false \
-                  -s serviceAccountsEnabled=false -s "rootUrl=$url" -s "redirectUris=[\"$url$path\"]" -s "webOrigins=[\"$url\"]"
+                  -s serviceAccountsEnabled=false -s "rootUrl=$url" -s "redirectUris=[$redirects]" -s "webOrigins=[$origins]"
                 if [ -z "$id" ]; then
                   kc create clients -r catalyx "$@"
                   id="$(kc get clients -r catalyx -q "clientId=$cid" --fields id --format csv --noquotes)"
@@ -92,7 +96,7 @@ spec:
                     -s 'config."id.token.claim"=true' -s 'config."access.token.claim"=true' -s 'config."userinfo.token.claim"=true'
                 fi
               }
-              client kubeflow "$KUBEFLOW_URL" /oauth2/callback "${KUBEFLOW_SECRET:-}"   # Kubeflow's oauth2-proxy
+              client kubeflow "$KUBEFLOW_URL" /oauth2/callback "${KUBEFLOW_SECRET:-}" "$NOTEBOOKS_URL"   # Kubeflow's oauth2-proxy
               client litellm "$LITELLM_URL" /sso/callback "${LITELLM_SECRET:-}"         # LiteLLM's admin UI
               client grafana "$GRAFANA_URL" /login/generic_oauth "${GRAFANA_SECRET:-}"  # Grafana (D59)
           resources:

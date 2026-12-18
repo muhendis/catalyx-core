@@ -214,7 +214,7 @@ sequenceDiagram
   K->>N: Notebook created
   N->>K: StatefulSet, Service, VirtualService /notebook/<ns>/<name>/
   P->>W: Open
-  W-->>P: new tab: https://<kubeflow host>/notebook/<ns>/<name>/
+  W-->>P: new tab: https://<notebooks host>/notebook/<ns>/<name>/ (D73)
   Note over P: oauth2-proxy → Keycloak (already signed in) →<br/>Kubeflow gateway → the workspace's policy: member?
 ```
 

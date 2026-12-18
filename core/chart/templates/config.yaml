@@ -55,10 +55,13 @@ data:
   CATALYX_GATEWAY_STATIC: {{ (include "catalyx.gatewayServices" . | fromJson).services | toJson | quote }}
   {{- end }}
   # The add-ons of this install, by their public addresses (hosts.*): GET /api/systems reports each one
-  # (D71) and shows admins the address; unset = not part of this install. Kubeflow's is also where
-  # notebooks open (D57).
+  # (D71) and shows admins the address; unset = not part of this install. Notebooks open on their own
+  # address (D57, D73).
   {{- with .Values.hosts.kubeflow }}
   CATALYX_KUBEFLOW_URL: "https://{{ . }}"
+  {{- end }}
+  {{- with .Values.hosts.notebooks }}
+  CATALYX_NOTEBOOKS_URL: "https://{{ . }}"
   {{- end }}
   {{- with .Values.hosts.litellm }}
   CATALYX_LITELLM_URL: "https://{{ . }}"

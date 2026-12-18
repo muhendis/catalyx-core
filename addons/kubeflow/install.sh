@@ -7,9 +7,11 @@
 #
 #   export KUBECONFIG=~/.kube/config
 #   export CATALYX_NAMESPACE=ai-platform-poc       # the namespace Catalyx is installed in
-#   addons/kubeflow/install.sh plan    <kubeflow host> <identity host> <owner email>   # read-only (default)
-#   addons/kubeflow/install.sh apply   <kubeflow host> <identity host> <owner email>   # asks "yes" first
-#   addons/kubeflow/install.sh render  <kubeflow host> <identity host>                 # YAML only, no cluster
+#   addons/kubeflow/install.sh plan    <kubeflow host> <notebooks host> <identity host> <owner email>   # read-only (default)
+#   addons/kubeflow/install.sh apply   <kubeflow host> <notebooks host> <identity host> <owner email>   # asks "yes" first
+#   addons/kubeflow/install.sh render  <kubeflow host> <notebooks host> <identity host>                 # YAML only, no cluster
+#
+# The notebooks host is where notebooks open (D73), the same name as hosts.notebooks of the Catalyx release.
 #
 # plan:   fetches the upstream manifests (git, tag v1.10.2) into addons/kubeflow/upstream, builds the overlay,
 #         writes it to addons/kubeflow/rendered.yaml and lists what would be created; it reports any
@@ -43,12 +45,13 @@ LITELLM_NAMESPACE="$CATALYX_NAMESPACE-litellm"
 LABEL="app.kubernetes.io/part-of=catalyx-kubeflow"
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
-usage() { sed -n '8,12p' "$0" >&2; exit 2; }
+usage() { sed -n '8,14p' "$0" >&2; exit 2; }
 
-MODE="${1:-}"; HOST="${2:-}"; IDENTITY="${3:-}"; OWNER="${4:-}"
+MODE="${1:-}"; HOST="${2:-}"; NOTEBOOKS="${3:-}"; IDENTITY="${4:-}"; OWNER="${5:-}"
 case "$MODE" in plan|apply) [ -n "$OWNER" ] || usage ;; render) [ -n "$IDENTITY" ] || usage ;; *) usage ;; esac
 host_re='^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$'
-[[ "$HOST" =~ $host_re && "$IDENTITY" =~ $host_re ]] || die "hosts must be plain DNS names (no https://, no path)"
+[[ "$HOST" =~ $host_re && "$NOTEBOOKS" =~ $host_re && "$IDENTITY" =~ $host_re ]] || die "hosts must be plain DNS names (no https://, no path)"
+[ "$NOTEBOOKS" != "$HOST" ] || die "the notebooks host must differ from Kubeflow's: notebooks get an origin of their own (D73)"
 [ -z "$OWNER" ] || [[ "$OWNER" == *@*.* ]] || die "owner must be the email address of a Keycloak user"
 command -v git >/dev/null || die "git not found"
 command -v "$K" >/dev/null || die "$K not found"
@@ -60,7 +63,7 @@ if [ ! -d "$UPSTREAM/.git" ]; then
 fi
 have="$(git -C "$UPSTREAM" describe --tags --exact-match 2>/dev/null || echo unknown)"
 [ "$have" = "$UPSTREAM_REF" ] || die "addons/kubeflow/upstream is at $have, not $UPSTREAM_REF: remove it and run again"
-printf 'KUBEFLOW_HOST=%s\nIDENTITY_HOST=%s\n' "$HOST" "$IDENTITY" > "$OVERLAY/cluster.env"
+printf 'KUBEFLOW_HOST=%s\nNOTEBOOKS_HOST=%s\nIDENTITY_HOST=%s\n' "$HOST" "$NOTEBOOKS" "$IDENTITY" > "$OVERLAY/cluster.env"
 log "building addons/kubeflow/overlay ($($K version --client -o json 2>/dev/null | sed -n 's/.*"kustomizeVersion": *"\([^"]*\)".*/kustomize \1/p'))"
 # build: the overlay, with the Catalyx namespace where it says __CATALYX_NAMESPACE__
 build() { $K kustomize "$OVERLAY" | sed "s/__CATALYX_NAMESPACE__/$CATALYX_NAMESPACE/g"; }
@@ -168,7 +171,7 @@ stale="$(
 )"
 if [ -n "$stale" ]; then awk '{printf "    REMOVE  %s%s\n", $2, ($1 == "-" ? "" : " in " $1)}' <<< "$stale"; else echo "    none"; fi
 if [ "$MODE" = plan ]; then
-  log "plan only: nothing was changed. Review addons/kubeflow/rendered.yaml, then run: $0 apply $HOST $IDENTITY $OWNER"
+  log "plan only: nothing was changed. Review addons/kubeflow/rendered.yaml, then run: $0 apply $HOST $NOTEBOOKS $IDENTITY $OWNER"
   exit 0
 fi
 [ "$existing" -eq 0 ] || die "$existing cluster-wide object(s) exist already and are not ours: find out whose they are first"
@@ -280,6 +283,7 @@ for p in $old_profiles; do
 done
 
 log "ready"
+echo "    Notebooks: https://$NOTEBOOKS/notebook/<namespace>/<name>/ (Catalyx's Open link goes there)"
 echo "    Kubeflow: https://$HOST   (sign in with the Catalyx account $OWNER; others: add them as contributors in Manage Contributors)"
 echo "    Pods:     $K -n kubeflow get pods; $K -n $PROFILE get pods"
 echo "    Models:   KServe Endpoints in the dashboard; LiteLLM reaches http://<model>-predictor.$PROFILE.svc.cluster.local"
