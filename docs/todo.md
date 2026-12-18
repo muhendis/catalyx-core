@@ -60,6 +60,7 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 
 - [ ] App hosting, step 3: after the images of this commit are built, `addons/kubeflow/install.sh apply` (adds `catalyx-hosting.yaml`), then `hosting.enabled: true` and a core upgrade; check `oc get ns -l catalyx.io/apps` ([hosting.md](hosting.md#turn-it-on)).
 - [ ] App hosting, step 4.1: with hosting on, open **Apps**, deploy an app from a team's own image (pushed or `oc tag`ged into `<ns>-apps-<team>`), approve it in the gateway, call `/gateway/<app>/` with an access token; send screenshots of anything odd.
+- [ ] Hosting, getting images in: today only a cluster admin can put an image into a team's registry project (`oc tag` or push); team members have no rights in `<ns>-apps-<team>`. Proposed (needs a decision row): CI builds, Catalyx runs. Per team a push-only account (image builder in its own apps namespace only), its credentials shown once in Apps for the team's GitLab CI, and Apps offers the tags it pushed. Not a build inside Catalyx: BuildConfig is OpenShift-only, and Kaniko/Buildah need root or extra rights.
 - [ ] Hosting, hello as an app: give an app spec an optional start command (hello is a binary in the API image), and allow the apps namespaces to reach Keycloak's keys (a NetworkPolicy contract row) so apps can check tokens themselves, as hello does (step 4).
 - [ ] Hosting: `addons/kubeflow/uninstall.sh` blocks while apps namespaces (`<ns>-apps-*`) exist, as it does for workspaces (with the hosting lifecycle, step 5).
 
