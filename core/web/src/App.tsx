@@ -41,7 +41,6 @@ import {
   NotebookIcon,
   PlayIcon,
   PlusIcon,
-  SendIcon,
   ServerIcon,
   ShieldIcon,
   SunIcon,
@@ -101,7 +100,7 @@ export function App() {
     );
   }
   if (!user || user.expired) {
-    return <Landing onSignIn={() => signIn(mgr)} />;
+    return <Landing environment={cfg.environment} onSignIn={() => signIn(mgr)} />;
   }
   return <Shell cfg={cfg} mgr={mgr} user={user} />;
 }
@@ -109,10 +108,12 @@ export function App() {
 // ------------------------------------------------------------------ landing
 
 /** How a deployment happens on Catalyx: asked for in chat, approved by an admin, then merged and rolled out. */
-const FLOW = [
-  { icon: <ChatIcon />, title: "Ask in chat", text: "Describe what you need" },
-  { icon: <ShieldIcon />, title: "Admin approves", text: "Every change is reviewed" },
-  { icon: <MergeIcon />, title: "Merged and live", text: "Rolled out on the cluster" },
+/** What a person can do in Catalyx today (the live screens), said before sign-in. */
+const TODAY = [
+  { icon: <NotebookIcon />, title: "Workspaces", text: "JupyterLab and VS Code notebooks, on your own or with your team" },
+  { icon: <KeyIcon />, title: "Access tokens", text: "Let a program call the published apps through the API gateway" },
+  { icon: <PlayIcon />, title: "Playground", text: "Try an app with a token and copy the request as curl" },
+  { icon: <NetworkIcon />, title: "Systems", text: "See which parts of the platform work right now" },
 ];
 
 /** What every change gets from the platform. */
@@ -160,7 +161,7 @@ const THESES = [
 ];
 const NUMERALS = ["I", "II", "III", "IV", "V", "VI"];
 
-function Landing({ onSignIn }: { onSignIn: () => void }) {
+function Landing({ environment, onSignIn }: { environment: string; onSignIn: () => void }) {
   const [manifesto, setManifesto] = useState(false);
   return (
     <div className="landing">
@@ -176,104 +177,96 @@ function Landing({ onSignIn }: { onSignIn: () => void }) {
 
       <main className="lp-hero">
         <div className="lp-copy">
-          <div className="lp-movement">
-            <p className="lp-mark" aria-label="AI for AI">
-              <span aria-hidden="true">AI</span>
-              <em aria-hidden="true">for</em>
-              <span aria-hidden="true">AI</span>
-            </p>
-            <p className="lp-thesis">
-              A way of building where the machine does the work and people make the calls.{" "}
-              <button className="lp-manifesto-link" data-testid="manifesto-open" onClick={() => setManifesto(true)}>
-                Read the manifesto
-                <ArrowRightIcon width={15} height={15} />
-              </button>
-            </p>
-          </div>
-          <h1>Deploy AI by chatting.</h1>
-          <p className="lp-lead">
-            Ask for a model, an agent, an MCP server, a REST API or a workspace. Catalyx prepares the change, an admin
-            approves it, and it is merged and rolled out on Kubernetes or OpenShift.
+          <p className="lp-mark" aria-label="AI for AI">
+            <span aria-hidden="true">AI</span>
+            <em aria-hidden="true">for</em>
+            <span aria-hidden="true">AI</span>
           </p>
-          <ol className="lp-flow">
-            {FLOW.map((f) => (
-              <li key={f.title}>
-                <span className="lp-flow-icon">{f.icon}</span>
-                <span>
-                  <b>{f.title}</b>
-                  <small>{f.text}</small>
-                </span>
-              </li>
-            ))}
-          </ol>
+          <p className="lp-thesis">
+            The machine does the work, people make the calls.{" "}
+            <button className="lp-manifesto-link" data-testid="manifesto-open" onClick={() => setManifesto(true)}>
+              Read the manifesto
+              <ArrowRightIcon width={15} height={15} />
+            </button>
+          </p>
+          <h1>The company&apos;s platform for building and running AI.</h1>
+          <p className="lp-lead">
+            Notebooks, access to the published models and apps, and the state of every system, behind one sign-in.
+          </p>
           <div className="lp-cta">
-            <button className="btn btn-light btn-lg" data-testid="sign-in" onClick={onSignIn}>
+            <button className="btn btn-primary btn-lg" data-testid="sign-in" onClick={onSignIn}>
               Sign in
               <ArrowRightIcon width={18} height={18} />
             </button>
             <span className="lp-cta-note">
-              <LockIcon width={14} height={14} /> Company account, via Keycloak
+              <LockIcon width={14} height={14} /> With your company account
             </span>
           </div>
+          <p className="lp-help">No access after signing in? A Catalyx admin gives you a role.</p>
         </div>
 
-        <figure className="chat" aria-label="Preview: a model deployment asked for in chat">
-          <div className="chat-bar">
-            <span className="pv-dots" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-            <span className="chat-title">Catalyx chat</span>
-            <span className="pv-tag">Preview</span>
-          </div>
-          <div className="chat-body">
-            <div className="msg msg-user">Deploy assistant-8b for the support team: 2 replicas, 1 GPU each.</div>
-            <div className="msg msg-bot">
-              <span className="msg-avatar">
-                <Logo size={26} />
-              </span>
-              <div className="msg-content">
-                <p>Here is the change. It runs once a Catalyx admin approves it.</p>
-                <div className="change">
-                  <div className="change-head">
-                    <MergeIcon width={16} height={16} />
-                    <b>Change #142</b>
-                    <span className="change-name">Deploy model assistant-8b</span>
+        <div className="lp-side">
+          <section className="lp-today" aria-labelledby="lp-today-title">
+            <h2 id="lp-today-title">What you can do today</h2>
+            <ul>
+              {TODAY.map((t) => (
+                <li key={t.title}>
+                  <span className="lp-today-icon">{t.icon}</span>
+                  <span>
+                    <b>{t.title}</b>
+                    <small>{t.text}</small>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <figure className="chat" aria-label="Coming next: a model deployment asked for in chat (sample)">
+            <div className="chat-bar">
+              <span className="chat-title">Coming next: deploy by chat</span>
+              <span className="pv-tag">Preview</span>
+            </div>
+            <div className="chat-body">
+              <div className="msg msg-user">Deploy assistant-8b for the support team: 2 replicas, 1 GPU each.</div>
+              <div className="msg msg-bot">
+                <span className="msg-avatar">
+                  <Logo size={26} />
+                </span>
+                <div className="msg-content">
+                  <div className="change">
+                    <div className="change-head">
+                      <MergeIcon width={16} height={16} />
+                      <b>Change #142</b>
+                      <span className="change-name">Deploy model assistant-8b</span>
+                    </div>
+                    <div className="change-diff">
+                      {SAMPLE_CHANGE.map(([k, v]) => (
+                        <code key={k}>
+                          <i>+</i> {k}: {v}
+                        </code>
+                      ))}
+                    </div>
+                    <ol className="change-steps">
+                      <li className="done">
+                        <CheckIcon width={12} height={12} /> Asked in chat
+                      </li>
+                      <li className="done">
+                        <CheckIcon width={12} height={12} /> Approved by an admin
+                      </li>
+                      <li className="done">
+                        <CheckIcon width={12} height={12} /> Merged
+                      </li>
+                      <li className="busy">
+                        <i /> Rolling out
+                      </li>
+                    </ol>
                   </div>
-                  <div className="change-diff">
-                    {SAMPLE_CHANGE.map(([k, v]) => (
-                      <code key={k}>
-                        <i>+</i> {k}: {v}
-                      </code>
-                    ))}
-                  </div>
-                  <ol className="change-steps">
-                    <li className="done">
-                      <CheckIcon width={12} height={12} /> Requested
-                    </li>
-                    <li className="done">
-                      <CheckIcon width={12} height={12} /> Approved by an admin
-                    </li>
-                    <li className="done">
-                      <CheckIcon width={12} height={12} /> Merged
-                    </li>
-                    <li className="busy">
-                      <i /> Rolling out
-                    </li>
-                  </ol>
                 </div>
               </div>
             </div>
-          </div>
-          <div className="chat-input" aria-hidden="true">
-            <span>Ask Catalyx to deploy a model, an agent or a workspace…</span>
-            <span className="chat-send">
-              <SendIcon width={15} height={15} />
-            </span>
-          </div>
-          <figcaption>Sample conversation. Deploying by chat, with admin approval, is coming next.</figcaption>
-        </figure>
+            <figcaption>Sample conversation: nothing here runs yet.</figcaption>
+          </figure>
+        </div>
       </main>
 
       <footer className="lp-footer">
@@ -285,7 +278,9 @@ function Landing({ onSignIn }: { onSignIn: () => void }) {
             </li>
           ))}
         </ul>
-        <span className="lp-footer-note">Catalyx · AI for AI</span>
+        <span className="lp-footer-note" data-testid="landing-environment">
+          <i aria-hidden="true" /> {environment}
+        </span>
       </footer>
 
       {manifesto && <Manifesto onClose={() => setManifesto(false)} />}

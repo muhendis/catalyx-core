@@ -73,8 +73,10 @@ a note on every screen, and actions that only say nothing changed. A task typed 
 was started. Nothing on them reads or changes the cluster ([D38](decisions.md)); the backend comes next.
 
 Before signing in, a one-screen landing page leads with the **AI for AI** motto (a link opens the manifesto: six
-rules for how Catalyx builds) and states the goal (ask in chat, an admin approves, the change is merged and
-rolled out) with a sample conversation marked *Preview*. The UI uses the Vodafone palette: the landing page is
+rules for how Catalyx builds), what Catalyx is, and *Sign in* with the company account (and who to ask when a
+person has no role). Beside it: what works today (Workspaces, Access tokens, Playground, Systems) and what comes
+next (deploying by chat, a sample conversation marked *Preview*); the footer names the environment. The UI uses
+the Vodafone palette: the landing page is
 always dark; inside, a day/night toggle (it follows the system until the user picks one) switches between soft
 stone and charcoal tones. It works on small screens.
 
