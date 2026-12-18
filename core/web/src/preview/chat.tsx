@@ -53,20 +53,21 @@ export function Home(props: {
           }}
         />
         <div className="composer-bar">
-          <span className="muted small">Enter to start · Shift+Enter for a new line</span>
-          <button className="btn btn-primary" data-testid="home-start" disabled={!text.trim()}>
+          <span className="muted small">
+            <kbd>Enter</kbd> to start · <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line
+          </span>
+          <button className="btn btn-primary btn-sm" data-testid="home-start" disabled={!text.trim()}>
             Start
-            <ArrowRightIcon width={16} height={16} />
+            <ArrowRightIcon width={14} height={14} />
           </button>
         </div>
       </form>
 
-      <div className="quick-grid">
+      <div className="quick-row" role="group" aria-label="Suggestions">
         {QUICK_ACTIONS.map((q, i) => (
-          <button key={q.title} className="quick" onClick={() => prefill(q.prompt)}>
-            <span className="quick-icon">{QUICK_ICONS[i]}</span>
-            <b>{q.title}</b>
-            <small>{q.sub}</small>
+          <button key={q.title} type="button" className="quick" title={q.sub} onClick={() => prefill(q.prompt)}>
+            {QUICK_ICONS[i]}
+            {q.title}
           </button>
         ))}
       </div>
@@ -122,9 +123,12 @@ export function Chats(props: {
   return (
     <section className="chats" data-testid="chats">
       <aside className="chat-list" aria-label="Chats">
-        <button className="btn btn-ghost chat-new" onClick={props.onNew}>
-          <PlusIcon width={16} height={16} /> New chat
-        </button>
+        <div className="chat-list-head">
+          <h4>Chats</h4>
+          <button className="btn btn-ghost btn-sm chat-new" onClick={props.onNew}>
+            <PlusIcon width={14} height={14} /> New chat
+          </button>
+        </div>
         <ul>
           {all.map((c) => (
             <li key={c.id}>
@@ -178,7 +182,7 @@ function MessageView({ m, onApprovals }: { m: Message; onApprovals: () => void }
   return (
     <div className="cm cm-bot" data-testid="message-bot">
       <span className="msg-avatar">
-        <Logo size={28} />
+        <Logo size={24} />
       </span>
       <div className="cm-content">
         <p>{m.text}</p>

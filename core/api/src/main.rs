@@ -7,6 +7,7 @@ mod keycloak;
 mod kube;
 mod logging;
 mod quantity;
+mod systems;
 mod workspaces;
 
 use std::{sync::Arc, time::SystemTime};
@@ -49,6 +50,8 @@ pub struct AppState {
     gateway: Arc<Gateway>,
     /// Workspaces (D57), when `CATALYX_WORKSPACES=true`; filled once the database answers.
     workspaces_cell: Option<Arc<OnceCell<Arc<Workspaces>>>>,
+    /// The checks behind `GET /api/systems` (D71), with their cache.
+    systems: Arc<systems::Systems>,
 }
 
 impl AppState {
@@ -124,12 +127,14 @@ async fn main() -> Result<()> {
     } else {
         None
     };
-    let state = AppState { config: config.clone(), jwks, gateway, workspaces_cell };
+    let systems = systems::Systems::new(workspaces_enabled());
+    let state = AppState { config: config.clone(), jwks, gateway, workspaces_cell, systems };
 
     let api = Router::new()
         .route("/api/core/status", get(core_status))
         .route("/api/admin/status", get(admin_status))
         .route("/api/models/status", get(models_status))
+        .route("/api/systems", get(systems_status))
         .route("/api/gateway/services", get(list_services).post(publish_service))
         .route("/api/gateway/services/{name}", axum::routing::delete(remove_service))
         .route("/api/gateway/services/{name}/approve", post(approve_service))
@@ -276,6 +281,16 @@ async fn admin_status(
         },
         "gateway": gateway,
     })))
+}
+
+/// The systems the platform runs on and whether each works (D71); developers and admins. Always 200:
+/// a system that is down is a state in the answer. Only an admin gets the addresses and the details.
+async fn systems_status(State(state): State<AppState>, user: AuthUser) -> Result<Json<systems::Report>, ApiError> {
+    let admin = user.require(ROLE_ADMIN).is_ok();
+    if !admin {
+        user.require(ROLE_DEVELOPER)?;
+    }
+    Ok(Json(state.systems.report(&state).await.for_caller(admin)))
 }
 
 /// Every published and waiting service (the catalog); developers and admins.

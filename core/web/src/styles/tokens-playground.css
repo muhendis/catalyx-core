@@ -1,0 +1,86 @@
+/* Access tokens (credentials.tsx) and the Playground (playground.tsx). Both use .inline-panel,
+   .tbl-cards and .code-pre from workspaces.css. */
+
+/* ------------------------------------------------------------------ access tokens */
+
+/* A secret just made: shown once, so it stands out from the page without shouting. */
+.issued {
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-hover);
+  overflow: hidden;
+}
+.issued-head { display: flex; align-items: flex-start; gap: var(--space-3); padding: 14px var(--space-4); }
+.issued-icon { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius); color: var(--accent-text); background: var(--accent-soft); }
+.issued-icon svg { width: 16px; height: 16px; }
+.issued-head h3 { font-size: var(--text-md); overflow-wrap: anywhere; }
+.issued-head p { margin-top: 2px; max-width: 84ch; font-size: var(--text-sm); color: var(--muted); }
+.issued-rows { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
+
+/* one value to copy: name, value, copy button */
+.secret { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; padding: 7px var(--space-2) 7px var(--space-4); }
+.secret + .secret { border-top: 1px solid var(--border); }
+.secret-label { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
+code.secret-value { min-width: 0; padding: 0; font-size: var(--text-sm); background: none; border: none; white-space: normal; overflow-wrap: anywhere; word-break: break-all; user-select: all; }
+.secret-strong code.secret-value { font-weight: 600; }
+
+.issued-how { padding: 10px var(--space-4); border-bottom: 1px solid var(--border); }
+.issued-how summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
+.issued-how summary:hover { color: var(--text); }
+.issued-foot { display: flex; flex-direction: column; gap: 10px; padding: 14px var(--space-4); }
+.issued-foot small { font-size: var(--text-xs); }
+
+/* the form */
+.field .token-rpm { max-width: 160px; }
+
+/* the list */
+.token-name { display: flex; flex-direction: column; line-height: 1.4; min-width: 10rem; }
+.token-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+.token-name .mono-name { font-size: var(--text-xs); color: var(--subtle); }
+.token-what::before { content: "·"; margin-right: var(--space-2); color: var(--subtle); }
+.tbl-tokens .row-ended b { font-weight: var(--weight-medium); color: var(--muted); }
+.tbl-tokens .c-status small { max-width: 16rem; }
+
+/* ------------------------------------------------------------------ playground: request beside response */
+.pg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: stretch; }
+.pg > .card { display: flex; flex-direction: column; }
+.pg > .card > .card-body { flex: 1; }
+.pg-form { display: flex; flex-direction: column; gap: var(--space-3); }
+.pg-line { display: grid; grid-template-columns: 92px minmax(0, 0.8fr) minmax(0, 1.2fr) auto; align-items: end; gap: var(--space-2); }
+.pg-url { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; padding: 5px 10px; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.pg-url b { flex: none; font-weight: 600; color: var(--accent-text); }
+.pg-url span { min-width: 0; overflow-wrap: anywhere; }
+.pg-client { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--space-3); margin-top: var(--space-1); }
+.pg-answer { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-3); font-size: var(--text-sm); color: var(--muted); }
+.pg-body summary { width: max-content; cursor: pointer; font-size: var(--text-2xs); font-weight: var(--weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--subtle); }
+.pg-body summary:hover { color: var(--text); }
+.pg-body[open] summary { margin-bottom: 6px; }
+.pg-out { max-height: 26rem; }
+.pg-idle {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 168px;
+  padding: var(--space-6);
+  text-align: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.pg-idle .small { max-width: 38ch; }
+
+@media (max-width: 1100px) {
+  .pg { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .secret { grid-template-columns: minmax(0, 1fr) auto; padding-left: var(--space-3); }
+  .secret-label { grid-column: 1 / -1; }
+  .issued-head, .issued-how, .issued-foot { padding-left: var(--space-3); padding-right: var(--space-3); }
+  .pg-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pg-f-path, .pg-send { grid-column: 1 / -1; }
+  .pg-client { grid-template-columns: minmax(0, 1fr); }
+}

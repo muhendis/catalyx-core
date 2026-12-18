@@ -1,39 +1,82 @@
 // Small building blocks shared by the real panels and the preview screens.
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import type { ApiResult } from "./api";
 
-export function PageHead({ title, text, actions }: { title: string; text: string; actions?: ReactNode }) {
+/** The top of a screen: a small title, one muted line, and the screen's actions on the right. */
+export function PageHead({ title, text, actions }: { title: string; text?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="page-head">
       <div className="min0">
         <h1>{title}</h1>
-        <p>{text}</p>
+        {text && <p>{text}</p>}
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </div>
   );
 }
 
-export function Card(props: { title: string; icon?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+/** A titled part of a screen without a frame: heading, an optional muted line and actions, then the content. */
+export function Section(props: { title: string; text?: ReactNode; actions?: ReactNode; testId?: string; children: ReactNode }) {
   return (
-    <div className="card">
+    <section className="section" data-testid={props.testId}>
+      <div className="section-head">
+        <div className="min0">
+          <h2 className="section-title">{props.title}</h2>
+          {props.text && <p>{props.text}</p>}
+        </div>
+        {props.actions && <div className="page-actions">{props.actions}</div>}
+      </div>
+      {props.children}
+    </section>
+  );
+}
+
+/** One row of filters and actions above a table or a list; `end` is pushed to the right. */
+export function Toolbar({ children, end }: { children?: ReactNode; end?: ReactNode }) {
+  return (
+    <div className="toolbar">
+      {children}
+      {end && <div className="toolbar-end">{end}</div>}
+    </div>
+  );
+}
+
+/** A framed block with a small header. `flush` drops the body's padding (for a table), `footer` adds a quiet last row. */
+export function Card(props: {
+  title: string;
+  icon?: ReactNode;
+  actions?: ReactNode;
+  footer?: ReactNode;
+  flush?: boolean;
+  testId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`card${props.flush ? " card-flush" : ""}`} data-testid={props.testId}>
       <div className="card-head">
         <div className="card-title">
           {props.icon && <span className="card-icon">{props.icon}</span>}
           <h3>{props.title}</h3>
         </div>
-        {props.actions}
+        {props.actions && <div className="card-actions">{props.actions}</div>}
       </div>
       <div className="card-body">{props.children}</div>
+      {props.footer && <div className="card-foot">{props.footer}</div>}
     </div>
   );
 }
 
-export function Stat(props: { icon: ReactNode; label: string; value: ReactNode; hint?: string }) {
+/** The stat strip: one bordered row of `Stat` cells that wraps on narrow screens. */
+export function Stats({ children }: { children: ReactNode }) {
+  return <div className="stats">{children}</div>;
+}
+
+/** One figure in a stat strip: a small label over a modest value (wrap plain text in `.stat-big`). */
+export function Stat(props: { icon?: ReactNode; label: string; value: ReactNode; hint?: string }) {
   return (
     <div className="stat">
       <div className="stat-head">
-        <span className="stat-icon">{props.icon}</span>
+        {props.icon && <span className="stat-icon">{props.icon}</span>}
         {props.label}
       </div>
       <div className="stat-value">{props.value}</div>
@@ -42,15 +85,87 @@ export function Stat(props: { icon: ReactNode; label: string; value: ReactNode; 
   );
 }
 
+/** Facts as label and value rows with hairlines between them; a row's `testId` goes on its value. */
+export function KeyValue({ items }: { items: { label: string; value: ReactNode; testId?: string }[] }) {
+  return (
+    <dl className="kv">
+      {items.map((i) => (
+        <Fragment key={i.label}>
+          <dt>{i.label}</dt>
+          <dd data-testid={i.testId}>{i.value}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
+/** A segmented control: a few views or filters of one list, one of them on; `count` shows beside a label. */
+export function Segmented<T extends string>(props: {
+  label: string;
+  value: T;
+  options: { value: T; label: ReactNode; count?: number; testId?: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="seg" role="group" aria-label={props.label}>
+      {props.options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          className={o.value === props.value ? "on" : undefined}
+          aria-pressed={o.value === props.value}
+          data-testid={o.testId}
+          onClick={() => props.onChange(o.value)}
+        >
+          {o.label}
+          {o.count !== undefined && <span className="count">{o.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A one-line message across a screen, coloured by tone; `action` sits at its right end. */
+export function Banner(props: { tone?: Tone; icon?: ReactNode; action?: ReactNode; testId?: string; children: ReactNode }) {
+  return (
+    <div className={`banner banner-${props.tone ?? "idle"}`} data-testid={props.testId}>
+      {props.icon}
+      <span className="min0">{props.children}</span>
+      {props.action}
+    </div>
+  );
+}
+
+/** What a screen or a list shows when there is nothing: an icon, a short title, one line, and what to do next. */
+export function EmptyState(props: {
+  title: string;
+  icon?: ReactNode;
+  actions?: ReactNode;
+  inline?: boolean;
+  testId?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <section className={`empty${props.inline ? " empty-inline" : ""}`} data-testid={props.testId}>
+      {props.icon && <div className="empty-icon">{props.icon}</div>}
+      <h2>{props.title}</h2>
+      {props.children && <p className="muted">{props.children}</p>}
+      {props.actions && <div className="page-actions">{props.actions}</div>}
+    </section>
+  );
+}
+
 export function Avatar({ name, large }: { name: string; large?: boolean }) {
   const initials = name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
   return <span className={`avatar${large ? " avatar-lg" : ""}`}>{initials}</span>;
 }
 
-export function Skeleton() {
-  return <span className="skeleton" />;
+/** A shimmering bar where a value is still loading. */
+export function Skeleton({ width }: { width?: number }) {
+  return <span className="skeleton" style={width ? { width } : undefined} />;
 }
 
+/** Health as a pill: "ok" reads Healthy, anything else is shown as it is. */
 export function Status({ value }: { value: string }) {
   const ok = value === "ok";
   return (
@@ -61,6 +176,7 @@ export function Status({ value }: { value: string }) {
   );
 }
 
+/** An API answer: its HTTP status, the time it took and the body (`collapsed`: behind "Raw response"). */
 export function ResultView({ result, testId, collapsed }: { result: ApiResult; testId: string; collapsed?: boolean }) {
   const ok = result.status >= 200 && result.status < 300;
   const json = typeof result.body === "string" ? result.body : JSON.stringify(result.body, null, 2);
@@ -90,9 +206,10 @@ export function Centered({ children }: { children: ReactNode }) {
 
 // ------------------------------------------------------------------ preview helpers
 
-/** Health or progress of something, as a coloured dot and a label. */
+/** Health or progress of something: the tone of a StateDot, StatePill or Banner. */
 export type Tone = "ok" | "busy" | "idle" | "bad";
 
+/** A coloured dot with a label, for a state in a table row or a list. */
 export function StateDot({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <span className={`state state-${tone}`}>
@@ -102,10 +219,12 @@ export function StateDot({ tone, children }: { tone: Tone; children: ReactNode }
   );
 }
 
+/** A state as a small coloured pill, where it has to stand out more than a dot. */
 export function StatePill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={`state-pill state-${tone}`}>{children}</span>;
 }
 
+/** A small neutral label (a kind, a version, a role). */
 export function Tag({ children }: { children: ReactNode }) {
   return <span className="tag">{children}</span>;
 }
@@ -120,8 +239,8 @@ export function Meter({ value, warn }: { value: number; warn?: boolean }) {
 }
 
 /**
- * Says that a screen is a preview with sample data. Every preview screen shows it, so nobody mistakes the
- * sample rows for real deployments.
+ * Says, in one slim line, that a screen is a preview with sample data. Every preview screen shows it, so
+ * nobody mistakes the sample rows for real deployments.
  */
 export function PreviewNote({ children }: { children?: ReactNode }) {
   return (

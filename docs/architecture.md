@@ -117,6 +117,8 @@ mail relay and Teams have addresses that differ per cluster.
 | The router | `catalyx-litellm` (`ai-platform-poc-litellm`) | 4000 | Model API, admin UI | `catalyx-litellm` |
 | The router | `catalyx-grafana` (`ai-platform-poc-observability`) | 3000 | Dashboards | `catalyx-grafana` |
 | The router | `oauth2-proxy` | 4180 | Kubeflow | Kubeflow's own |
+| The API (`catalyx-api`) | `catalyx-litellm` (`ai-platform-poc-litellm`) | 4000 | Is LiteLLM up: `/health/liveliness`, for `GET /api/systems` (D71) | `catalyx-litellm`: its public port, open from anywhere |
+| The API (`catalyx-api`) | `catalyx-grafana` (`ai-platform-poc-observability`) | 3000 | Is Grafana up: `/api/health`, for `GET /api/systems` (D71) | `catalyx-grafana`: its public port, open from anywhere |
 | LiteLLM, Grafana, oauth2-proxy | `catalyx-keycloak` | 8080 | Sign-in: redeem the code, read the keys and the user, inside the cluster | `catalyx-keycloak` |
 | Istio's control plane (`istio-system`) | `catalyx-keycloak` | 8080 | Keys for Kubeflow's token check (`jwksUri` in `istio-auth.yaml`) | `catalyx-keycloak` |
 | LiteLLM | Models in `ai-platform-poc-models` and in team workspaces | the model's port | Model calls | NetworkPolicy and AuthorizationPolicy `catalyx-models-from-litellm` (only from `ai-platform-poc-litellm`) |
@@ -383,6 +385,7 @@ Endpoints today:
 | --- | --- | --- |
 | `GET /api/core/status` | `catalyx-developer` | The caller's identity and roles: proves the token works end to end |
 | `GET /api/admin/status` | `catalyx-admin` | Environment name, version, commit, and whether the API has Keycloak's keys |
+| `GET /api/systems` | `catalyx-developer` or `catalyx-admin` | The systems the platform runs on and whether each works (below) |
 | `GET /api/models/status` | `catalyx-model-host` | Confirms the caller may host models; the model endpoints will need the same role |
 | `GET /api/gateway/services` | `catalyx-developer` | Every service behind the gateway, with status and owner ([gateway.md](gateway.md)) |
 | `POST /api/gateway/services` | `catalyx-developer` | Asks to publish a service: Keycloak client `svc-<name>` with role `invoke`, granted to the caller; status `pending` |
@@ -398,6 +401,26 @@ Endpoints today:
 | `GET /metrics` (port 8081) | none | Prometheus: requests by route, method and status, durations, version (D62) |
 | `/api/v1/workspaces…`, `/api/v1/images` | `catalyx-developer` | With `workspaces.enabled` (D57): the caller's workspaces, notebooks, limits, members, deletion requests ([workspaces.md](workspaces.md#api-v1)) |
 | `/api/v1/admin/…` | `catalyx-admin` | Plans, images, exceptions, settings, teams, every notebook, the Awaiting deletion list, the audit trail |
+
+`GET /api/systems` (D71) answers `{checked_at, systems: [{id, name, group, purpose, state, summary,
+latency_ms, url, details}]}`: always the nine systems below, in this order. `state` is `ok`, `down` (part of
+this install and the check failed) or `off` (not part of this install, or the API cannot check it here; the
+summary says which). A developer gets the state and the summary; an admin also `url` (the public address)
+and `details` (label and value pairs: version, the address asked, counts, the error text). The checks run
+together with 2 s each, the answer is kept for 15 s, and the endpoint answers 200 whatever the states. A
+check claims only what it asked:
+
+| `id` | What the API asks | `off` when |
+| --- | --- | --- |
+| `api` | Nothing: it answers | never |
+| `keycloak` | Whether it holds Keycloak's signing keys (read from the in-cluster Service every 5 minutes) | never |
+| `gateway` | Envoy's up route (`catalyx-gateway:8080/gateway/`, which Envoy has once it took its routes from the API) and whether the list of services is loaded from Keycloak | `gateway.enabled` is off |
+| `database` | `SELECT 1` on the API's own connection (database `catalyx`) | `workspaces.enabled` is off: the API then has no database connection and PostgreSQL does not admit it |
+| `kubernetes` | One list of notebooks (`limit=1`) as ServiceAccount `catalyx-api`, the right it has | `workspaces.enabled` is off: the pod then has no token |
+| `kubeflow` | The same answer: Kubernetes serves Kubeflow's Notebook kind. Kubeflow's own pods admit only their namespace and are not asked | `hosts.kubeflow` is unset, or `workspaces.enabled` is off |
+| `models` | Nothing yet: the API's account has no right on KServe's objects, and the models admit LiteLLM only | always |
+| `litellm` | `http://catalyx-litellm.<ns>-litellm.svc:4000/health/liveliness` | `hosts.litellm` is unset |
+| `observability` | `http://catalyx-grafana.<ns>-observability.svc:3000/api/health`: Grafana stands for the stack, because Prometheus, Loki and Alertmanager admit only their own namespace | `hosts.grafana` is unset |
 
 ### Workspaces: `catalyx-workspaces`
 

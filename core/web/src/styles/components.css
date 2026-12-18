@@ -1,0 +1,349 @@
+/* What ui.tsx renders, and the small shared pieces screens build with: page head, section, toolbar,
+   card, stat strip, key-value list, status marks, tags, meter, tabs, banner, empty state, preview
+   note and toast, API result. Screen-specific rules live in the screen's own file. */
+
+/* ------------------------------------------------------------------ page head, sections, toolbars */
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); flex-wrap: wrap; min-height: var(--control); }
+.page-head h1 { font-size: var(--text-xl); font-weight: var(--weight-semibold); letter-spacing: -0.02em; }
+.page-head p { margin-top: 2px; color: var(--muted); font-size: var(--text-base); max-width: 72ch; }
+.page-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+
+.section { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); flex-wrap: wrap; min-height: var(--control-sm); }
+.section-head p { font-size: var(--text-sm); color: var(--muted); }
+.section-title { font-size: var(--text-md); font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
+.stack > .section-title { margin-bottom: calc(-1 * var(--space-2)); }
+
+.toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-height: var(--control); }
+.toolbar-end { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* ------------------------------------------------------------------ card */
+.card { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 42px;
+  padding: 5px var(--space-2) 5px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.card-title { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.card-title h3 { font-size: var(--text-base); font-weight: var(--weight-semibold); letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-icon { display: inline-grid; place-items: center; flex: none; color: var(--subtle); }
+.card-icon svg { width: 15px; height: 15px; }
+.card-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.card-body { padding: 14px; display: flex; flex-direction: column; gap: var(--space-3); }
+.card-body > .btn { align-self: flex-start; }
+.card-flush > .card-body { padding: 0; gap: 0; }
+.card-flush > .card-body > .tbl-wrap { border: none; border-radius: 0 0 var(--radius) var(--radius); }
+.card-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: 10px 14px; font-size: var(--text-sm); color: var(--muted); border-top: 1px solid var(--border); }
+
+.placeholder {
+  display: grid;
+  place-items: center;
+  min-height: 72px;
+  color: var(--subtle);
+  font-size: var(--text-sm);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+/* ------------------------------------------------------------------ stat strip
+   .stats is one bordered row of .stat cells (it wraps on narrow screens): label over a modest figure. */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 14px; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
+.stat-head { display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); white-space: nowrap; }
+.stat-icon { display: inline-grid; place-items: center; color: var(--subtle); }
+.stat-icon svg { width: 13px; height: 13px; }
+.stat-value { min-height: 24px; display: flex; align-items: center; min-width: 0; }
+.stat-big { font-size: var(--text-lg); font-weight: var(--weight-semibold); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+code.stat-big { background: none; border: none; padding: 0; font-size: var(--text-md); font-weight: var(--weight-medium); }
+.stat > .muted.small { font-size: var(--text-xs); color: var(--subtle); }
+
+.skeleton {
+  display: inline-block;
+  width: 72px;
+  height: 14px;
+  border-radius: var(--radius-xs);
+  background: linear-gradient(90deg, var(--surface-2), var(--border), var(--surface-2));
+  background-size: 200% 100%;
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+/* ------------------------------------------------------------------ key-value lists
+   <dl class="props"> label and value side by side; .kv is the same with row lines (KeyValue in ui.tsx). */
+.props { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 6px var(--space-3); margin: 0; font-size: var(--text-base); }
+.props dt { color: var(--muted); }
+.props dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.kv { display: grid; grid-template-columns: minmax(96px, max-content) minmax(0, 1fr); margin: 0; font-size: var(--text-base); }
+.kv dt, .kv dd { margin: 0; padding: 7px 0; border-bottom: 1px solid var(--border); min-width: 0; }
+.kv dt { padding-right: var(--space-5); color: var(--muted); white-space: nowrap; }
+.kv dd { overflow-wrap: anywhere; }
+.kv dt:last-of-type, .kv dd:last-of-type { border-bottom: none; padding-bottom: 0; }
+.kv dt:first-of-type, .kv dd:first-of-type { padding-top: 0; }
+
+.chips, .tags, .tag-list { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.tags { display: inline-flex; }
+.chip {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-medium);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: var(--radius-xs);
+  padding: 1px 6px;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.count { font-size: var(--text-xs); color: var(--subtle); font-variant-numeric: tabular-nums; }
+.pv-tag {
+  flex: none;
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: var(--radius-xs);
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ status marks */
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+/* Status and ResultView: a small pill, healthy or not. */
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; font-size: var(--text-xs); font-weight: var(--weight-semibold); border-radius: var(--radius-full); padding: 0 9px; white-space: nowrap; }
+.pill.ok { color: var(--ok); background: var(--ok-soft); }
+.pill.ok .dot { background: var(--ok-dot); }
+.pill.bad { color: var(--bad); background: var(--bad-soft); }
+/* StateDot: a coloured dot with a label. StatePill: the same as a pill. Tones: ok, busy, idle, bad. */
+.state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; }
+.state i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.state-ok i { background: var(--ok-dot); }
+.state-busy i { background: var(--busy-dot); }
+.state-idle i { background: var(--subtle); }
+.state-bad i { background: var(--red); }
+.state-pill { display: inline-flex; align-items: center; flex: none; height: 20px; font-size: var(--text-xs); font-weight: var(--weight-semibold); border-radius: var(--radius-full); padding: 0 8px; white-space: nowrap; }
+.state-pill.state-ok { color: var(--ok); background: var(--ok-soft); }
+.state-pill.state-busy { color: var(--busy); background: var(--busy-soft); }
+.state-pill.state-idle { color: var(--muted); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.state-pill.state-bad { color: var(--bad); background: var(--bad-soft); }
+
+.meter { display: inline-block; width: 64px; height: 4px; border-radius: var(--radius-full); background: var(--surface-3); overflow: hidden; flex: none; }
+.meter i { display: block; height: 100%; border-radius: inherit; background: var(--muted); }
+.meter.warn i { background: var(--busy-dot); }
+
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--red);
+  color: var(--on-accent);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.avatar-lg { width: 38px; height: 38px; font-size: var(--text-sm); }
+
+/* The icon in front of a named thing (a workspace, a system, a deployment). */
+.kind-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.kind-icon svg { width: 15px; height: 15px; }
+
+/* ------------------------------------------------------------------ tabs / segmented control
+   <div class="seg" role="tablist"><button class="on">…: Segmented in ui.tsx renders it. */
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); }
+.seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+  background: none;
+  border: none;
+  border-radius: 5px;
+  padding: 0 10px;
+  cursor: pointer;
+  transition: color var(--ease), background var(--ease);
+}
+.seg button:hover { color: var(--text); }
+.seg button.on { color: var(--text); background: var(--surface); box-shadow: 0 0 0 1px var(--border), var(--shadow); }
+
+/* ------------------------------------------------------------------ banner
+   A one-line message across a screen: .banner + .banner-busy | .banner-bad | .banner-ok | .banner-idle. */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  font: inherit;
+  font-size: var(--text-base);
+  text-align: left;
+  color: var(--text);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.banner > svg { flex: none; width: 16px; height: 16px; }
+.banner > .min0 { flex: 1; }
+.banner-busy { background: var(--busy-soft); border-color: color-mix(in srgb, var(--busy-dot) 35%, transparent); }
+.banner-busy > svg { color: var(--busy); }
+.banner-ok { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok-dot) 40%, transparent); }
+.banner-ok > svg { color: var(--ok); }
+.banner-idle > svg { color: var(--muted); }
+.banner-bad { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 25%, transparent); }
+.banner-bad > svg { color: var(--bad); }
+button.banner { cursor: pointer; transition: border-color var(--ease); }
+button.banner:hover { border-color: var(--busy-dot); }
+.banner-link { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--busy); }
+
+/* ------------------------------------------------------------------ empty state */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  max-width: 440px;
+  margin: var(--space-10) auto;
+  padding: var(--space-8) var(--space-6);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+.empty h2 { font-size: var(--text-md); }
+.empty p { font-size: var(--text-base); }
+.empty .btn, .empty .page-actions { margin-top: var(--space-2); }
+.empty-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  margin-bottom: 6px;
+}
+.empty-icon svg { width: 18px; height: 18px; }
+/* inside a card or a table there is no frame of its own */
+.empty-inline { margin: 0 auto; border: none; padding: var(--space-6) var(--space-4); }
+
+/* the whole-window states before the app is there: loading, the configuration error */
+.centered { min-height: 100vh; display: grid; place-items: center; padding: var(--space-6); background: var(--bg); }
+.panel-card {
+  width: min(380px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  text-align: center;
+  padding: var(--space-8) var(--space-6) var(--space-6);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-hover);
+}
+.panel-card h1 { font-size: var(--text-lg); }
+
+/* ------------------------------------------------------------------ preview note and toast (D38) */
+.preview-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-sm);
+  font-size: var(--text-sm);
+  color: var(--muted);
+  padding: 4px 10px 4px 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.toast-region { position: fixed; left: 50%; bottom: var(--space-5); z-index: 50; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--code-text);
+  background: var(--code-bg);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
+  animation: toast-in 0.16s ease-out;
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* ------------------------------------------------------------------ API result, code */
+.result { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.result-head { display: flex; align-items: center; gap: var(--space-2); }
+.result pre {
+  margin: 0;
+  max-height: 280px;
+  overflow: auto;
+  padding: 10px var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--code-text);
+  background: var(--code-bg);
+  border-radius: var(--radius-sm);
+  line-height: 1.55;
+}
+.result details summary { cursor: pointer; font-size: var(--text-sm); color: var(--muted); }
+.result details[open] summary { margin-bottom: var(--space-2); }
+.snippet { margin: var(--space-1) 0 0; padding: var(--space-2) 10px; font-size: var(--text-sm); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-x: auto; white-space: pre; }
+
+/* ------------------------------------------------------------------ tiles and usage rows
+   .tiles: a few facts side by side (.tiles-4: four). .usage: name, meter, figure per row. */
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.tiles-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tile { display: flex; flex-direction: column; gap: 0.2rem; padding: 10px var(--space-3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); }
+.tile b { font-weight: var(--weight-semibold); }
+.tile .kind-icon { margin-bottom: 0.4rem; }
+.tiles-4 .tile { background: var(--surface); }
+.usage { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.usage li { display: grid; grid-template-columns: minmax(0, 1fr) 140px 44px; align-items: center; gap: 0.75rem; font-size: var(--text-base); }
+.usage .meter { width: 100%; height: 6px; }
+.usage .num { text-align: right; color: var(--muted); }
+
+/* numbered steps in a help text */
+.steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-base); }
+.steps li::marker { color: var(--subtle); font-weight: var(--weight-semibold); font-size: var(--text-sm); }
+
+@media (max-width: 1100px) {
+  .tiles-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .tiles, .tiles-4 { grid-template-columns: minmax(0, 1fr); }
+  .usage li { grid-template-columns: minmax(0, 1fr) 90px 40px; }
+  .page-head { align-items: flex-start; }
+  .kv { grid-template-columns: minmax(0, 1fr); }
+  .kv dt { padding-bottom: 0; border-bottom: none; font-size: var(--text-sm); }
+  .kv dd { padding-top: 0; }
+}

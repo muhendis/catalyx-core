@@ -103,6 +103,9 @@ expect allow $OUT $OBS/grafana 3000
 echo "== sign-in inside the cluster: LiteLLM and Grafana to Keycloak"
 expect allow $LLM/litellm $CORE/keycloak 8080
 expect allow $OBS/grafana $CORE/keycloak 8080
+echo "== the systems page: the API asks LiteLLM's and Grafana's health on their public ports (D71)"
+expect allow $CORE/api $LLM/litellm 4000
+expect allow $CORE/api $OBS/grafana 3000
 echo "== metrics: Prometheus to the health and metrics ports"
 expect allow $OBS/prometheus $CORE/api 8081
 expect allow $OBS/prometheus $CORE/gateway 8081

@@ -33,6 +33,32 @@ export interface AdminStatus {
   gateway?: { loaded: boolean; published: number; waiting: number; error: string | null };
 }
 
+/** `ok`; `down`: part of this install and its check failed; `off`: not part of it, or not checked here (the summary says why). */
+export type SystemState = "ok" | "down" | "off";
+
+/** One system the platform runs on (core/api/src/systems.rs, D71). */
+export interface SystemInfo {
+  id: "api" | "keycloak" | "gateway" | "database" | "kubernetes" | "kubeflow" | "models" | "litellm" | "observability";
+  name: string;
+  group: "core" | "addon";
+  purpose: string;
+  state: SystemState;
+  /** One plain sentence, for everyone. */
+  summary: string;
+  /** How long the check took; null when nothing was asked. */
+  latency_ms: number | null;
+  /** The public address a person opens; admins only, null otherwise. */
+  url: string | null;
+  /** Label and value pairs; admins only, empty otherwise. */
+  details: [string, string][];
+}
+
+/** Body of GET /api/systems: always every system, in a fixed order; kept for 15 s by the API. */
+export interface SystemsStatus {
+  checked_at: string;
+  systems: SystemInfo[];
+}
+
 /** Sends a JSON request to the same-origin API (POST, PUT, DELETE). Never throws on HTTP errors. */
 export async function sendApi(method: "POST" | "PUT" | "DELETE", path: string, accessToken: string, body?: unknown): Promise<ApiResult> {
   const started = performance.now();

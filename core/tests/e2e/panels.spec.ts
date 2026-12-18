@@ -144,17 +144,65 @@ test("Keycloak's account page opens for a test user", async ({ page }) => {
   await expect(page.getByText("Something went wrong")).toHaveCount(0);
 });
 
-test("admin console shows live status of the connected systems", async ({ page }) => {
+/** The nine systems of GET /api/systems (D71), in the order the page lists them. */
+const SYSTEMS = ["api", "keycloak", "gateway", "database", "kubernetes", "kubeflow", "models", "litellm", "observability"];
+
+test("developer sees the systems page: nine systems with their state, no details and no links", async ({ page }) => {
+  await signIn(page, "dev1");
+  await page.getByTestId("nav-system-status").click();
+  const view = page.getByTestId("system-status");
+  await expect(view).toBeVisible();
+  await expect(view.getByTestId("preview-note")).toHaveCount(0);
+  await expect(view.getByTestId("systems-headline")).toBeVisible();
+  for (const id of SYSTEMS) {
+    await expect(view.getByTestId(`system-${id}`)).toBeVisible();
+    await expect(view.getByTestId(`system-${id}-state`)).toHaveAttribute("data-state", /^(ok|down|off)$/);
+    await expect(view.getByTestId(`system-${id}-summary`)).not.toBeEmpty();
+  }
+  await expect(view.locator('li[data-testid^="system-"]')).toHaveCount(SYSTEMS.length);
+  // The API that answered and the Keycloak that signed this user in work; models are not checked yet.
+  await expect(view.getByTestId("system-api-state")).toHaveAttribute("data-state", "ok");
+  await expect(view.getByTestId("system-keycloak-state")).toHaveAttribute("data-state", "ok");
+  await expect(view.getByTestId("system-models-state")).toHaveAttribute("data-state", "off");
+  // Details, links and the planned list are for admins: the API leaves them out, the page shows none.
+  await expect(view.locator('[data-testid$="-toggle"]')).toHaveCount(0);
+  await expect(view.locator('[data-testid$="-details"]')).toHaveCount(0);
+  await expect(view.locator('[data-testid$="-link"]')).toHaveCount(0);
+  await expect(view.getByTestId("planned-systems")).toHaveCount(0);
+});
+
+test("admin console shows the systems with their details, and what is planned", async ({ page }) => {
   await signIn(page, "admin1");
   await page.getByTestId("console-toggle").click();
   await page.getByTestId("nav-systems").click();
-  await expect(page.getByTestId("connected-systems")).toBeVisible();
-  await expect(page.getByTestId("system-identity-status")).toHaveText("Connected");
-  await expect(page.getByTestId("system-api-status")).toHaveText("Connected");
-  await expect(page.getByTestId("system-gateway-status")).toHaveText("Reachable");
+  const view = page.getByTestId("connected-systems");
+  await expect(view).toBeVisible();
+  await expect(view.locator('li[data-testid^="system-"]')).toHaveCount(SYSTEMS.length);
+  await expect(view.getByTestId("system-api-state")).toHaveAttribute("data-state", "ok");
+  await expect(view.getByTestId("system-keycloak-state")).toHaveAttribute("data-state", "ok");
+  await expect(view.getByTestId("system-gateway-state")).toHaveAttribute("data-state", "ok");
+
+  // A row opens its details: what the check asked, and the link to the system.
+  const toggle = view.getByTestId("system-keycloak-toggle");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const details = view.getByTestId("system-keycloak-details");
+  await expect(details).toContainText("Realm");
+  await expect(details).toContainText("catalyx");
+  await expect(view.getByTestId("system-keycloak-link")).toHaveAttribute("href", /\/admin\/catalyx\/console\/$/);
+  await toggle.click();
+  await expect(details).toHaveCount(0);
+
+  // What deploying by chat needs is listed apart, without a state.
   for (const id of ["git", "rollout", "llm"]) {
-    await expect(page.getByTestId(`system-${id}-status`)).toHaveText("Not connected yet");
+    await expect(view.getByTestId("planned-systems").getByTestId(`planned-${id}`)).toContainText("Not connected");
   }
+
+  // The same page in the app, with the admin's details.
+  await page.getByTestId("console-toggle").click();
+  await page.getByTestId("nav-system-status").click();
+  await expect(page.getByTestId("system-status").getByTestId("system-api-toggle")).toBeVisible();
 });
 
 test("Playground calls the sample app hello with the developer's own token", async ({ page }) => {
@@ -194,6 +242,7 @@ test("developer makes an access token, tries it in the Playground, renews its se
   await signIn(page, "dev1");
   await page.getByTestId("nav-tokens").click();
   await expect(page.getByTestId("access-tokens")).toBeVisible();
+  await page.getByTestId("token-new").click();
   await page.getByTestId("token-name").fill(name);
   await page.getByTestId("token-service-hello").check();
   await expect(page.getByTestId("token-rpm")).toHaveValue("600");

@@ -1,6 +1,6 @@
 # Overview
 
-What Catalyx Core is, what it does today, and what comes next. Status as of 2026-12-17.
+What Catalyx Core is, what it does today, and what comes next. Status as of 2026-12-18.
 
 ## What it is
 
@@ -36,25 +36,35 @@ it merged and rolled out.
 After signing in, everyone with a role lands on **Home**: "What shall we get done today?", a box to type a
 task in, four quick actions (open a workspace, publish a model, publish an app, GPU usage) and a banner for
 changes that wait for approval. The sidebar is the same for every user: **New task**, Chat (**Home**,
-**Chats**, **Approvals**), My work (**Workspaces**, **Deploys**) and APIs (**Access tokens**, **Playground**). A Catalyx admin is also a developer
+**Chats**, **Approvals**), My work (**Workspaces**, **Deploys**), APIs (**Access tokens**, **Playground**) and Platform (**Systems**). A Catalyx admin is also a developer
 (`catalyx-admin` includes `catalyx-developer`) and works in the app the same way.
 
 Admins also get a **Console** button at the top right. It switches to the **admin console**, a separate area
 with its own sidebar (a red *Admin console* badge marks it): **Platform overview**, **Platform agents**,
-**Software layer**, **Hardware layer**, **Connected systems** and *Users and roles* (Keycloak's admin
+**Software layer**, **Hardware layer**, **Systems** and *Users and roles* (Keycloak's admin
 console). *Exit console* returns to the screen the admin left. With workspaces on, the console also has
 **Workspaces**.
 
 | Who | Live screens (wired to the API) | Preview screens (sample data) |
 | --- | --- | --- |
-| Developer (`catalyx-developer`) | Their roles in the user menu (the API checks them on every call); **Workspaces** (with workspaces on, D57): their own workspace and their teams', JupyterLab and VS Code notebooks within their plan (make, open in Kubeflow, stop, start, delete; files stay in their home volume), their limits and use; team leads manage members; **Access tokens**: make one for a program to call chosen apps through the gateway, with an end date and a limit of requests a minute (client ID, secret shown once, token URL), see when each last got a token, give it a new secret, revoke it; **Playground**: call an app through the gateway (the sample app hello at first) with their own token or an access token's client ID and secret, see the answer and copy the same call as curl | Home, **Chats**, **Approvals** (their prod changes waiting), **Deploys** (models, apps, agents, MCP servers; filters; endpoints and MCP tools per deploy) |
-| Catalyx admin (group `catalyx-admins`) | Everything a developer has, and every access token with its owner; in the admin console **Platform overview** (environment, the API's version and commit, API and Keycloak health, an *Access management* card for Keycloak's console), **Workspaces** (teams, plans, exceptions, images, settings, every notebook, the *Awaiting deletion* list with a count on the menu, the audit trail) and **Connected systems** | Everything a developer has, approving prod changes in **Approvals**; in the admin console **Platform agents**, **Software layer**, **Hardware layer** |
+| Developer (`catalyx-developer`) | Their roles in the user menu (the API checks them on every call); **Workspaces** (with workspaces on, D57): their own workspace and their teams', JupyterLab and VS Code notebooks within their plan (make, open in Kubeflow, stop, start, delete; files stay in their home volume), their limits and use; team leads manage members; **Access tokens**: make one for a program to call chosen apps through the gateway, with an end date and a limit of requests a minute (client ID, secret shown once, token URL), see when each last got a token, give it a new secret, revoke it; **Playground**: call an app through the gateway (the sample app hello at first) with their own token or an access token's client ID and secret, see the answer and copy the same call as curl; **Systems**: the nine systems the platform runs on, each with what it is for, its state (working, down, not installed or not checked) and one plain sentence | Home, **Chats**, **Approvals** (their prod changes waiting), **Deploys** (models, apps, agents, MCP servers; filters; endpoints and MCP tools per deploy) |
+| Catalyx admin (group `catalyx-admins`) | Everything a developer has, and every access token with its owner; in the admin console **Platform overview** (environment, the API's version and commit, API and Keycloak health, an *Access management* card for Keycloak's console), **Workspaces** (teams, plans, exceptions, images, settings, every notebook, the *Awaiting deletion* list with a count on the menu, the audit trail) and **Systems** with each check's details, how long it took and the link that opens the system | Everything a developer has, approving prod changes in **Approvals**; in the admin console **Platform agents**, **Software layer**, **Hardware layer** |
 | Someone without a role | A "No access" page that says which role to ask for, and no menu | — |
 
 The **user card** at the bottom of the sidebar opens the user menu: name, email and roles,
-*Password and sessions* (Keycloak's account page) and *Sign out*. **Connected systems** is live: whether the
-API reaches Keycloak (signing keys loaded), the API's version and commit, whether the API gateway answers, what PostgreSQL holds, and the Git
-server, rollout and LLM endpoint as *not connected yet* until deploying by chat gets its backend.
+*Password and sessions* (Keycloak's account page) and *Sign out*.
+
+**Systems** is live for developers and admins, from `GET /api/systems` (D71): one line that sums it up
+("Every checked system works", "Kubeflow is down"), the way of a request as a strip (browser, the cluster's
+router, the web app, the API, the gateway, Keycloak, PostgreSQL; the cluster and the add-ons beside it), and
+one row per system: the API, Keycloak, the API gateway, PostgreSQL, then Kubernetes, Kubeflow, model
+serving, LiteLLM and observability. A state says only what the API asked
+([what each check asks](architecture.md#api-catalyx-api)): a system that is not part of the install or that the API
+cannot check reads *Not installed* or *Not checked*, never *Working*. The page asks again every 30 seconds
+while its tab is visible. An admin opens a row for the details (version, the address asked, counts, the error
+text) and the link to the system, and sees below the list what deploying by chat still needs (a Git server,
+rollout, the chat model) as *Planned*, without a state. The Platform overview repeats the nine states in one
+row that opens the page.
 
 **Preview screens** show how deploying by chat will work, with sample data: a *Preview* tag in the top bar,
 a note on every screen, and actions that only say nothing changed. A task typed on Home opens a draft chat that says nothing

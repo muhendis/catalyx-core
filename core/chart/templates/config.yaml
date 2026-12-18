@@ -54,15 +54,26 @@ data:
   # Services from values gateway.services (and the sample app hello): always published.
   CATALYX_GATEWAY_STATIC: {{ (include "catalyx.gatewayServices" . | fromJson).services | toJson | quote }}
   {{- end }}
+  # The add-ons of this install, by their public addresses (hosts.*): GET /api/systems reports each one
+  # (D71) and shows admins the address; unset = not part of this install. Kubeflow's is also where
+  # notebooks open (D57).
+  {{- with .Values.hosts.kubeflow }}
+  CATALYX_KUBEFLOW_URL: "https://{{ . }}"
+  {{- end }}
+  {{- with .Values.hosts.litellm }}
+  CATALYX_LITELLM_URL: "https://{{ . }}"
+  {{- end }}
+  {{- with .Values.hosts.grafana }}
+  CATALYX_GRAFANA_URL: "https://{{ . }}"
+  {{- end }}
   {{- if .Values.workspaces.enabled }}
-  # Workspaces (D57): Catalyx's own database on the same PostgreSQL, Kubeflow's address, the reconciler.
+  # Workspaces (D57): Catalyx's own database on the same PostgreSQL, the reconciler.
   CATALYX_WORKSPACES: "true"
   CATALYX_DB_HOST: {{ $db.host | quote }}
   CATALYX_DB_PORT: {{ $db.port | int | quote }}
   CATALYX_DB_NAME: {{ .Values.workspaces.database.name | quote }}
   CATALYX_DB_USER: {{ .Values.workspaces.database.user | quote }}
   CATALYX_DB_SSLMODE: {{ $db.sslMode | quote }}
-  CATALYX_KUBEFLOW_URL: "https://{{ .Values.hosts.kubeflow }}"
   CATALYX_RECONCILE_SECONDS: {{ .Values.workspaces.reconcileSeconds | quote }}
   {{- end }}
 {{- end }}

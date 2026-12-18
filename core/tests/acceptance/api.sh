@@ -70,6 +70,27 @@ expect "both roles -> /api/core/status"                 /api/core/status  "$BOTH
 expect "both roles -> /api/admin/status"                /api/admin/status "$BOTH"   200
 expect "no role -> /api/core/status"                    /api/core/status  "$NOROLE" 403
 
+echo "Systems (D71)"
+expect_401 "no token -> /api/systems"                    /api/systems ""
+call /api/systems "$NOROLE"
+ok=0; [ "$STATUS" = 403 ] && [ "$(jq -r .source <<<"$BODY")" = catalyx-api ] && ok=1
+result "no role -> /api/systems (Rust 403)" "$ok" "HTTP $STATUS from $(jq -r '.source // "?"' <<<"$BODY" 2>/dev/null)"
+SYSTEM_IDS='["api","keycloak","gateway","database","kubernetes","kubeflow","models","litellm","observability"]'
+call /api/systems "$DEV"
+ok=0; [ "$STATUS" = 200 ] && jq -e --argjson ids "$SYSTEM_IDS" '[.systems[].id] == $ids' <<<"$BODY" >/dev/null 2>&1 && ok=1
+result "developer -> /api/systems: every system, in order" "$ok" "HTTP $STATUS $(jq -c '[.systems[] | "\(.id)=\(.state)"]' <<<"$BODY" 2>/dev/null)"
+ok=0; jq -e 'all(.systems[]; .details == [] and .url == null and (.state | IN("ok", "down", "off")) and (.summary | length > 0))' <<<"$BODY" >/dev/null 2>&1 && ok=1
+result "developer gets states and summaries, no addresses or details" "$ok" ""
+ok=0; jq -e '.systems | map(select(.id == "api" or .id == "keycloak")) | all(.state == "ok")' <<<"$BODY" >/dev/null 2>&1 && ok=1
+result "the API and Keycloak are ok" "$ok" ""
+call /api/systems "$ADMIN"
+ok=0; [ "$STATUS" = 200 ] && jq -e --argjson ids "$SYSTEM_IDS" '[.systems[].id] == $ids
+  and (.systems[] | select(.id == "api") | .details | map(.[0]) | index("Commit") != null)
+  and (.systems[] | select(.id == "keycloak") | .url | startswith("https://"))' <<<"$BODY" >/dev/null 2>&1 && ok=1
+result "admin -> /api/systems: details and addresses too" "$ok" "HTTP $STATUS api: $(jq -c '.systems[0].details' <<<"$BODY" 2>/dev/null)"
+down="$(jq -r '[.systems[] | select(.state == "down") | "\(.id): \(.summary)"] | join("; ")' <<<"$BODY" 2>/dev/null)"
+result "no system of this install is down" "$([ -z "$down" ] && echo 1 || echo 0)" "$down"
+
 echo "Logs (D58)"
 call /api/core/status "$DEV"
 rid="$(awk 'tolower($1)=="x-request-id:"{print $2}' "$TMP/headers" | tr -d '\r')"

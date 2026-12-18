@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import { callApi, type GatewayService, type TryClient } from "./api";
 import { CopyButton, shellQuote, tokenCommand } from "./credentials";
-import { DownloadIcon, PlayIcon } from "./icons";
+import { CodeIcon, DownloadIcon, PlayIcon, SendIcon } from "./icons";
 import { Card, PageHead, StatePill, type Tone } from "./ui";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
@@ -189,146 +189,161 @@ export function Playground(props: { user: User; initialClient?: TryClient }) {
     <section className="stack" data-testid="playground">
       <PageHead
         title="Playground"
-        text="Call an app through the API gateway and see the answer. Try hello, the sample app every developer may call, with your own sign-in token, or with an access token's client ID and secret to see what a program would get."
+        text="Call an app through the API gateway and see who answered and what: with your own sign-in token, or with an access token's client ID and secret, as a program would."
       />
-      <Card title="Request" icon={<PlayIcon />}>
-        <form className="form-grid" onSubmit={send} data-testid="pg-form">
-          <label className="field">
-            App
-            <select data-testid="pg-service" value={service} onChange={(e) => setService(e.target.value)}>
-              {services.map((s) => (
-                <option key={s.name} value={s.name}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            Method
-            <select data-testid="pg-method" value={method} onChange={(e) => setMethod(e.target.value as Method)}>
-              {METHODS.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            Path
-            <input data-testid="pg-path" value={path} onChange={(e) => setPath(e.target.value)} placeholder="hello/catalyx" autoComplete="off" />
-            <small className="mono-name">{url}</small>
-          </label>
-          {hasBody && (
-            <label className="field span-all">
-              JSON body
-              <textarea data-testid="pg-body" rows={4} value={body} onChange={(e) => setBody(e.target.value)} spellCheck={false} />
-            </label>
-          )}
-          <fieldset className="field span-all choices">
-            <legend>Token</legend>
-            <div className="choice-list">
-              <label className="choice">
-                <input type="radio" name="pg-token" data-testid="pg-token-mine" checked={mode === "mine"} onChange={() => setMode("mine")} />
-                My sign-in token
+      <div className="pg">
+        <Card title="Request" icon={<SendIcon />}>
+          <form className="pg-form" onSubmit={send} data-testid="pg-form">
+            <div className="pg-line">
+              <label className="field pg-f-method">
+                Method
+                <select data-testid="pg-method" value={method} onChange={(e) => setMethod(e.target.value as Method)}>
+                  {METHODS.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
               </label>
-              <label className="choice">
-                <input type="radio" name="pg-token" data-testid="pg-token-access" checked={mode === "client"} onChange={() => setMode("client")} />
-                An access token (a program)
+              <label className="field pg-f-app">
+                App
+                <select data-testid="pg-service" value={service} onChange={(e) => setService(e.target.value)}>
+                  {services.map((s) => (
+                    <option key={s.name} value={s.name}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
               </label>
+              <label className="field pg-f-path">
+                Path
+                <input data-testid="pg-path" value={path} onChange={(e) => setPath(e.target.value)} placeholder="hello/catalyx" autoComplete="off" spellCheck={false} />
+              </label>
+              <button className="btn btn-primary pg-send" type="submit" disabled={sending || !service} data-testid="pg-send">
+                <PlayIcon width={14} height={14} />
+                Send
+              </button>
             </div>
-            {mode === "client" && (
-              <div className="form-grid">
-                <label className="field">
-                  Client ID
-                  <input
-                    data-testid="pg-client-id"
-                    value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
-                    placeholder="cred-…"
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
+            <p className="pg-url" aria-label="The address that is called">
+              <b>{method}</b>
+              <span>{url}</span>
+            </p>
+            {hasBody && (
+              <label className="field">
+                JSON body
+                <textarea data-testid="pg-body" rows={5} value={body} onChange={(e) => setBody(e.target.value)} spellCheck={false} />
+              </label>
+            )}
+            <fieldset className="field choices">
+              <legend>Token</legend>
+              <div className="choice-list">
+                <label className="choice">
+                  <input type="radio" name="pg-token" data-testid="pg-token-mine" checked={mode === "mine"} onChange={() => setMode("mine")} />
+                  My sign-in token
                 </label>
-                <label className="field span-2">
-                  Client secret
-                  <input
-                    data-testid="pg-client-secret"
-                    type="password"
-                    value={clientSecret}
-                    onChange={(e) => setClientSecret(e.target.value)}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
+                <label className="choice">
+                  <input type="radio" name="pg-token" data-testid="pg-token-access" checked={mode === "client"} onChange={() => setMode("client")} />
+                  An access token (a program)
                 </label>
               </div>
-            )}
-            <small>
-              {mode === "mine"
-                ? "Works for apps you may call yourself. Your token stays in this page."
-                : "Make one in Access tokens. The page gets a token from Keycloak with them, then calls the gateway, as a program would."}
-            </small>
-          </fieldset>
-          <div className="form-actions span-all">
-            <button className="btn btn-primary" type="submit" disabled={sending || !service} data-testid="pg-send">
-              <PlayIcon width={14} height={14} />
-              Send
-            </button>
-          </div>
-        </form>
-      </Card>
-
-      {answer && (
-        <Card title="Answer" icon={<PlayIcon />}>
-          <div className="stack" data-testid="pg-answer">
-            <div className="pg-meta">
-              <span data-testid="pg-status">
-                <StatePill tone={tone(answer.status)}>{answer.status === 0 ? "No answer" : `HTTP ${answer.status}`}</StatePill>
-              </span>
-              <span className="muted">{answer.ms} ms</span>
-              <span className="muted" data-testid="pg-by">
-                from {answer.by}
-              </span>
-              {answer.contentType && <span className="muted mono-name">{answer.contentType}</span>}
-            </div>
-            <pre className="snippet pg-out" data-testid="pg-out">
-              {answer.body || "(empty)"}
-            </pre>
-          </div>
-        </Card>
-      )}
-
-      <Card title="The same with curl" icon={<PlayIcon />}>
-        <div className="stack">
-          <div className="secret-head">
-            <small>
-              {mode === "mine"
-                ? "Uses your sign-in token, which lasts 5 minutes. A program should use an access token."
-                : "First a token from Keycloak (needs jq), then the call. Copy gives the whole commands, the secret included: keep them secret."}
-            </small>
-            <div className="row-actions">
-              {hasCa && (
-                <a className="btn btn-ghost btn-sm" href="/ca.crt" download="catalyx-ca.crt" data-testid="pg-ca-download">
-                  <DownloadIcon width={14} height={14} />
-                  CA certificate
-                </a>
+              {mode === "client" && (
+                <div className="pg-client">
+                  <label className="field">
+                    Client ID
+                    <input
+                      data-testid="pg-client-id"
+                      value={clientId}
+                      onChange={(e) => setClientId(e.target.value)}
+                      placeholder="cred-…"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </label>
+                  <label className="field">
+                    Client secret
+                    <input
+                      data-testid="pg-client-secret"
+                      type="password"
+                      value={clientSecret}
+                      onChange={(e) => setClientSecret(e.target.value)}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </label>
+                </div>
               )}
-              <CopyButton text={command(true)} testId="pg-curl-copy" />
+              <small>
+                {mode === "mine"
+                  ? "Works for apps you may call yourself. Your token stays in this page."
+                  : "Make one in Access tokens. The page gets a token from Keycloak with them, then calls the gateway, as a program would."}
+              </small>
+            </fieldset>
+          </form>
+        </Card>
+
+        <Card title="Response" icon={<PlayIcon />} actions={answer ? <CopyButton text={answer.body} testId="pg-out-copy" /> : undefined}>
+          {answer ? (
+            <div className="pg-answer" data-testid="pg-answer">
+              <div className="pg-meta">
+                <span data-testid="pg-status">
+                  <StatePill tone={tone(answer.status)}>{answer.status === 0 ? "No answer" : `HTTP ${answer.status}`}</StatePill>
+                </span>
+                <span className="num">{answer.ms} ms</span>
+                <span data-testid="pg-by">from {answer.by}</span>
+                {answer.contentType && <span className="mono-name">{answer.contentType}</span>}
+              </div>
+              <details className="pg-body" open>
+                <summary>Body</summary>
+                <pre className="code-pre pg-out" data-testid="pg-out">
+                  {answer.body || "(empty)"}
+                </pre>
+              </details>
             </div>
-          </div>
-          <pre className="snippet pg-curl" data-testid="pg-curl">
-            {command(false)}
-          </pre>
-          <small className="muted">
+          ) : (
+            <div className="pg-idle">
+              <span className="empty-icon">
+                <PlayIcon />
+              </span>
+              <b>No response yet</b>
+              <span className="muted small">Send the request: the status, the time it took, who answered and the body show here.</span>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <Card
+        title="With curl"
+        icon={<CodeIcon />}
+        actions={
+          <>
+            {hasCa && (
+              <a className="btn btn-ghost btn-sm" href="/ca.crt" download="catalyx-ca.crt" data-testid="pg-ca-download">
+                <DownloadIcon width={14} height={14} />
+                CA certificate
+              </a>
+            )}
+            <CopyButton text={command(true)} testId="pg-curl-copy" />
+          </>
+        }
+        footer={
+          <span className="min0">
+            {mode === "mine"
+              ? "Uses your sign-in token, which lasts 5 minutes. A program should use an access token."
+              : "First a token from Keycloak (needs jq), then the call. Copy gives the whole commands, the secret included: keep them secret."}{" "}
             {hasCa ? (
               <>
-                This address uses a private certificate authority: download the CA certificate into the folder you
-                run curl from, for <code>--cacert catalyx-ca.crt</code>.
+                This address uses a private certificate authority: download the CA certificate into the folder you run curl
+                from, for <code>--cacert catalyx-ca.crt</code>.
               </>
             ) : (
               <>
                 If the machine does not trust this address's certificate, add <code>--cacert &lt;CA file&gt;</code>.
               </>
             )}
-          </small>
-        </div>
+          </span>
+        }
+      >
+        <pre className="code-pre pg-curl" data-testid="pg-curl">
+          {command(false)}
+        </pre>
       </Card>
     </section>
   );

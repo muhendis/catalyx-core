@@ -4,10 +4,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import { callApi, errorText, sendApi, type Credential, type GatewayService, type Issued, type TryClient } from "./api";
-import { CopyIcon, KeyIcon, PlayIcon, PlusIcon, RefreshIcon } from "./icons";
-import { Card, PageHead, StatePill, Tag, type Tone } from "./ui";
+import { CheckIcon, CloseIcon, CopyIcon, KeyIcon, PlayIcon, PlusIcon, RefreshIcon } from "./icons";
+import { EmptyState, PageHead, Segmented, StateDot, Tag, Toolbar, type Tone } from "./ui";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : "—");
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 const TONE: Record<Credential["status"], Tone> = { active: "ok", expired: "idle", revoked: "bad" };
 const LABEL: Record<Credential["status"], string> = { active: "Active", expired: "Expired", revoked: "Revoked" };
 
@@ -24,7 +25,7 @@ export function CopyButton({ text, testId }: { text: string; testId?: string }) 
         window.setTimeout(() => setDone(false), 1500);
       }}
     >
-      <CopyIcon width={14} height={14} />
+      {done ? <CheckIcon width={14} height={14} /> : <CopyIcon width={14} height={14} />}
       {done ? "Copied" : "Copy"}
     </button>
   );
@@ -54,19 +55,20 @@ export function tokenCommand(tokenUrl: string, clientId: string, secret: string,
   ].join(" \\\n");
 }
 
-function SecretRow(props: { label: string; value: string; testId: string }) {
+/** One value to copy: its name, the value in full, and its copy button on one line. */
+function SecretRow(props: { label: string; value: string; testId: string; strong?: boolean }) {
   return (
-    <div className="secret">
-      <div className="secret-head">
-        <small>{props.label}</small>
-        <CopyButton text={props.value} testId={`${props.testId}-copy`} />
-      </div>
+    <div className={`secret${props.strong ? " secret-strong" : ""}`}>
+      <span className="secret-label">{props.label}</span>
       <code className="secret-value" data-testid={props.testId}>
         {props.value}
       </code>
+      <CopyButton text={props.value} testId={`${props.testId}-copy`} />
     </div>
   );
 }
+
+type Filter = "all" | "active" | "ended";
 
 export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (client: TryClient) => void }) {
   const { user, isAdmin } = props;
@@ -74,6 +76,8 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
   const [services, setServices] = useState<GatewayService[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [making, setMaking] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
   const [form, setForm] = useState(EMPTY);
   const [formError, setFormError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -129,6 +133,8 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
       if (r.status === 201) {
         setCreated(r.body as Issued);
         setForm(EMPTY);
+        setMaking(false);
+        setFilter("all");
         await load();
       } else {
         setFormError(errorText(r));
@@ -170,44 +176,66 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
         ),
       ].join("\n")
     : "";
+
+  const active = list?.filter((c) => c.status === "active").length ?? 0;
+  const shown = list?.filter((c) => filter === "all" || (filter === "active") === (c.status === "active")) ?? [];
+  const columns = isAdmin ? 8 : 7;
+
   return (
     <section className="stack" data-testid="access-tokens">
       <PageHead
         title="Access tokens"
-        text="An access token lets a program call the apps you choose through the API gateway, with standard OAuth2 client credentials: the program gets a 5-minute token from Keycloak with its client ID and secret. The secret is shown once. It works until its end date or until you revoke it, and stops on its own if you lose access to an app."
+        text="An access token lets a program call the apps you choose through the API gateway, with standard OAuth2 client credentials."
         actions={
-          <button className="btn btn-ghost" onClick={load} disabled={busy}>
-            <RefreshIcon width={14} height={14} className={busy ? "spin" : undefined} />
-            Refresh
-          </button>
+          <>
+            <button className="btn btn-ghost btn-sm" onClick={load} disabled={busy}>
+              <RefreshIcon width={14} height={14} className={busy ? "spin" : undefined} />
+              Refresh
+            </button>
+            <button
+              className={`btn ${created ? "btn-ghost" : "btn-primary"} btn-sm`}
+              data-testid="token-new"
+              aria-expanded={making}
+              aria-controls="token-new-panel"
+              onClick={() => setMaking(!making)}
+            >
+              <PlusIcon width={14} height={14} />
+              New access token
+            </button>
+          </>
         }
       />
 
       {created && (
-        <Card title={`Copy ${created.credential.name} now`} icon={<KeyIcon />}>
-          <div className="stack" data-testid="access-token-created">
-            <p className="muted">
-              This is the only time the secret is shown. Store it in your program's secret store. If it is lost, make a new
-              secret; the old one then stops working.
-            </p>
+        <div className="issued" data-testid="access-token-created">
+          <div className="issued-head">
+            <span className="issued-icon">
+              <KeyIcon />
+            </span>
+            <div className="min0">
+              <h3>Copy {created.credential.name} now</h3>
+              <p>
+                This is the only time the secret is shown. Store it in your program's secret store. If it is lost, make a new
+                secret; the old one then stops working.
+              </p>
+            </div>
+          </div>
+          <div className="issued-rows">
             <SecretRow label="Client ID" value={created.clientId} testId="access-token-client" />
-            <SecretRow label="Client secret" value={created.clientSecret} testId="access-token-value" />
+            <SecretRow label="Client secret" value={created.clientSecret} testId="access-token-value" strong />
             <SecretRow label="Token URL" value={created.tokenUrl} testId="access-token-url" />
-            <small className="muted">
-              The program sends these to the token URL (grant type client_credentials), gets a token for 5 minutes and calls the
-              gateway with it. OAuth2 libraries do this and the renewal for you.
-              {hasCa && (
-                <>
-                  {" "}
-                  This address uses a private certificate authority:{" "}
-                  <a href="/ca.crt" download="catalyx-ca.crt" data-testid="access-token-ca">
-                    download the CA certificate
-                  </a>{" "}
-                  for <code>--cacert catalyx-ca.crt</code>.
-                </>
-              )}
-            </small>
-            <pre className="snippet pg-curl">{example}</pre>
+          </div>
+          <details className="issued-how">
+            <summary>Use it from a shell</summary>
+            <div className="code-block">
+              <div className="code-block-bar">
+                <span>curl and jq</span>
+                <CopyButton text={example} testId="access-token-example-copy" />
+              </div>
+              <pre>{example}</pre>
+            </div>
+          </details>
+          <div className="issued-foot">
             <div className="form-actions">
               <button
                 className="btn btn-primary"
@@ -223,170 +251,265 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
                 I copied it
               </button>
             </div>
-          </div>
-        </Card>
-      )}
-
-      <Card title="New access token" icon={<PlusIcon />}>
-        <form className="form-grid" onSubmit={submit} data-testid="token-form">
-          <label className="field">
-            Name
-            <input data-testid="token-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="reports-app" required autoComplete="off" />
-          </label>
-          <label className="field span-2">
-            What it is for
-            <input
-              data-testid="token-description"
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="Nightly report job of team A"
-            />
-          </label>
-          <fieldset className="field span-all choices" data-testid="token-services">
-            <legend>Apps it may call</legend>
-            {services.length === 0 && <small>No published apps yet.</small>}
-            <div className="choice-list">
-              {services.map((s) => (
-                <label key={s.name} className="choice">
-                  <input type="checkbox" data-testid={`token-service-${s.name}`} checked={form.services.includes(s.name)} onChange={() => toggle(s.name)} />
-                  <span className="mono-name">{s.name}</span>
-                </label>
-              ))}
-            </div>
-            <small>Only apps you may call yourself{isAdmin ? " (admins: any)" : ""}.</small>
-          </fieldset>
-          <label className="field">
-            Ends
-            <select data-testid="token-days" value={form.days} onChange={(e) => setForm({ ...form, days: e.target.value })}>
-              {[7, 30, 90, 180, 365].map((d) => (
-                <option key={d} value={d}>
-                  in {d} days
-                </option>
-              ))}
-              <option value="0">never (until revoked)</option>
-            </select>
-            {form.days === "0" && <small className="warn-text">Works until someone revokes it. Prefer an end date for programs that run unattended.</small>}
-          </label>
-          <label className="field">
-            Requests per minute
-            <input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              max={MAX_RPM}
-              step={1}
-              required
-              list="token-rpm-picks"
-              data-testid="token-rpm"
-              value={form.rpm}
-              onChange={(e) => setForm({ ...form, rpm: e.target.value })}
-            />
-            <datalist id="token-rpm-picks">
-              {RPM.map((r) => (
-                <option key={r} value={r} />
-              ))}
-            </datalist>
-            <small>0 to {MAX_RPM.toLocaleString()}; 0 = no limit of its own. Counted over all its apps; over it, the gateway answers 429. Each app's own limit still applies.</small>
-          </label>
-          <div className="form-actions span-all">
-            <button className="btn btn-primary" type="submit" disabled={sending || form.services.length === 0} data-testid="token-submit">
-              Create access token
-            </button>
-            {formError && (
-              <span className="error" role="alert" data-testid="token-error">
-                {formError}
-              </span>
-            )}
-          </div>
-        </form>
-      </Card>
-
-      <h2 className="section-title">{isAdmin ? "All access tokens" : "Your access tokens"}</h2>
-      {error && <p className="error">{error}</p>}
-      {actionError && (
-        <p className="error" role="alert" data-testid="token-action-error">
-          {actionError}
-        </p>
-      )}
-      {list && (
-        <div className="tbl-wrap">
-          <table className="tbl tbl-tokens">
-            <thead>
-              <tr>
-                <th>Token</th>
-                <th>Apps</th>
-                <th>Limit</th>
-                <th>Ends</th>
-                <th>Last used</th>
-                <th>Status</th>
-                {isAdmin && <th>Owner</th>}
-                <th className="cell-action">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.length === 0 && (
-                <tr>
-                  <td colSpan={isAdmin ? 8 : 7} className="tbl-empty muted">
-                    No access tokens yet.
-                  </td>
-                </tr>
+            <small className="muted">
+              The program sends these to the token URL (grant type client_credentials), gets a token for 5 minutes and calls the
+              gateway with it. OAuth2 libraries do this and the renewal for you.
+              {hasCa && (
+                <>
+                  {" "}
+                  This address uses a private certificate authority:{" "}
+                  <a href="/ca.crt" download="catalyx-ca.crt" data-testid="access-token-ca">
+                    download the CA certificate
+                  </a>{" "}
+                  for <code>--cacert catalyx-ca.crt</code>.
+                </>
               )}
-              {list.map((c) => (
-                <tr key={c.name} data-testid={`token-row-${c.name}`}>
-                  <td>
-                    <div className="min0">
-                      <b>{c.name}</b>
-                      <small className="block mono-name" data-testid={`token-client-${c.name}`}>
-                        {c.clientId}
-                      </small>
-                      {c.description && <small className="block">{c.description}</small>}
-                    </div>
-                  </td>
-                  <td>
-                    <div className="tag-list">
-                      {c.services.map((s) => (
-                        <Tag key={s}>{s}</Tag>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="nowrap" data-testid={`token-limit-${c.name}`}>
-                    {limit(c.requestsPerMinute)}
-                  </td>
-                  <td className="nowrap">{c.expiresAt ? when(c.expiresAt) : <span className="warn-text">Never</span>}</td>
-                  <td className="nowrap">{when(c.lastUsedAt)}</td>
-                  <td>
-                    <span data-testid={`token-status-${c.name}`}>
-                      <StatePill tone={TONE[c.status]}>{LABEL[c.status]}</StatePill>
-                    </span>
-                    {c.revokedReason && <small className="block">{c.revokedReason}</small>}
-                  </td>
-                  {isAdmin && <td className="nowrap">{c.owner}</td>}
-                  <td className="cell-action">
-                    <div className="row-actions">
-                      {c.status === "active" ? (
-                        <>
-                          <button className="btn btn-ghost btn-sm" data-testid={`token-secret-${c.name}`} onClick={() => renew(c)}>
-                            New secret
-                          </button>
-                          <button className="btn btn-ghost btn-sm danger" data-testid={`token-revoke-${c.name}`} onClick={() => revoke(c)}>
-                            Revoke
-                          </button>
-                        </>
-                      ) : (
-                        <button className="btn btn-ghost btn-sm" data-testid={`token-delete-${c.name}`} onClick={() => remove(c)}>
-                          Delete
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+            </small>
+          </div>
         </div>
       )}
+
+      {making && (
+        <div
+          className="inline-panel"
+          id="token-new-panel"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setMaking(false);
+          }}
+        >
+          <div className="inline-panel-head">
+            <h3>New access token</h3>
+            <button type="button" className="icon-btn icon-btn-sm" aria-label="Close the new access token form" onClick={() => setMaking(false)}>
+              <CloseIcon />
+            </button>
+          </div>
+          <form className="form-grid" onSubmit={submit} data-testid="token-form">
+            <label className="field">
+              Name
+              <input
+                data-testid="token-name"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="reports-app"
+                required
+                autoComplete="off"
+                autoFocus
+              />
+            </label>
+            <label className="field span-2">
+              What it is for
+              <input
+                data-testid="token-description"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Nightly report job of team A"
+              />
+            </label>
+            <fieldset className="field span-all choices" data-testid="token-services">
+              <legend>Apps it may call</legend>
+              {services.length === 0 && <small>No published apps yet.</small>}
+              <div className="choice-list">
+                {services.map((s) => (
+                  <label key={s.name} className="choice">
+                    <input type="checkbox" data-testid={`token-service-${s.name}`} checked={form.services.includes(s.name)} onChange={() => toggle(s.name)} />
+                    <span className="mono-name">{s.name}</span>
+                  </label>
+                ))}
+              </div>
+              <small>Only apps you may call yourself{isAdmin ? " (admins: any)" : ""}.</small>
+            </fieldset>
+            <label className="field">
+              Ends
+              <select data-testid="token-days" value={form.days} onChange={(e) => setForm({ ...form, days: e.target.value })}>
+                {[7, 30, 90, 180, 365].map((d) => (
+                  <option key={d} value={d}>
+                    in {d} days
+                  </option>
+                ))}
+                <option value="0">never (until revoked)</option>
+              </select>
+              {form.days === "0" && <small className="warn-text">Works until someone revokes it. Prefer an end date for programs that run unattended.</small>}
+            </label>
+            <label className="field span-2">
+              Requests per minute
+              <input
+                className="token-rpm"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={MAX_RPM}
+                step={1}
+                required
+                list="token-rpm-picks"
+                data-testid="token-rpm"
+                value={form.rpm}
+                onChange={(e) => setForm({ ...form, rpm: e.target.value })}
+              />
+              <datalist id="token-rpm-picks">
+                {RPM.map((r) => (
+                  <option key={r} value={r} />
+                ))}
+              </datalist>
+              <small>0 to {MAX_RPM.toLocaleString()}; 0 = no limit of its own. Counted over all its apps; over it, the gateway answers 429. Each app's own limit still applies.</small>
+            </label>
+            <div className="form-actions span-all">
+              <button className="btn btn-primary" type="submit" disabled={sending || form.services.length === 0} data-testid="token-submit">
+                Create access token
+              </button>
+              <button className="btn btn-quiet" type="button" onClick={() => setMaking(false)}>
+                Cancel
+              </button>
+              {form.services.length === 0 && !formError && <small className="muted">Choose at least one app.</small>}
+              {formError && (
+                <span className="error" role="alert" data-testid="token-error">
+                  {formError}
+                </span>
+              )}
+            </div>
+          </form>
+        </div>
+      )}
+
+      <section className="section">
+        <Toolbar
+          end={
+            list && list.length > 0 ? (
+              <Segmented<Filter>
+                label="Status"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: "all", label: "All", count: list.length, testId: "token-filter-all" },
+                  { value: "active", label: "Active", count: active, testId: "token-filter-active" },
+                  { value: "ended", label: "Ended", count: list.length - active, testId: "token-filter-ended" },
+                ]}
+              />
+            ) : undefined
+          }
+        >
+          <h2 className="section-title">{isAdmin ? "All access tokens" : "Your access tokens"}</h2>
+        </Toolbar>
+        {error && <p className="error">{error}</p>}
+        {actionError && (
+          <p className="error" role="alert" data-testid="token-action-error">
+            {actionError}
+          </p>
+        )}
+        {list && (
+          <div className="tbl-wrap">
+            <table className="tbl tbl-cards tbl-tokens">
+              <thead>
+                <tr>
+                  <th>Token</th>
+                  <th>Apps</th>
+                  <th>Limit</th>
+                  <th>Ends</th>
+                  <th>Last used</th>
+                  <th>Status</th>
+                  {isAdmin && <th>Owner</th>}
+                  <th className="cell-action">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.length === 0 && (
+                  <tr>
+                    <td colSpan={columns} className="tbl-empty">
+                      <EmptyState
+                        inline
+                        title="No access tokens yet."
+                        icon={<KeyIcon />}
+                        actions={
+                          making ? undefined : (
+                            <button className="btn btn-ghost btn-sm" data-testid="token-empty-action" onClick={() => setMaking(true)}>
+                              <PlusIcon width={14} height={14} />
+                              Make the first one
+                            </button>
+                          )
+                        }
+                      >
+                        Make one for each program that calls an app, so each can be limited and revoked on its own.
+                      </EmptyState>
+                    </td>
+                  </tr>
+                )}
+                {list.length > 0 && shown.length === 0 && (
+                  <tr>
+                    <td colSpan={columns} className="tbl-empty muted">
+                      No {filter === "active" ? "active" : "expired or revoked"} access tokens.
+                    </td>
+                  </tr>
+                )}
+                {shown.map((c) => (
+                  <tr key={c.name} data-testid={`token-row-${c.name}`} className={c.status === "active" ? undefined : "row-ended"}>
+                    <td className="c-name">
+                      <div className="min0 token-name">
+                        <b>{c.name}</b>
+                        <span className="token-sub">
+                          <small className="mono-name" data-testid={`token-client-${c.name}`}>
+                            {c.clientId}
+                          </small>
+                          {c.description && <small className="token-what">{c.description}</small>}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="c-meta" data-label="Apps">
+                      <div className="tag-list">
+                        {c.services.map((s) => (
+                          <Tag key={s}>{s}</Tag>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="c-meta num" data-label="Limit" data-testid={`token-limit-${c.name}`}>
+                      {limit(c.requestsPerMinute)}
+                    </td>
+                    <td className="c-meta nowrap" data-label="Ends" title={c.expiresAt ? when(c.expiresAt) : undefined}>
+                      {c.expiresAt ? day(c.expiresAt) : <span className="warn-text">Never</span>}
+                    </td>
+                    <td className="c-meta nowrap" data-label="Last used">
+                      {c.lastUsedAt ? when(c.lastUsedAt) : <span className="subtle">Never used</span>}
+                    </td>
+                    <td className="c-status">
+                      <span data-testid={`token-status-${c.name}`}>
+                        <StateDot tone={TONE[c.status]}>{LABEL[c.status]}</StateDot>
+                      </span>
+                      {c.revokedReason && <small className="block">{c.revokedReason}</small>}
+                    </td>
+                    {isAdmin && (
+                      <td className="c-meta nowrap" data-label="Owner">
+                        {c.owner}
+                      </td>
+                    )}
+                    <td className="c-actions cell-action">
+                      <div className="row-actions">
+                        {c.status === "active" ? (
+                          <>
+                            <button className="btn btn-ghost btn-sm" data-testid={`token-secret-${c.name}`} onClick={() => renew(c)}>
+                              New secret
+                            </button>
+                            <button className="btn btn-quiet btn-sm danger" data-testid={`token-revoke-${c.name}`} onClick={() => revoke(c)}>
+                              Revoke
+                            </button>
+                          </>
+                        ) : (
+                          <button className="btn btn-quiet btn-sm" data-testid={`token-delete-${c.name}`} onClick={() => remove(c)}>
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="muted small table-note">
+          The program gets a 5-minute token from Keycloak with its client ID and secret; the secret is shown once. A token works
+          until its end date or until you revoke it, and stops on its own if you lose access to an app.
+        </p>
+      </section>
     </section>
   );
 }

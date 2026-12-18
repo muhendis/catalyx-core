@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { User, UserManager } from "oidc-client-ts";
 import {
-  ROLES,
   ROLE_ADMIN,
   ROLE_DEVELOPER,
   completeSignIn,
@@ -12,11 +11,13 @@ import {
   rolesFromToken,
   type RuntimeConfig,
 } from "./auth";
-import { callApi, type AdminStatus, type ApiResult, type TryClient } from "./api";
+import type { TryClient } from "./api";
 import { useTheme } from "./theme";
-import { ConnectedSystems, UserMenu } from "./account";
+import { UserMenu } from "./account";
+import { Systems } from "./systems";
 import { AccessTokens } from "./credentials";
 import { Playground } from "./playground";
+import { AdminPanel, type OverviewTarget } from "./admin";
 import {
   ActivityIcon,
   ArrowRightIcon,
@@ -25,37 +26,34 @@ import {
   ChatIcon,
   CheckIcon,
   CloseIcon,
-  CommitIcon,
   ExternalIcon,
   HexIcon,
   HistoryIcon,
   HomeIcon,
   KeyIcon,
   LayersIcon,
-  LinkIcon,
   LockIcon,
   Logo,
   MergeIcon,
   MoonIcon,
+  NetworkIcon,
   NotebookIcon,
   PlayIcon,
   PlusIcon,
-  RefreshIcon,
   SendIcon,
   ServerIcon,
   ShieldIcon,
   SunIcon,
-  TagIcon,
   UserIcon,
   UsersIcon,
 } from "./icons";
-import { Card, Centered, PageHead, PreviewToast, ResultView, Skeleton, Stat, Status } from "./ui";
+import { Centered, EmptyState, PreviewToast } from "./ui";
 import { Chats, Home, draftChat } from "./preview/chat";
 import { CHATS, type Chat } from "./preview/data";
 import { HardwareLayer, PlatformAgents, SoftwareLayer } from "./preview/platform";
 import { Approvals, Deploys } from "./preview/work";
 import { Workspaces } from "./workspaces";
-import { ConsoleWorkspaces, useAwaitingDeletion } from "./console-workspaces";
+import { ConsoleWorkspaces, useAwaitingDeletion, type ConsoleTab } from "./console-workspaces";
 
 export function App() {
   const [cfg, setCfg] = useState<RuntimeConfig | null>(null);
@@ -90,7 +88,7 @@ export function App() {
     return (
       <Centered>
         <div className="panel-card">
-          <Logo size={44} />
+          <Logo size={36} />
           <h1>Something went wrong</h1>
           <p className="error" data-testid="app-error">{error ?? "Configuration missing"}</p>
           <button className="btn btn-primary" onClick={() => window.location.assign("/")}>
@@ -387,6 +385,7 @@ type View =
   | "agents"
   | "software"
   | "hardware"
+  | "status"
   | "systems"
   | "wsadmin";
 
@@ -398,11 +397,12 @@ const TITLES: Record<View, string> = {
   deploys: "Deploys",
   tokens: "Access tokens",
   playground: "Playground",
+  status: "Systems",
   admin: "Platform overview",
   agents: "Platform agents",
   software: "Software layer",
   hardware: "Hardware layer",
-  systems: "Connected systems",
+  systems: "Systems",
   wsadmin: "Workspaces",
 };
 
@@ -410,7 +410,7 @@ const TITLES: Record<View, string> = {
 const CONSOLE: View[] = ["admin", "wsadmin", "agents", "software", "hardware", "systems"];
 
 /** Views wired to the API today; every other view shows sample data. */
-const LIVE: View[] = ["workspaces", "tokens", "playground", "admin", "wsadmin", "systems"];
+const LIVE: View[] = ["workspaces", "tokens", "playground", "status", "admin", "wsadmin", "systems"];
 
 function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user: User }) {
   const roles = useMemo(() => rolesFromToken(user.access_token, cfg.roleClient), [user, cfg]);
@@ -432,7 +432,14 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
     if (CONSOLE.includes(v)) setLastConsole(v);
     else setLastApp(v);
     setView(v);
+    setWsTab(undefined);
     window.scrollTo(0, 0);
+  };
+  // A row of the Platform overview leads to the Systems page or to Workspaces → Awaiting deletion.
+  const [wsTab, setWsTab] = useState<ConsoleTab | undefined>(undefined);
+  const openFromOverview = (target: OverviewTarget) => {
+    go(target === "systems" ? "systems" : "wsadmin");
+    if (target === "deletions") setWsTab("deletions");
   };
   const newTask = () => {
     go("home");
@@ -449,6 +456,20 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
     go("chats");
   };
   const toggleConsole = () => go(inConsole ? lastApp : lastConsole);
+  // On a phone the navigation is one row that scrolls sideways: keep the current item in sight.
+  const sidebar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const show = () => {
+      const nav = sidebar.current?.querySelector("nav");
+      const item = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!nav || !item || nav.scrollWidth <= nav.clientWidth) return;
+      const left = item.getBoundingClientRect().left - nav.getBoundingClientRect().left + nav.scrollLeft;
+      nav.scrollTo({ left: left - (nav.clientWidth - item.offsetWidth) / 2 });
+    };
+    show();
+    window.addEventListener("resize", show);
+    return () => window.removeEventListener("resize", show);
+  }, [view]);
   // An access token just made in Access tokens, handed to the Playground (kept in memory only).
   const [tryWith, setTryWith] = useState<TryClient | null>(null);
   const [tryKey, setTryKey] = useState(0);
@@ -467,9 +488,9 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
 
   return (
     <div className={`shell${inConsole ? " in-console" : ""}`}>
-      <aside className="sidebar">
+      <aside className="sidebar" ref={sidebar}>
         <div className="sidebar-brand">
-          <Logo size={30} />
+          <Logo size={22} />
           <span className="brand-text">
             <span className="brand">Catalyx</span>
             <small>AI for AI</small>
@@ -479,7 +500,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
         {inConsole ? (
           <>
             <div className="console-badge" data-testid="console-badge">
-              <ShieldIcon width={16} height={16} />
+              <ShieldIcon />
               Admin console
             </div>
             <nav aria-label="Admin console">
@@ -490,13 +511,13 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
               {nav("software", "nav-software", <LayersIcon />)}
               {nav("hardware", "nav-hardware", <ServerIcon />)}
               <div className="nav-label">Settings</div>
-              {nav("systems", "nav-systems", <LinkIcon />)}
+              {nav("systems", "nav-systems", <NetworkIcon />)}
               <a className="nav-item" href={keycloakAdminUrl(cfg)} target="_blank" rel="noreferrer" data-testid="nav-users">
                 <span className="nav-icon">
                   <UsersIcon />
                 </span>
                 <span className="nav-text">Users and roles</span>
-                <ExternalIcon width={14} height={14} className="nav-ext" />
+                <ExternalIcon className="nav-ext" />
               </a>
             </nav>
           </>
@@ -504,7 +525,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           <>
             {hasAccess && (
               <button className="btn btn-primary new-task" data-testid="new-task" onClick={newTask}>
-                <PlusIcon width={16} height={16} />
+                <PlusIcon width={15} height={15} />
                 New task
               </button>
             )}
@@ -521,6 +542,8 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
                   <div className="nav-label">APIs</div>
                   {nav("tokens", "nav-tokens", <KeyIcon />)}
                   {nav("playground", "nav-playground", <PlayIcon />)}
+                  <div className="nav-label">Platform</div>
+                  {nav("status", "nav-system-status", <NetworkIcon />)}
                 </>
               )}
             </nav>
@@ -569,7 +592,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
                 aria-label={inConsole ? "Exit the admin console" : "Open the admin console"}
                 onClick={toggleConsole}
               >
-                {inConsole ? <CloseIcon width={15} height={15} /> : <ShieldIcon width={15} height={15} />}
+                {inConsole ? <CloseIcon width={14} height={14} /> : <ShieldIcon width={14} height={14} />}
                 <span className="console-label">{inConsole ? "Exit console" : "Console"}</span>
               </button>
             )}
@@ -579,16 +602,10 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
 
         <div className={`content${view === "chats" && hasAccess ? " content-chat" : ""}`}>
           {!hasAccess && (
-            <section className="empty" data-testid="no-access">
-              <div className="empty-icon">
-                <LockIcon width={26} height={26} />
-              </div>
-              <h2>No access</h2>
-              <p className="muted">
-                Your account has no Catalyx role yet. Ask a Catalyx admin for <code>{ROLE_DEVELOPER}</code> or{" "}
-                <code>{ROLE_ADMIN}</code>.
-              </p>
-            </section>
+            <EmptyState testId="no-access" icon={<LockIcon />} title="No access">
+              Your account has no Catalyx role yet. Ask a Catalyx admin for <code>{ROLE_DEVELOPER}</code> or{" "}
+              <code>{ROLE_ADMIN}</code>.
+            </EmptyState>
           )}
           {hasAccess && view === "home" && (
             <Home
@@ -609,130 +626,17 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           {hasAccess && view === "playground" && (
             <Playground key={tryKey} user={user} initialClient={tryWith ?? undefined} />
           )}
-          {isAdmin && view === "admin" && <AdminPanel user={user} cfg={cfg} />}
-          {isAdmin && view === "wsadmin" && <ConsoleWorkspaces user={user} namespace={cfg.namespace} />}
+          {isAdmin && view === "admin" && <AdminPanel user={user} cfg={cfg} onOpen={openFromOverview} />}
+          {isAdmin && view === "wsadmin" && <ConsoleWorkspaces user={user} namespace={cfg.namespace} initialTab={wsTab} />}
           {isAdmin && view === "agents" && <PlatformAgents />}
           {isAdmin && view === "software" && <SoftwareLayer />}
           {isAdmin && view === "hardware" && <HardwareLayer />}
-          {isAdmin && view === "systems" && <ConnectedSystems user={user} cfg={cfg} />}
+          {hasAccess && view === "status" && <Systems user={user} isAdmin={isAdmin} cfg={cfg} />}
+          {isAdmin && view === "systems" && <Systems user={user} isAdmin cfg={cfg} testId="connected-systems" />}
         </div>
         <PreviewToast />
       </main>
     </div>
-  );
-}
-
-function AdminPanel({ user, cfg }: { user: User; cfg: RuntimeConfig }) {
-  const [result, setResult] = useState<ApiResult | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    setBusy(true);
-    try {
-      setResult(await callApi("/api/admin/status", user.access_token));
-    } finally {
-      setBusy(false);
-    }
-  }, [user]);
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const body = result?.status === 200 ? (result.body as AdminStatus) : null;
-  const healthy = body ? body.core.api === "ok" && body.core.keycloak_jwks === "ok" : null;
-
-  return (
-    <section className="stack" data-testid="admin-panel">
-      <PageHead
-        title="Platform overview"
-        text={
-          healthy === null
-            ? "Deployment health and access management."
-            : healthy
-              ? "All systems healthy. Manage who may do what below."
-              : "Something needs attention: see the health cards."
-        }
-      />
-
-      <div className="stats">
-        <Stat icon={<ActivityIcon />} label="Core API" value={body ? <Status value={body.core.api} /> : <Skeleton />} />
-        <Stat
-          icon={<KeyIcon />}
-          label="Keycloak keys"
-          value={body ? <Status value={body.core.keycloak_jwks} /> : <Skeleton />}
-          hint={body ? `${body.core.keycloak_jwks_keys ?? 0} signing ${body.core.keycloak_jwks_keys === 1 ? "key" : "keys"} loaded` : undefined}
-        />
-        <Stat icon={<TagIcon />} label="Version" value={body ? <span className="stat-big">{body.version}</span> : <Skeleton />} />
-        <Stat
-          icon={<CommitIcon />}
-          label="Commit"
-          value={body ? <code className="stat-big mono">{body.commit.slice(0, 12)}</code> : <Skeleton />}
-        />
-      </div>
-
-      <div className="grid-2">
-        <Card
-          title="Deployment"
-          icon={<LayersIcon />}
-          actions={
-            <button className="btn btn-ghost" onClick={load} disabled={busy}>
-              <RefreshIcon width={14} height={14} className={busy ? "spin" : undefined} />
-              Refresh
-            </button>
-          }
-        >
-          {body ? (
-            <dl className="props">
-              <dt>Environment</dt>
-              <dd data-testid="admin-environment">{body.environment}</dd>
-              <dt>Version</dt>
-              <dd data-testid="admin-version">{body.version}</dd>
-              <dt>Commit</dt>
-              <dd data-testid="admin-commit">
-                <code>{body.commit}</code>
-              </dd>
-            </dl>
-          ) : (
-            <div className="placeholder">Loading…</div>
-          )}
-          {result && <ResultView testId="admin-result" result={result} collapsed />}
-        </Card>
-
-        <Card title="Access management" icon={<ShieldIcon />}>
-          <p className="muted small">
-            Permissions are client roles of <code>catalyx-api</code> in Keycloak. Members of <code>catalyx-admins</code>{" "}
-            grant them in the realm's admin console with their own Catalyx account.
-          </p>
-          <ol className="steps">
-            <li>
-              <b>Users</b>, the user, <b>Role mapping</b>
-            </li>
-            <li>
-              <b>Assign role</b>, filter by clients, <code>catalyx-api</code>
-            </li>
-            <li>Pick the role. It applies at the user's next token refresh, within 5 minutes</li>
-          </ol>
-          <ul className="role-list">
-            {ROLES.map((r) => (
-              <li key={r.id}>
-                <code>{r.id}</code>
-                <span className="muted small">{r.description}</span>
-              </li>
-            ))}
-          </ul>
-          <a
-            className="btn btn-primary"
-            href={keycloakAdminUrl(cfg)}
-            target="_blank"
-            rel="noreferrer"
-            data-testid="keycloak-admin-link"
-          >
-            Open Keycloak admin console
-            <ExternalIcon width={14} height={14} />
-          </a>
-        </Card>
-      </div>
-    </section>
   );
 }
 

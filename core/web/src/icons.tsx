@@ -320,3 +320,13 @@ export const DownloadIcon = (p: P) => (
     <path d="M5 21h14" />
   </Icon>
 );
+
+/** Systems: one part on top, wired to two below. */
+export const NetworkIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="9" y="2.5" width="6" height="6" rx="1.5" />
+    <rect x="2.5" y="15.5" width="6" height="6" rx="1.5" />
+    <rect x="15.5" y="15.5" width="6" height="6" rx="1.5" />
+    <path d="M12 8.5V12M5.5 15.5V13a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v2.5" />
+  </Icon>
+);

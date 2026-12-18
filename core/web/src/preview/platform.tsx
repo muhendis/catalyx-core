@@ -2,7 +2,7 @@
 // layer. Preview: sample figures, not metrics from the cluster.
 import { Fragment, useState, type ReactNode } from "react";
 import { ActivityIcon, AlertIcon, BotIcon, ChartIcon, HexIcon, LayersIcon } from "../icons";
-import { Meter, PageHead, PreviewButton, PreviewNote, StateDot, StatePill } from "../ui";
+import { Banner, Card, Meter, PageHead, PreviewButton, PreviewNote, Stat, StateDot, StatePill, Stats } from "../ui";
 import { AGENTS, HARDWARE, LEVELS, SOFTWARE } from "./data";
 
 export function PlatformAgents() {
@@ -129,11 +129,9 @@ export function SoftwareLayer() {
     <section className="stack" data-testid="software-layer">
       <PageHead title="Software layer" text="Model serving, the platform services and the clusters they run on." />
       <PreviewNote />
-      <div className="banner banner-busy">
-        <AlertIcon />
-        <span className="min0">{SOFTWARE.suggestion}</span>
-        <PreviewButton>Send for approval</PreviewButton>
-      </div>
+      <Banner tone="busy" icon={<AlertIcon />} action={<PreviewButton>Send for approval</PreviewButton>}>
+        {SOFTWARE.suggestion}
+      </Banner>
       <Figures items={SOFTWARE.stats} />
 
       <h2 className="section-title">Model serving</h2>
@@ -221,15 +219,11 @@ export function HardwareLayer() {
     <section className="stack" data-testid="hardware-layer">
       <PageHead title="Hardware layer" text="GPU nodes, storage and network across the clusters." />
       <PreviewNote />
-      <div className="suggestions">
+      <div className="stack-sm">
         {HARDWARE.suggestions.map((s) => (
-          <div key={s.title} className={`banner banner-${s.tone}`}>
-            <AlertIcon />
-            <span className="min0">
-              <b>{s.title}.</b> {s.text}
-            </span>
-            <PreviewButton>{s.action}</PreviewButton>
-          </div>
+          <Banner key={s.title} tone={s.tone} icon={<AlertIcon />} action={<PreviewButton>{s.action}</PreviewButton>}>
+            <b>{s.title}.</b> {s.text}
+          </Banner>
         ))}
       </div>
       <Figures items={HARDWARE.stats} />
@@ -286,46 +280,26 @@ export function HardwareLayer() {
 
 function Figures({ items }: { items: string[][] }) {
   return (
-    <div className="stats">
+    <Stats>
       {items.map(([label, value, hint]) => (
-        <div key={label} className="stat">
-          <div className="stat-head">
-            <span className="stat-icon">
-              <ChartIcon width={16} height={16} />
-            </span>
-            {label}
-          </div>
-          <div className="stat-value">
-            <span className="stat-big">{value}</span>
-          </div>
-          <div className="muted small">{hint}</div>
-        </div>
+        <Stat key={label} icon={<ChartIcon />} label={label} value={<span className="stat-big">{value}</span>} hint={hint} />
       ))}
-    </div>
+    </Stats>
   );
 }
 
 function Usage({ title, icon, items }: { title: string; icon: ReactNode; items: [string, number][] }) {
   return (
-    <div className="card">
-      <div className="card-head">
-        <div className="card-title">
-          <span className="card-icon">{icon}</span>
-          <h3>{title}</h3>
-        </div>
-        <StatePill tone="ok">Healthy</StatePill>
-      </div>
-      <div className="card-body">
-        <ul className="usage">
-          {items.map(([name, v]) => (
-            <li key={name}>
-              <span>{name}</span>
-              <Meter value={v} warn={v > 80} />
-              <span className="num">{v}%</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
+    <Card title={title} icon={icon} actions={<StatePill tone="ok">Healthy</StatePill>}>
+      <ul className="usage">
+        {items.map(([name, v]) => (
+          <li key={name}>
+            <span>{name}</span>
+            <Meter value={v} warn={v > 80} />
+            <span className="num">{v}%</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

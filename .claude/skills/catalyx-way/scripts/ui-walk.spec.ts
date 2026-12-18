@@ -12,6 +12,7 @@ const APP: [string, string][] = [
   ["nav-deploys", "deploys"],
   ["nav-tokens", "access-tokens"],
   ["nav-playground", "playground"],
+  ["nav-system-status", "system-status"],
 ];
 const CONSOLE: [string, string][] = [
   ["nav-admin", "admin-panel"],

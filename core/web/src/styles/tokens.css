@@ -1,0 +1,136 @@
+/* Design tokens: every colour, size and shadow of the signed-in app, for day and night.
+   Colours are used only through these variables. Vodafone palette: VF Red for accents, primary
+   actions and active states; stone greys by day, charcoal around VF Dark Grey (#25282B) by night;
+   no pure #fff or #000 surface. The landing page has its own fixed palette (landing.css). */
+
+:root {
+  color-scheme: light;
+
+  /* --- colour: structure --- */
+  --bg: #f0eeea;            /* the page */
+  --surface: #f8f7f4;       /* cards, tables, inputs, menus */
+  --surface-2: #eceae5;     /* insets, hover, table heads */
+  --surface-3: #e3e0da;     /* pressed, selected neutral */
+  --sidebar-bg: #eae8e3;
+  --border: #dddad3;
+  --border-strong: #c9c5bd;
+  --text: #25282b;
+  --muted: #5c5f62;
+  --subtle: #8a8c8f;
+
+  /* --- colour: accent (VF Red) --- */
+  --red: #e60000;
+  --accent: #e60000;
+  --accent-hover: #c40000;
+  --accent-soft: #fbe9e7;
+  --accent-text: #c40000;
+  --on-accent: #fff;        /* text on VF Red */
+  --hero: radial-gradient(90% 120% at 100% 0%, #ff1f1f 0%, rgba(255, 31, 31, 0) 55%),
+    linear-gradient(165deg, #e60000 0%, #b10000 100%);
+
+  /* --- colour: status (secondary colours, status only) --- */
+  --ok: #5e6600;
+  --ok-dot: #a8b400;
+  --ok-soft: #eef1d6;
+  --busy: #8a5a00;
+  --busy-dot: #eb9700;
+  --busy-soft: #fbeed6;
+  --bad: #c40000;
+  --bad-soft: #fbe9e7;
+
+  --code-bg: #25282b;
+  --code-text: #ecebe7;
+
+  /* --- space: a 4px grid --- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* --- radii --- */
+  --radius-xs: 4px;         /* tags, inline code */
+  --radius-sm: 6px;         /* buttons, inputs, nav items */
+  --radius: 8px;            /* cards, tables, menus */
+  --radius-lg: 12px;        /* dialogs, the Home task box */
+  --radius-full: 999px;
+
+  /* --- type --- */
+  --font-sans: "Vodafone Rg", Vodafone, "Inter Variable", Inter, Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --text-2xs: 10.5px;       /* uppercase labels */
+  --text-xs: 11.5px;        /* tags, counts, table heads */
+  --text-sm: 12.5px;        /* secondary text, hints, small buttons */
+  --text-base: 13.5px;      /* the app's text */
+  --text-md: 14.5px;        /* card and section titles */
+  --text-lg: 16px;          /* dialog titles, key figures */
+  --text-xl: 19px;          /* the page title: nothing in the app is larger */
+  --leading-tight: 1.25;
+  --leading: 1.5;
+  --weight-normal: 400;
+  --weight-medium: 520;
+  --weight-semibold: 620;
+
+  /* --- controls --- */
+  --control-sm: 28px;
+  --control: 32px;
+  --control-lg: 38px;
+
+  /* --- layout --- */
+  --sidebar-w: 224px;
+  --topbar-h: 48px;
+  --content-max: 1200px;
+  --page-pad: 24px;
+
+  /* --- elevation: borders first; shadows only lift what floats --- */
+  --shadow-xs: 0 1px 1px rgba(30, 32, 34, 0.03);
+  --shadow: 0 1px 2px rgba(30, 32, 34, 0.04);
+  --shadow-hover: 0 1px 2px rgba(30, 32, 34, 0.05), 0 6px 16px -6px rgba(30, 32, 34, 0.12);
+  --shadow-pop: 0 1px 2px rgba(30, 32, 34, 0.06), 0 12px 32px -10px rgba(30, 32, 34, 0.22);
+  --shadow-float: 0 50px 100px -30px rgba(70, 0, 0, 0.55), 0 20px 40px -20px rgba(0, 0, 0, 0.3);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+
+  --ease: 0.14s ease;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #1b1d1f;
+  --surface: #222528;
+  --surface-2: #292c30;
+  --surface-3: #32363a;
+  --sidebar-bg: #1e2022;
+  --border: #303438;
+  --border-strong: #44484d;
+  --text: #e6e4e0;
+  --muted: #a7a9ab;
+  --subtle: #7d8184;
+
+  --accent-hover: #ff1a1a;
+  --accent-soft: rgba(230, 0, 0, 0.16);
+  --accent-text: #ff6b6b;
+  --hero: radial-gradient(90% 120% at 100% 0%, rgba(230, 0, 0, 0.55) 0%, rgba(230, 0, 0, 0) 60%),
+    linear-gradient(165deg, #8c0000 0%, #2a0505 70%, #160707 100%);
+
+  --ok: #c9d63c;
+  --ok-soft: rgba(168, 180, 0, 0.15);
+  --busy: #f5b649;
+  --busy-soft: rgba(235, 151, 0, 0.15);
+  --bad: #ff6b6b;
+  --bad-soft: rgba(230, 0, 0, 0.16);
+
+  --code-bg: #17191b;
+  --code-text: #e2e0dc;
+
+  --shadow-xs: 0 1px 1px rgba(0, 0, 0, 0.2);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-hover: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 16px -6px rgba(0, 0, 0, 0.45);
+  --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px -10px rgba(0, 0, 0, 0.6);
+  --shadow-float: 0 50px 100px -30px rgba(0, 0, 0, 0.7), 0 20px 40px -20px rgba(0, 0, 0, 0.5);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 34%, transparent);
+}

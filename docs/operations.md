@@ -72,7 +72,7 @@ Publishing services, access tokens, limits and the Playground: [gateway.md](gate
 | See who called what | `kubectl -n ai-platform-poc logs deploy/catalyx-gateway`: one JSON line per request with the calling client (`azp`, `cred-<name>` for an access token), the user's ID (`sub`), service, status and time |
 | See what the API did | `kubectl -n ai-platform-poc logs deploy/catalyx-api`: tokens made, given a new secret, revoked (and why), services published |
 | See failed token requests | Realm `catalyx` → Events → User events, type `CLIENT_LOGIN_ERROR` (a wrong secret, a revoked token) |
-| Gateway health | Connected systems in the admin console; `GET /ready` on port 8081 of each gateway pod |
+| Gateway health | Systems in the app and the admin console (`GET /api/systems`); `GET /ready` on port 8081 of each gateway pod |
 
 ## Permissions
 
@@ -216,6 +216,17 @@ authorization counts per route). The workspaces reconciler serves its own at `/m
 `prometheus.io/port` and `prometheus.io/path`; `addons/observability/chart` scrapes them (D59,
 [observability.md](observability.md)), and so can any Prometheus that reads them. The chart ships no
 ServiceMonitor (no CRDs).
+
+## Is everything up
+
+`GET /api/systems` (D71; the app's systems page) says for each system the platform runs on whether it works:
+the API, Keycloak, the gateway, PostgreSQL, Kubernetes, Kubeflow, model serving, LiteLLM, observability.
+An admin's answer carries, per system, the address that was asked and the error text. `off` is not a fault:
+that system is not part of the install, or the API cannot check it there
+([what each check asks](architecture.md#api-catalyx-api)). The answer is up to 15 s old. When a check starts
+to fail the API logs one line at `warn` (`system check failed`, with `system` and `error`), and one at `info`
+when it passes again; Prometheus' alerts ([observability.md](observability.md)) stay the way to be told,
+this page is where to look.
 
 ## Workspaces
 

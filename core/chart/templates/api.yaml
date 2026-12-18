@@ -48,6 +48,9 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ include "catalyx.secretName" . }}, key: api-client-secret } }
             {{- if .Values.workspaces.enabled }}
             {{- include "catalyx.workspacesEnv" . | nindent 12 }}
+            {{- else }}
+            - name: POD_NAMESPACE   # the add-ons' namespaces follow it (D69): GET /api/systems asks them (D71)
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
             {{- end }}
           livenessProbe:
             httpGet: { path: /healthz, port: 8081 }

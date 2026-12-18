@@ -31,6 +31,15 @@ pub struct Config {
     /// The app's public address, e.g. `https://catalyx.example`: the browser origin allowed to get
     /// access tokens' JWTs from Keycloak (Playground).
     pub app_url: Option<String>,
+    /// The namespace the API runs in (`POD_NAMESPACE`): the add-ons' namespaces follow it (D69).
+    pub namespace: Option<String>,
+    /// Whether this install has the gateway: the chart sets `CATALYX_GATEWAY_STATIC` only then.
+    pub gateway_enabled: bool,
+    /// Public addresses of the add-ons, from the chart's `hosts.*`; None = not part of this install.
+    /// Shown to admins by `GET /api/systems` (D71), never called.
+    pub kubeflow_url: Option<String>,
+    pub litellm_url: Option<String>,
+    pub grafana_url: Option<String>,
 }
 
 impl Config {
@@ -60,12 +69,23 @@ impl Config {
             client_secret: env::var("CATALYX_API_CLIENT_SECRET").ok().filter(|s| !s.is_empty()),
             gateway_static: optional("CATALYX_GATEWAY_STATIC", "[]"),
             app_url: env::var("CATALYX_APP_URL").ok().filter(|s| !s.is_empty()),
+            namespace: env::var("POD_NAMESPACE").ok().filter(|s| !s.is_empty()),
+            gateway_enabled: env::var("CATALYX_GATEWAY_STATIC").is_ok(),
+            kubeflow_url: address("CATALYX_KUBEFLOW_URL"),
+            litellm_url: address("CATALYX_LITELLM_URL"),
+            grafana_url: address("CATALYX_GRAFANA_URL"),
         })
     }
 }
 
 fn required(name: &str) -> Result<String> {
     env::var(name).with_context(|| format!("environment variable {name} is required"))
+}
+
+/// A public address without its trailing slash; unset, empty or without a host = None.
+fn address(name: &str) -> Option<String> {
+    let url = env::var(name).ok()?.trim_end_matches('/').to_string();
+    (!url.is_empty() && !url.ends_with("//")).then_some(url)
 }
 
 fn optional(name: &str, default: &str) -> String {

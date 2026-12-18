@@ -18,12 +18,14 @@ export function Approvals({ canApprove, onChat }: { canApprove: boolean; onChat:
       <PreviewNote />
 
       <article className="approval">
-        <div className="approval-top">
-          <span className="muted small">Approval 1 of 1</span>
+        <header className="approval-top">
+          <div className="min0">
+            <h4>Approval 1 of 1</h4>
+            <h2>{APPROVAL.title}</h2>
+          </div>
           <StatePill tone="busy">Awaiting approval</StatePill>
-        </div>
-        <h2>{APPROVAL.title}</h2>
-        <p className="muted">{APPROVAL.text}</p>
+        </header>
+        <p className="muted approval-text">{APPROVAL.text}</p>
 
         <div className="tiles">
           {APPROVAL.tiles.map(([v, l]) => (
