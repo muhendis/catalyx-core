@@ -1,7 +1,7 @@
 // Approvals and Deploys. Preview: sample rows, and every action is disabled.
 import { Fragment, useState, type ReactNode } from "react";
 import { AlertIcon, ArrowRightIcon, BoxIcon, ChatIcon, ChevronIcon, GitBranchIcon, LayersIcon, MergeIcon, PlugIcon, ShieldIcon, WindowIcon } from "../icons";
-import { PageHead, PreviewButton, PreviewNote, StateDot, StatePill, Tag } from "../ui";
+import { rowToggle, PageHead, PreviewButton, PreviewNote, StateDot, StatePill, Tag } from "../ui";
 import { APPROVAL, DEPLOYS, type DeployKind } from "./data";
 
 export function Approvals({ canApprove, onChat }: { canApprove: boolean; onChat: () => void }) {
@@ -158,7 +158,7 @@ export function Deploys({ onApprovals }: { onApprovals: () => void }) {
               const expanded = open === d.name;
               return (
                 <Fragment key={d.name}>
-                  <tr className={expanded ? "expanded" : ""}>
+                  <tr className={`row-click${expanded ? " expanded" : ""}`} onClick={rowToggle} data-testid={`deploy-row-${d.name}`}>
                     <td>
                       <div className="cell-main">
                         <span className="kind-icon">{KIND_ICONS[d.kind]}</span>
@@ -189,6 +189,7 @@ export function Deploys({ onApprovals }: { onApprovals: () => void }) {
                     <td className="cell-action">
                       <button
                         className="icon-btn"
+                        data-row-toggle
                         aria-expanded={expanded}
                         aria-label={`${expanded ? "Hide" : "Show"} details of ${d.name}`}
                         onClick={() => setOpen(expanded ? null : d.name)}

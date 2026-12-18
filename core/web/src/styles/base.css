@@ -249,6 +249,8 @@ a { color: var(--accent-text); text-underline-offset: 2px; }
 .cell-main .min0 { display: flex; flex-direction: column; line-height: 1.35; }
 .cell-action { text-align: right; width: 1%; white-space: nowrap; }
 .row-actions { display: flex; justify-content: flex-end; gap: 6px; }
+/* A row that opens with a click anywhere on it (rowToggle in ui.tsx). */
+.row-click { cursor: pointer; }
 .res { display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .repo { font-size: var(--text-xs); white-space: nowrap; }
 

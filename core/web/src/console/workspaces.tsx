@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import { quantity, sendApi, type Workspace, type WsAuditEntry, type WsNotebook, type WsPlan, type WsQuota } from "../api";
 import { AlertIcon, ArrowRightIcon, ChevronIcon, HistoryIcon, NotebookIcon, PlusIcon, UserIcon, UsersIcon, ActivityIcon } from "../icons";
-import { Banner, Card, FormPanel, KeyValue, ListBar, ListFoot, Meter, NoMatches, SortTh, by, useList, type ListFilter } from "../ui";
+import { rowToggle, Banner, Card, FormPanel, KeyValue, ListBar, ListFoot, Meter, NoMatches, SortTh, by, useList, type ListFilter } from "../ui";
 import { Members, NotebookStatus, QuotaUsage, ToolIcon, WorkspaceState, notebookRank, notebookSize, personName, toolName, when } from "../workspaces";
 import { LoadError, useLoad, useOutcome } from "./shared";
 
@@ -190,7 +190,7 @@ export function AllWorkspaces(props: { user: User; namespace: string; onCount: (
               const isOpen = open === ws.name;
               return (
                 <Fragment key={ws.name}>
-                  <tr data-testid={`wsa-row-${ws.name}`} className={isOpen ? "expanded" : undefined}>
+                  <tr data-testid={`wsa-row-${ws.name}`} className={`row-click${isOpen ? " expanded" : ""}`} onClick={rowToggle}>
                     <td className="cw-ws">
                       <div className="cell-main">
                         <span className="kind-icon">{ws.kind === "team" ? <UsersIcon /> : <UserIcon />}</span>
@@ -240,7 +240,7 @@ export function AllWorkspaces(props: { user: User; namespace: string; onCount: (
                       )}
                     </td>
                     <td className="cell-action">
-                      <button className="btn btn-ghost btn-sm cw-toggle" aria-expanded={isOpen} data-testid={`wsa-open-${ws.name}`} onClick={() => setOpen(isOpen ? null : ws.name)}>
+                      <button className="btn btn-ghost btn-sm cw-toggle" data-row-toggle aria-expanded={isOpen} data-testid={`wsa-open-${ws.name}`} onClick={() => setOpen(isOpen ? null : ws.name)}>
                         {isOpen ? "Close" : "Details"}
                         <ChevronIcon width={13} height={13} />
                       </button>

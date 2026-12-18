@@ -41,6 +41,7 @@ import {
   NotebookIcon,
   PlayIcon,
   PlusIcon,
+  SearchIcon,
   ServerIcon,
   ShieldIcon,
   SunIcon,
@@ -50,6 +51,7 @@ import {
 import { Centered, EmptyState, PreviewToast } from "./ui";
 import { Chats, Home, draftChat } from "./preview/chat";
 import { HomeLive } from "./home-glance";
+import { CommandPalette, PALETTE_KEY, isPaletteKey, type PaletteItem } from "./palette";
 import { CHATS, type Chat } from "./preview/data";
 import { HardwareLayer, PlatformAgents, SoftwareLayer } from "./preview/platform";
 import { Approvals, Deploys } from "./preview/work";
@@ -346,8 +348,7 @@ function Manifesto({ onClose }: { onClose: () => void }) {
   );
 }
 
-function ThemeToggle() {
-  const [theme, toggle] = useTheme();
+function ThemeToggle({ theme, toggle }: { theme: "light" | "dark"; toggle: () => void }) {
   const next = theme === "dark" ? "light" : "dark";
   return (
     <button
@@ -403,6 +404,35 @@ const TITLES: Record<View, string> = {
   wsadmin: "Workspaces",
 };
 
+/** Each screen's icon, the same in the sidebar and the command palette. */
+const ICONS: Record<View, ReactNode> = {
+  home: <HomeIcon />,
+  chats: <ChatIcon />,
+  approvals: <MergeIcon />,
+  workspaces: <NotebookIcon />,
+  deploys: <BoxIcon />,
+  tokens: <KeyIcon />,
+  playground: <PlayIcon />,
+  status: <NetworkIcon />,
+  admin: <ActivityIcon />,
+  wsadmin: <NotebookIcon />,
+  agents: <BotIcon />,
+  software: <LayersIcon />,
+  hardware: <ServerIcon />,
+  systems: <NetworkIcon />,
+};
+/** The app's screens in sidebar order (the console's are CONSOLE). */
+const APP: View[] = ["home", "chats", "approvals", "workspaces", "deploys", "tokens", "playground", "status"];
+/** More words the command palette finds a screen by. */
+const KEYWORDS: Partial<Record<View, string>> = {
+  tokens: "credentials client secret oauth",
+  playground: "curl try call api gateway",
+  status: "health state down",
+  workspaces: "notebooks jupyter vscode kubeflow",
+  wsadmin: "notebooks plans exceptions deletions images audit",
+  admin: "overview",
+};
+
 /** The admin console's screens: reached with the Console button, admins only (D40). */
 const CONSOLE: View[] = ["admin", "wsadmin", "agents", "software", "hardware", "systems"];
 
@@ -448,6 +478,8 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
   const [drafts, setDrafts] = useState<Chat[]>([]);
   const [chatId, setChatId] = useState(CHATS[0].id);
   const [focusKey, setFocusKey] = useState(0);
+  const [theme, toggleTheme] = useTheme();
+  const [palette, setPalette] = useState(false);
 
   const showView = (v: View) => {
     if (CONSOLE.includes(v)) setLastConsole(v);
@@ -492,6 +524,39 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
     go("chats");
   };
   const toggleConsole = () => go(inConsole ? lastApp : lastConsole);
+  // ⌘K / Ctrl K opens the command palette (and closes it again).
+  useEffect(() => {
+    if (!hasAccess) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isPaletteKey(e)) return;
+      e.preventDefault();
+      setPalette((p) => !p);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hasAccess]);
+  const screen = (v: View, group: string): PaletteItem => ({
+    id: PATHS[v].replace(/\//g, "-"),
+    label: TITLES[v],
+    group,
+    icon: ICONS[v],
+    hint: LIVE.includes(v) ? undefined : "Preview",
+    keywords: KEYWORDS[v],
+    run: () => go(v),
+  });
+  const paletteItems: PaletteItem[] = [
+    ...APP.map((v) => screen(v, "Go to")),
+    ...(isAdmin ? CONSOLE.map((v) => screen(v, "Admin console")) : []),
+    { id: "new-task", label: "New task", group: "Actions", icon: <PlusIcon />, keywords: "chat start ask", run: () => newTask() },
+    {
+      id: "theme",
+      label: theme === "dark" ? "Switch to light mode" : "Switch to dark mode",
+      group: "Actions",
+      icon: theme === "dark" ? <SunIcon /> : <MoonIcon />,
+      keywords: "theme dark light night day",
+      run: toggleTheme,
+    },
+  ];
   // On a phone the navigation is one row that scrolls sideways: keep the current item in sight.
   const sidebar = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -541,13 +606,13 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
             </div>
             <nav aria-label="Admin console">
               <div className="nav-label">Platform</div>
-              {nav("admin", "nav-admin", <ActivityIcon />)}
-              {nav("wsadmin", "nav-console-workspaces", <NotebookIcon />, awaiting)}
-              {nav("agents", "nav-platform-agents", <BotIcon />)}
-              {nav("software", "nav-software", <LayersIcon />)}
-              {nav("hardware", "nav-hardware", <ServerIcon />)}
+              {nav("admin", "nav-admin", ICONS.admin)}
+              {nav("wsadmin", "nav-console-workspaces", ICONS.wsadmin, awaiting)}
+              {nav("agents", "nav-platform-agents", ICONS.agents)}
+              {nav("software", "nav-software", ICONS.software)}
+              {nav("hardware", "nav-hardware", ICONS.hardware)}
               <div className="nav-label">Settings</div>
-              {nav("systems", "nav-systems", <NetworkIcon />)}
+              {nav("systems", "nav-systems", ICONS.systems)}
               <a className="nav-item" href={keycloakAdminUrl(cfg)} target="_blank" rel="noreferrer" data-testid="nav-users">
                 <span className="nav-icon">
                   <UsersIcon />
@@ -569,17 +634,17 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
               {hasAccess && (
                 <>
                   <div className="nav-label">Chat</div>
-                  {nav("home", "nav-home", <HomeIcon />)}
-                  {nav("chats", "nav-chat", <ChatIcon />)}
-                  {nav("approvals", "nav-approvals", <MergeIcon />)}
+                  {nav("home", "nav-home", ICONS.home)}
+                  {nav("chats", "nav-chat", ICONS.chats)}
+                  {nav("approvals", "nav-approvals", ICONS.approvals)}
                   <div className="nav-label">My work</div>
-                  {nav("workspaces", "nav-workspace", <NotebookIcon />)}
-                  {nav("deploys", "nav-deploys", <BoxIcon />)}
+                  {nav("workspaces", "nav-workspace", ICONS.workspaces)}
+                  {nav("deploys", "nav-deploys", ICONS.deploys)}
                   <div className="nav-label">APIs</div>
-                  {nav("tokens", "nav-tokens", <KeyIcon />)}
-                  {nav("playground", "nav-playground", <PlayIcon />)}
+                  {nav("tokens", "nav-tokens", ICONS.tokens)}
+                  {nav("playground", "nav-playground", ICONS.playground)}
                   <div className="nav-label">Platform</div>
-                  {nav("status", "nav-system-status", <NetworkIcon />)}
+                  {nav("status", "nav-system-status", ICONS.status)}
                 </>
               )}
             </nav>
@@ -615,6 +680,19 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
             {hasAccess && !LIVE.includes(view) && <span className="pv-tag crumb-tag">Preview</span>}
           </div>
           <div className="topbar-actions">
+            {hasAccess && (
+              <button
+                className="btn btn-sm palette-btn"
+                data-testid="palette-open"
+                aria-keyshortcuts="Meta+K Control+K"
+                title={`Go to a screen or run an action (${PALETTE_KEY} K)`}
+                onClick={() => setPalette(true)}
+              >
+                <SearchIcon width={14} height={14} />
+                <span className="palette-btn-text">Go to…</span>
+                <kbd>{PALETTE_KEY} K</kbd>
+              </button>
+            )}
             <span className="env-badge" data-testid="environment" title="Environment">
               <span className="dot" />
               {cfg.environment}
@@ -632,7 +710,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
                 <span className="console-label">{inConsole ? "Exit console" : "Console"}</span>
               </button>
             )}
-            <ThemeToggle />
+            <ThemeToggle theme={theme} toggle={toggleTheme} />
           </div>
         </header>
 
@@ -681,6 +759,7 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
         </div>
         <PreviewToast />
       </main>
+      {palette && <CommandPalette items={paletteItems} onClose={() => setPalette(false)} />}
     </div>
   );
 }

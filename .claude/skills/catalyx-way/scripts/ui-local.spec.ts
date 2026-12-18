@@ -277,6 +277,15 @@ async function touch(page: Page, on: boolean) {
   await cdp.send("Emulation.setTouchEmulationEnabled", on ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
 }
 
+/** A step that must work: when it fails, the walk records a problem (and the run fails) and goes on. */
+async function must(w: Walk, what: string, step: () => Promise<void>) {
+  try {
+    await step();
+  } catch (e) {
+    problem(w, `${what}: ${String(e instanceof Error ? e.message : e).split("\n").slice(0, 3).join(" | ")}`);
+  }
+}
+
 /** A step that depends on today's markup: when its parts are not there, the walk notes it and goes on. */
 async function attempt(w: Walk, what: string, step: () => Promise<void>) {
   try {
@@ -449,6 +458,16 @@ for (const role of ROLES) {
           }
         });
       },
+      // A click anywhere on a row opens its details, like its chevron does.
+      "nav-deploys": async () => {
+        await must(w, "a click on a deploy's row opens it", async () => {
+          const row = page.locator('[data-testid^="deploy-row-"]').first();
+          await row.locator("td").first().click();
+          await expect(row.locator("[data-row-toggle]")).toHaveAttribute("aria-expanded", "true");
+          await row.locator("td").first().click();
+          await expect(row.locator("[data-row-toggle]")).toHaveAttribute("aria-expanded", "false");
+        });
+      },
       "nav-playground": async () => {
         await attempt(w, "send a request", async () => {
           await page.getByTestId("pg-send").click({ timeout: 4000 });
@@ -462,6 +481,16 @@ for (const role of ROLES) {
     const consoleExtras: Record<string, () => Promise<void>> = {
       // Awaiting deletion: the decided ones too, and the form an admin fills in to approve.
       "nav-console-workspaces": async () => {
+        // A click on a row (here its People cell) opens its details, like its Details button.
+        await must(w, "a click on a workspace's row opens it", async () => {
+          // The walk has been through every tab by now: back to the list of workspaces.
+          await page.getByTestId("wsa-tab-workspaces").click({ timeout: 4000 });
+          const row = page.locator('[data-testid^="wsa-row-"]').first();
+          await row.locator("td").nth(3).click();
+          await expect(row.locator("[data-row-toggle]")).toHaveAttribute("aria-expanded", "true");
+          await row.locator("td").nth(3).click();
+          await expect(row.locator("[data-row-toggle]")).toHaveAttribute("aria-expanded", "false");
+        });
         await attempt(w, "decide a deletion", async () => {
           await page.getByTestId("wsa-tab-deletions").click({ timeout: 4000 });
           await settle(page, w);
@@ -532,6 +561,25 @@ for (const role of ROLES) {
       await expect(page.getByTestId("username")).toHaveText(person.username);
       expect(new URL(page.url()).hash, "a reload signs in again and returns to the same screen").toBe(first);
       await expect(page).toHaveTitle(title);
+      await settle(page, w);
+    }
+
+    // The command palette: Ctrl K opens it, typing finds a screen, Enter goes there; the top bar's button
+    // opens it too and Escape closes it.
+    if (person.roles.length > 0) {
+      w.screen = "palette";
+      const palette = page.getByTestId("palette");
+      await page.keyboard.press("Control+k");
+      await expect(palette).toBeVisible();
+      await shoot(page, w, "palette", true);
+      await page.getByTestId("palette-input").fill("access tok");
+      await page.keyboard.press("Enter");
+      await expect(palette).toHaveCount(0);
+      await expect.poll(() => new URL(page.url()).hash, { message: "the palette went to Access tokens" }).toBe("#/access-tokens");
+      await page.getByTestId("palette-open").click();
+      await expect(palette).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(palette).toHaveCount(0);
       await settle(page, w);
     }
 

@@ -55,7 +55,7 @@
 .composer textarea::placeholder { color: var(--subtle); }
 .composer-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) var(--space-2) var(--space-2) 14px; }
 .composer-bar .muted { font-size: var(--text-xs); color: var(--subtle); }
-.composer-bar kbd {
+.composer-bar kbd, .palette kbd, .palette-btn kbd {
   display: inline-block;
   min-width: 18px;
   padding: 0 4px;

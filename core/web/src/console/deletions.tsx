@@ -5,7 +5,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import type { User } from "oidc-client-ts";
 import { sendApi, type WsDeletion } from "../api";
 import { AlertIcon, CheckIcon, ChevronIcon, DatabaseIcon, ShieldIcon, UsersIcon } from "../icons";
-import { EmptyState, ListBar, ListFoot, NoMatches, StatePill, by, useList, type ListFilter } from "../ui";
+import { rowToggle, EmptyState, ListBar, ListFoot, NoMatches, StatePill, by, useList, type ListFilter } from "../ui";
 import { when } from "../workspaces";
 import { LoadError, useLoad, useOutcome } from "./shared";
 
@@ -135,7 +135,7 @@ export function Deletions({ user, onChanged }: { user: User; onChanged: () => vo
         const ready = form.reason.trim() !== "" && (!mine?.approve || typed);
         return (
           <article className={`cw-del${open ? " cw-del-open" : ""}${shown ? "" : " cw-del-folded"}`} key={d.id} data-testid={`deletion-${d.id}`}>
-            <header className="cw-del-head">
+            <header className="cw-del-head row-click" onClick={rowToggle}>
               <span className="kind-icon">{d.kind === "workspace" ? <UsersIcon /> : <DatabaseIcon />}</span>
               <div className="min0">
                 <h3>{what}</h3>
@@ -159,6 +159,7 @@ export function Deletions({ user, onChanged }: { user: User; onChanged: () => vo
               <button
                 type="button"
                 className="btn btn-ghost btn-sm cw-toggle"
+                data-row-toggle
                 aria-expanded={shown}
                 aria-controls={`deletion-body-${d.id}`}
                 data-testid={`deletion-open-${d.id}`}

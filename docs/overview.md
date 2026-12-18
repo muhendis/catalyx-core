@@ -42,7 +42,11 @@ active access tokens (and how many end within a week), and whether every system 
 are down); each opens its screen. On a phone the same parts follow each other: the task, what waits, the
 notebooks, the platform, the chats. The sidebar is the same for every user: **New task**, Chat (**Home**,
 **Chats**, **Approvals**), My work (**Workspaces**, **Deploys**), APIs (**Access tokens**, **Playground**) and Platform (**Systems**). A Catalyx admin is also a developer
-(`catalyx-admin` includes `catalyx-developer`) and works in the app the same way.
+(`catalyx-admin` includes `catalyx-developer`) and works in the app the same way. **⌘K** (Ctrl K elsewhere),
+or *Go to…* in the top bar, opens a search over every screen the person may open (an admin's console screens
+too), *New task* and the theme. Every screen has an address (`#/workspaces`, `#/console/systems`, …), so the
+browser's back button, a refresh (after signing in again) and a shared link open the same screen. In a list
+whose rows have details (Console → Workspaces, Awaiting deletion, Deploys), a click anywhere on a row opens it.
 
 Admins also get a **Console** button at the top right. It switches to the **admin console**, a separate area
 with its own sidebar (a red *Admin console* badge marks it): **Platform overview**, **Platform agents**,

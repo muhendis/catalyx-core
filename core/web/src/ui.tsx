@@ -1,5 +1,5 @@
 // Small building blocks shared by the real panels and the preview screens.
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { ApiResult } from "./api";
 import { ChevronIcon, CloseIcon, SearchIcon } from "./icons";
 
@@ -702,6 +702,18 @@ export function ResultView({ result, testId, collapsed }: { result: ApiResult; t
       )}
     </div>
   );
+}
+
+/**
+ * A row that opens like its own toggle: a click anywhere on it presses the row's `[data-row-toggle]` button.
+ * Clicks on a control in the row (a button, link, field, choice) and selecting text are left alone; the
+ * button stays the keyboard's way in. Give the row the class `row-click` and this as its onClick.
+ */
+export function rowToggle(e: ReactMouseEvent<HTMLElement>) {
+  const target = e.target as HTMLElement;
+  if (target.closest("button, a, input, select, textarea, label, summary, [role=button], [contenteditable]")) return;
+  if (window.getSelection()?.toString()) return;
+  e.currentTarget.querySelector<HTMLElement>("[data-row-toggle]")?.click();
 }
 
 export function Centered({ children }: { children: ReactNode }) {
