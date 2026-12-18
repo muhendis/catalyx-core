@@ -1,0 +1,127 @@
+# App and model hosting
+
+The plan: developers deploy apps (REST, gRPC, MCP servers, A2A agents), classical ML models and LLMs from
+Catalyx, and reach them through the platform's existing entry points. It runs in 11 steps, each tested and
+documented before the next. This page holds the analysis of step 1, the dependency list, the blockers and
+the decisions they need, and the progress of every step.
+
+Status 2026-12-18: **step 1 (analysis) written; waiting for the cluster check and the owner's decisions.**
+Nothing is installed and no code for hosting exists yet.
+
+## Progress
+
+| Step | What | State |
+| --- | --- | --- |
+| 1 | Existing platform analysis | This page; the cluster part waits for `core/scripts/hosting-preflight.sh` |
+| 2 | Serving infrastructure (Knative, KServe) | Waits for decisions H1, H2 |
+| 3 | Deployment management core (API) | Waits for H1, H3, H4 |
+| 4 | App hosting: REST, gRPC, MCP, A2A | Waits for step 3 and H5 |
+| 5 | App hosting lifecycle | After step 4 |
+| 6 | Classical ML hosting (KServe `InferenceService`) | Waits for H6; the infrastructure is installed |
+| 7 | LLM infrastructure (`LLMInferenceService`, llm-d) | **Blocked on this cluster**, see H7 |
+| 8 | LLM hosting | As step 7, or the alternative in H7 |
+| 9 | Model hosting lifecycle | After steps 6 and 8 |
+| 10 | Monitoring and security | Partly in place (observability add-on, audit log); extended per step |
+| 11 | OpenShift validation | At the end of every step on the test cluster, in full at the end |
+
+## Step 1: what exists, verified in the code
+
+| Part | What it does today | What hosting reuses |
+| --- | --- | --- |
+| Rust API (`core/api`) | Token and role checks (`auth.rs`), published services in Keycloak and Envoy's routes over REST xDS (`gateway.rs`), access tokens (`credentials.rs`), workspaces with a reconciler and the database `catalyx` (`workspaces/`), a generic Kubernetes client (`kube.rs`: get, list, create, server-side apply, merge patch, delete), the systems check (`systems.rs`), JSON logs and the audit log (`logging.rs`) | All of it. The deployment core is a new module beside `workspaces/`, with the same pattern: plans and history in the database, the runtime truth read from Kubernetes, a reconciler that holds a Lease |
+| Envoy gateway (D41, D42) | The one public entry for programs: `https://<app>/gateway/<name>/`, JWT check, the service's audience (`svc-<name>` role `invoke`), limits per service and per access token, routes from the API over xDS. Upstreams are plain HTTP/1.1 to `http://<service>.<namespace>.svc.cluster.local[:port]`, one route timeout per service (1 to 300 s) | Every hosted app and predictive model is published as such a service, so sign-in, access tokens, limits and the Playground work unchanged. Needed: an HTTP/2 upstream option (gRPC), longer stream timeouts (MCP, A2A, streaming), automatic publish and removal by the deployment core |
+| Keycloak (D34, D42, D48) | Roles `catalyx-developer`, `catalyx-admin`; teams as groups `/teams/<team>/{lead,member,viewer}` (D57); one client per published service and per access token | Ownership: an app belongs to a team; who may deploy, change or delete it follows the team roles |
+| Web app (`core/web`) | *Deploys* is a preview with sample data (D38): models, apps, agents, MCP servers, their endpoints and MCP tools; *Approvals* is a preview of prod approval | The hosting screens replace these previews with live data, screen by screen |
+| Kubeflow add-on (D50, D52 to D57) | Kubeflow 1.10.2 on the cluster's Istio 1.19.4, KServe 0.15 in Standard mode (no Knative), 11 model servers (scikit-learn, XGBoost, LightGBM, TensorFlow, TorchServe, Triton, MLServer, Hugging Face with vLLM, …), namespace `<ns>-models` that only LiteLLM may reach | Classical models (step 6) need no new infrastructure. LLMs on one node run today as an `InferenceService` with the vLLM runtime ([kubeflow.md](kubeflow.md), step 12) |
+| LiteLLM add-on (D51) | The OpenAI-compatible gateway for models, with keys, budgets and limits | LLMs, MCP servers and A2A agents are registered there (steps 4.3, 4.4, 8) |
+| Observability add-on (D59) | Prometheus, Loki, Fluent Bit, Grafana, Alertmanager for the watched namespaces | Logs and metrics of hosted apps and models: their namespaces are added to what is watched |
+| Workspaces' rights (D57) | `addons/kubeflow/overlay/catalyx-workspaces.yaml`: the only cluster rights Catalyx holds, with admission policies that bound them | The hosting rights go in the same way: a cluster file outside the chart, bounded by admission policies |
+
+What the chart must not get: cluster objects, CRDs or vendor objects (D30, D32). Hosting's cluster rights,
+like the workspaces', come from an add-on file a cluster admin applies.
+
+## Dependency and compatibility list
+
+The test cluster: OpenShift 4.18, Kubernetes 1.31, **never upgraded**; Istio 1.19.4 (upstream, 2024); 3 NVIDIA
+GPUs on one node; KServe 0.15 from Kubeflow 1.10.2; a Helm release `llmisvc-crd` (namespace `kserve`,
+2026-12-13) that owns only KServe's `clusterstoragecontainers` CRD.
+
+| Dependency | Needs | On this cluster | Verdict |
+| --- | --- | --- | --- |
+| Knative Serving, upstream | Current releases need Kubernetes 1.32 to 1.35 or newer; the community supports only the latest two releases | 1.31 | Only an old, unsupported release would run. Not recommended |
+| Knative Serving, OpenShift Serverless operator | Red Hat's supported Knative for the cluster's OpenShift, with Kourier (Envoy) as its network layer; installed by a cluster admin from OperatorHub | Not installed; the preflight shows whether the catalog offers it and which version | Possible. Cluster-wide: CRDs, webhooks, its own gateway. D56 left Knative out for that reason. Decision H1 |
+| KServe `InferenceService` (Standard mode) | KServe 0.15 | Installed | Ready for step 6 |
+| KServe `LLMInferenceService` | KServe 0.16 or newer, Kubernetes 1.32+, Gateway API 1.3+, Inference Extension (GIE) 1.2+, a GIE gateway (Istio 1.29, agentgateway or Envoy AI Gateway), cert-manager 1.18+, LeaderWorkerSet for multi-node | Kubernetes 1.31, KServe 0.15, Istio 1.19.4, no GIE | **Blocked.** Decision H7 |
+| llm-d | The same as `LLMInferenceService`; Red Hat's supported llm-d (OpenShift AI 3.x) needs OpenShift 4.19.9 or 4.20 and newer | 4.18 | **Blocked** |
+| vLLM | A GPU node, the KServe Hugging Face runtime (vLLM inside), the model's files (Hugging Face or S3) | 3 GPUs on one node, the runtime is installed | Ready for LLMs on one node |
+| gRPC from outside the cluster | HTTP/2 from client to app. The OpenShift router speaks HTTP/1.1 to the backends of edge routes (our Ingress, D32); HTTP/2 to a backend needs HTTP/2 on the router (cluster admin) and a re-encrypt route with a certificate on Envoy | HTTP/2 state in the preflight | Inside the cluster: possible. From outside: a router and exposure change. Decision H5 |
+| MCP (Streamable HTTP), A2A, streaming | Long-lived HTTP responses (SSE): no short timeouts at the router (`haproxy.router.openshift.io/timeout`) and in Envoy (stream idle timeout instead of a total timeout) | Route timeout today up to 300 s | Small changes in the chart and `gateway.rs` |
+| LiteLLM MCP and A2A registry | The LiteLLM release in use (v1.113.5) must offer MCP servers and A2A agents in its API | To verify against v1.113.5 | Checked in steps 4.3 and 4.4 |
+| GPU metrics | NVIDIA's DCGM exporter (GPU Operator) | In the preflight | Step 10; never a second exporter (todo.md) |
+
+## Proposed decisions (waiting for the owner)
+
+Each proposal is the secure, Kubernetes-native answer that works on this cluster without upgrading it or
+changing what others share. Once accepted, each becomes a row in [decisions.md](decisions.md).
+
+- **H1. Apps run as standard Kubernetes objects first, Knative later and optional.** A hosted app is a
+  Deployment, a Service and a HorizontalPodAutoscaler, the way KServe runs models in Standard mode (D56).
+  Revisions and rollback: Catalyx keeps every version of an app's spec in the database `catalyx` and rolls
+  out the chosen one (a Deployment rollout replaces pods without downtime). What is given up: scale to zero
+  and traffic split between revisions. Knative comes as an add-on when the cluster has a supported one
+  (OpenShift Serverless), behind the same API, without changing the screens.
+- **H2. No new public entry.** Apps and predictive models never get an Ingress, a Route or a Knative domain
+  of their own. Each is published through the existing Envoy gateway (`/gateway/<name>/`), so the JWT check,
+  access tokens and limits stay the one way in (D41). LLMs stay behind LiteLLM (D56).
+- **H3. Apps run in a namespace per team, `<ns>-apps-<team>`, apart from the team's notebooks.** Notebooks
+  run code anyone in the team writes; a running service's secrets and identity should not sit beside them
+  (the reason models have their own namespace, D64). The namespace is made by the reconciler, with the team's
+  plan as its ResourceQuota, default-deny NetworkPolicies and only the gateway (and Prometheus) let in.
+  Personal workspaces do not host apps: a service has a team that owns it.
+- **H4. The API's new rights are bounded by admission policies.** In `<ns>-apps-*`: Deployments, Services,
+  HPAs and Secrets made by `catalyx-api` only; images only from the internal registry and an approved list;
+  no privileged pods, host paths or host network; requests and limits always set and within the plan;
+  restricted-v2 everywhere. In `<ns>-models`: `InferenceService` objects. A cluster file in an add-on folder,
+  applied by a cluster admin, like `catalyx-workspaces.yaml`.
+- **H5. gRPC inside the cluster first.** Envoy gets an HTTP/2 upstream for gRPC services, tested from inside
+  the cluster (unary and streaming). gRPC from outside needs HTTP/2 on the OpenShift router and a re-encrypt
+  route for the gateway: a cluster admin's change, decided separately.
+- **H6. Predictive models are published through the gateway; LLMs only through LiteLLM.** A scikit-learn or
+  XGBoost model speaks KServe's prediction protocol, which LiteLLM does not proxy, so the gateway publishes
+  it like an app. This adds one contract: gateway → `<ns>-models`, predictor port only (NetworkPolicy and
+  Istio AuthorizationPolicy, like LiteLLM's).
+- **H7. LLMs on this cluster: KServe `InferenceService` with vLLM, not `LLMInferenceService` and llm-d.** The
+  form offers model ID and URI, GPUs (1 or 2 on one node; tensor parallelism must divide the model's attention
+  heads, so 3 rarely works), quantization, context length, vLLM arguments and replicas; the model is
+  registered in LiteLLM, which balances between replicas and gives keys and budgets. `LLMInferenceService`,
+  llm-d and distributed inference need Kubernetes 1.32+ (Red Hat: OpenShift 4.19.9+), a newer KServe and a
+  GIE gateway that the cluster's Istio 1.19.4 is not; they move to the first cluster that has them.
+- **H8. The plan's environment lines follow the repository's decisions.** There is no K3s development cluster
+  (D68): the OpenShift test cluster is the only one, and K3s runs only in throwaway containers for the
+  automated checks. The namespace is `ai-platform-poc` (from `CATALYX_NAMESPACE`, D69), not `ai-platfom-poc`.
+
+## Run the cluster check
+
+Read-only; a cluster admin runs it and sends the output:
+
+```bash
+export KUBECONFIG=~/.kube/config
+export CATALYX_NAMESPACE=ai-platform-poc
+core/scripts/hosting-preflight.sh
+```
+
+It reports, per step: Knative (installed, or whether OperatorHub offers OpenShift Serverless), what
+`catalyx-api` may do today, KServe and its mode and runtimes, `LLMInferenceService`, Gateway API and
+Inference Extension CRDs, LeaderWorkerSet, Istio, the GPUs (per node, product, in use, the GPU Operator and
+DCGM exporter), HTTP/2 on the router and LiteLLM.
+
+## Sources for the version requirements
+
+- Knative releases and their minimum Kubernetes: [knative.dev v1.23](https://knative.dev/blog/releases/announcing-knative-v1-23-release/),
+  [v1.24](https://knative.dev/blog/releases/announcing-knative-v1-24-release/), [endoflife.date](https://endoflife.date/knative)
+- `LLMInferenceService` requirements: [KServe docs](https://kserve.github.io/website/docs/admin-guide/kubernetes-deployment-llmisvc),
+  [dependencies](https://kserve.github.io/website/docs/model-serving/generative-inference/llmisvc/llmisvc-dependencies)
+- llm-d gateways and pinned versions: [llm-d gateway](https://github.com/llm-d/llm-d/blob/main/docs/infrastructure/gateway/README.md),
+  [artifacts](https://llm-d.ai/docs/api-reference/artifacts)
+- Red Hat's llm-d on OpenShift: [OpenShift AI 3.5 installation](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/installing_and_uninstalling_openshift_ai_self-managed/installing-and-deploying-openshift-ai_install),
+  [supported configurations](https://docs.redhat.com/en/documentation/red_hat_ai/3/html-single/supported_product_and_hardware_configurations/index)

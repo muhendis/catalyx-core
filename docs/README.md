@@ -12,6 +12,7 @@
 | [litellm.md](litellm.md) | Install LiteLLM, the model gateway, and add models and keys |
 | [kubeflow.md](kubeflow.md) | Install Kubeflow (notebooks, Pipelines, KServe) and the model-serving namespace `ai-platform-poc-models` next to Catalyx on the cluster's Istio, with Keycloak sign-in, step by step |
 | [workspaces.md](workspaces.md) | Personal and team workspaces (D57): notebooks opened from Catalyx, plans and limits set in the admin console and enforced by Kubernetes, volumes per person and team, deletion only with an admin's approval; built, off by default |
+| [hosting.md](hosting.md) | App and model hosting: the 11-step plan, the analysis of what exists, the dependency list, the blockers on this cluster, the decisions waiting and the progress |
 | [observability.md](observability.md) | Install the platform's monitoring (Prometheus, Loki, Fluent Bit, Grafana), use its dashboards and logs, send logs to the SIEM |
 | [operations.md](operations.md) | Change passwords, back up and restore, use a company database, logs and metrics |
 | [development.md](development.md) | Build, run and test it; find your way around the repository; web UI rules |

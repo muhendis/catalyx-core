@@ -263,7 +263,7 @@ y = read(f"{root}/addons/kubeflow/examples/sklearn-iris.yaml")
 if re.search(r"^  namespace:", y, re.M): bad.append("examples/sklearn-iris.yaml: a fixed namespace")
 # Every script takes the namespace from CATALYX_NAMESPACE, with no default.
 for f in ("core/scripts/build-openshift.sh", "core/tests/lib.sh", "addons/litellm/install.sh", "addons/kubeflow/install.sh",
-          "addons/kubeflow/uninstall.sh", "addons/kubeflow/preflight.sh"):
+          "addons/kubeflow/uninstall.sh", "addons/kubeflow/preflight.sh", "core/scripts/hosting-preflight.sh"):
     t = read(f"{root}/{f}")
     if "${CATALYX_NAMESPACE:?" not in t: bad.append(f"{f}: does not require CATALYX_NAMESPACE")
     if re.search(r"\$\{[A-Z_]+:-ai-platform-poc", t): bad.append(f"{f}: a default namespace")
