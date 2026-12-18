@@ -2,7 +2,9 @@
 // /config.json, the API, the gateway and /ca.crt are all faked here with page.route, with the sample data
 // of ui-local-mocks.ts. Signs in as a developer, an admin and a person without a role, opens every sidebar
 // item it finds in the page (and the tabs, pickers and expandable parts inside each screen), and saves
-// full-page screenshots: desktop light, desktop dark, phone light.
+// full-page screenshots: desktop light, desktop dark, phone light. With UI_SCENARIO=many the fakes answer
+// with a real install's size (ui-local-mocks.ts) and the files are named many-…; the sidebar is then also
+// shot in a short window, to see it scroll with the user card in place.
 //
 // Fails on: a console or page error, an /api/ path without a mock, a request to anything but the local
 // server and the faked sign-in host, a missing file, and a horizontal scrollbar at phone width.
@@ -11,10 +13,12 @@
 // restyle does not break it and a new screen is picked up on its own.
 import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { AUTHORITY, CA_CRT, ENVIRONMENT, NAMESPACE, NOW, ORIGIN_ID, PEOPLE, apiMock, gatewayMock, type RoleName } from "./ui-local-mocks";
+import { AUTHORITY, CA_CRT, ENVIRONMENT, NAMESPACE, NOW, ORIGIN_ID, PEOPLE, SCENARIO, apiMock, gatewayMock, type RoleName } from "./ui-local-mocks";
 
 const OUT = process.env.OUT ?? "/tmp/catalyx-ui-local";
 const ROLES = (process.env.UI_ROLES ?? "developer,admin,norole").split(",").map((r) => r.trim()).filter(Boolean) as RoleName[];
+/** What a screenshot's name starts with: nothing for the default scenario, `many-` for the large one. */
+const PREFIX = SCENARIO === "few" ? "" : `${SCENARIO}-`;
 mkdirSync(OUT, { recursive: true });
 
 const DESKTOP = { width: 1440, height: 900 };
@@ -255,7 +259,7 @@ async function shoot(page: Page, w: Walk, name: string, overlay = false) {
       return Math.min(extra, 9000);
     });
     if (hidden > 0) await page.setViewportSize({ width: v.viewport.width, height: v.viewport.height + hidden });
-    await page.screenshot({ path: `${OUT}/${w.who}-${v.theme}-${v.size}-${name}.png`, fullPage: true, animations: "disabled" });
+    await page.screenshot({ path: `${OUT}/${PREFIX}${w.who}-${v.theme}-${v.size}-${name}.png`, fullPage: true, animations: "disabled" });
     w.shots++;
   }
   await page.setViewportSize(DESKTOP);
@@ -412,6 +416,28 @@ for (const role of ROLES) {
           await shoot(page, w, "nav-playground--with-access-token");
         });
       },
+      // Many workspaces: the picker is a menu, so the team with the most in it is opened from there.
+      "nav-workspace": async () => {
+        const picker = page.getByTestId("ws-picker");
+        if (!(await picker.isVisible().catch(() => false))) return;
+        await attempt(w, "pick a team from the workspace menu", async () => {
+          await picker.click({ timeout: 4000 });
+          w.screen = "nav-workspace--ws-picker-open";
+          await shoot(page, w, "nav-workspace--ws-picker-open", true);
+          if (!(await page.getByTestId("ws-pick-fraud-ml").isVisible().catch(() => false))) await picker.click({ timeout: 4000 });
+          await page.getByTestId("ws-pick-fraud-ml").click({ timeout: 4000 });
+          await expect(page.getByTestId("ws-fraud-ml")).toBeVisible();
+          await screen(page, w, "nav-workspace--ws-pick-fraud-ml");
+          // What a search that finds nothing says, and the way back.
+          const search = page.getByTestId("nb-search");
+          if (await search.isVisible().catch(() => false)) {
+            await search.fill("no such notebook");
+            w.screen = "nav-workspace--no-matches";
+            await shoot(page, w, "nav-workspace--no-matches", true);
+            await search.fill("");
+          }
+        });
+      },
       "nav-playground": async () => {
         await attempt(w, "send a request", async () => {
           await page.getByTestId("pg-send").click({ timeout: 4000 });
@@ -428,7 +454,10 @@ for (const role of ROLES) {
         await attempt(w, "decide a deletion", async () => {
           await page.getByTestId("wsa-tab-deletions").click({ timeout: 4000 });
           await settle(page, w);
-          await page.locator('[data-testid^="deletion-delete-"]').first().click({ timeout: 4000 });
+          // In a long list a request is one line until it is opened.
+          const approve = page.locator('[data-testid^="deletion-delete-"]').first();
+          if (!(await approve.isVisible().catch(() => false))) await page.locator('[data-testid^="deletion-open-"]').first().click({ timeout: 4000 });
+          await approve.click({ timeout: 4000 });
           w.screen = "nav-console-workspaces--deletion-form";
           await shoot(page, w, "nav-console-workspaces--deletion-form", true);
           await page.getByTestId("wsa-deletions-all").check({ timeout: 4000 });
@@ -440,6 +469,17 @@ for (const role of ROLES) {
     };
 
     const appItems = await sidebar(page, w, appExtras);
+    // The sidebar in a window too short for it: the navigation scrolls, brand and user card stay.
+    if (SCENARIO === "many" && appItems.length > 0) {
+      await attempt(w, "the sidebar in a short window", async () => {
+        await page.setViewportSize({ width: DESKTOP.width, height: 380 });
+        await page.locator("aside nav").first().evaluate((nav) => nav.scrollTo(0, nav.scrollHeight));
+        await page.screenshot({ path: `${OUT}/${PREFIX}${w.who}-light-desktop-sidebar-short.png`, animations: "disabled" });
+        w.shots++;
+        await expect(page.getByTestId("user-menu-button")).toBeInViewport();
+        await page.setViewportSize(DESKTOP);
+      });
+    }
     if (person.roles.length === 0) {
       await expect(page.getByTestId("no-access")).toBeVisible();
       await screen(page, w, "no-access");

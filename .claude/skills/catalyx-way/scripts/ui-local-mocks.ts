@@ -1,6 +1,10 @@
 // Sample answers of the Catalyx API for ui-local.spec.ts, in the real response shapes (core/web/src/api.ts,
 // core/api/src). Every GET the screens make has an answer here; a path without one is reported by the walk,
 // so a new endpoint is noticed. Nothing here is live data.
+//
+// Two scenarios (env UI_SCENARIO): `few`, a handful of rows per list (the default), and `many`, a real
+// install's size from a seeded generator (the same data in every run): about 60 access tokens, a team
+// with 40 notebooks and 25 members, 30 workspaces, 200 audit entries and 22 systems. See many() below.
 
 /** The moment the walk pretends it is (the browser's clock is fixed to it), so screenshots repeat. */
 export const NOW = new Date("2026-12-18T09:30:00Z");
@@ -9,6 +13,8 @@ export const AUTHORITY = `${ORIGIN_ID}/realms/catalyx`;
 export const NAMESPACE = "ai-platform-poc";
 export const ENVIRONMENT = "catalyx.local.test";
 const KUBEFLOW = "https://kubeflow.local.test";
+
+export const SCENARIO: "few" | "many" = process.env.UI_SCENARIO === "many" ? "many" : "few";
 
 export type RoleName = "developer" | "admin" | "both" | "norole";
 
@@ -322,7 +328,439 @@ function systems(admin: boolean) {
   return { checked_at: NOW.toISOString(), systems: admin ? all : all.map((s) => ({ ...s, url: null, details: [] })) };
 }
 
+// ------------------------------------------------------------------ the `many` scenario
+// A real install's size, to see whether the lists hold up: generated with a fixed seed, so every run
+// shows the same rows. Long names and texts, every state, and systems the web app has no icon for.
+
+/** mulberry32: a small seeded random number generator. */
+function seeded(seed: number) {
+  let a = seed >>> 0;
+  const next = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const int = (min: number, max: number) => min + Math.floor(next() * (max - min + 1));
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)];
+  const some = <T>(list: readonly T[], n: number): T[] => {
+    const left = [...list];
+    const out: T[] = [];
+    while (out.length < n && left.length) out.push(left.splice(Math.floor(next() * left.length), 1)[0]);
+    return out;
+  };
+  return { next, int, pick, some, chance: (p: number) => next() < p };
+}
+
+function many() {
+  const r = seeded(20261218);
+  const FIRST = ["elif", "mert", "zeynep", "can", "ayse", "burak", "emre", "selin", "deniz", "ece", "kerem", "irem", "onur", "gizem", "tolga", "melis", "baris", "ceren", "serkan", "nazli", "hakan", "pinar", "volkan", "sevgi", "alexander-maximilian"];
+  const LAST = ["kaya", "aydin", "demir", "yilmaz", "celik", "sahin", "arslan", "ozturk", "kilic", "dogan", "aslan", "cetin", "kara", "koc", "kurt", "ozdemir", "polat", "erdogan", "von-hohenstaufen"];
+  const people = ["elif.kaya", "mert.aydin", "zeynep.demir", "can.yilmaz", "ayse.celik", "burak.sahin", "emre.arslan", "selin.ozturk"];
+  while (people.length < 44) {
+    const p = `${r.pick(FIRST)}.${r.pick(LAST)}`;
+    if (!people.includes(p)) people.push(p);
+  }
+
+  // ---- gateway services (12) and access tokens (60)
+  const services = [
+    ...SERVICES,
+    service("fraud-score", { description: "Fraud probability for a payment", requestsPerMinute: 3000, owner: "zeynep.demir" }),
+    service("address-normalizer", { description: "Turns a free-text address into fields", owner: "deniz.kilic" }),
+    service("speech-to-text", { description: "Call recordings to text, Turkish and English", timeoutSeconds: 120, requestsPerMinute: 60 }),
+    service("call-summarizer", { description: "Summary and next step of a call-centre conversation", timeoutSeconds: 90 }),
+    service("sentiment", { description: "Sentiment of a message", requestsPerMinute: 6000 }),
+    service("tariff-recommender", { description: "The next best tariff for a subscriber", owner: "emre.arslan" }),
+    service("kyc-check", { description: "Checks an identity document against the form", owner: "can.yilmaz" }),
+    service("network-anomaly-detector", { description: "Flags cells whose counters leave their usual band", status: "pending", owner: "onur.koc", requestedAt: ago(30), approvedBy: null, approvedAt: null }),
+  ];
+  const approved = services.filter((s) => s.status === "approved").map((s) => s.name);
+  const PROGRAM = ["reports", "billing", "crm", "ivr", "campaign", "churn", "fraud", "netops", "legal", "finance", "data-lake", "mobile-app", "web-portal", "chatbot", "partner-api", "retention", "collections", "roaming"];
+  const PART = ["app", "job", "bot", "etl", "dashboard", "sync", "batch", "worker", "gateway", "export"];
+  const WHAT = [
+    "Nightly churn report",
+    "Teams bot of the legal team",
+    "Scores every new subscriber before activation",
+    "Capacity test",
+    "Feeds the call-centre desktop with the next best offer for the subscriber on the line, and writes the outcome back for the weekly model refresh",
+    "Hourly sync to the data lake",
+    "Proof of concept for the retention squad",
+    "Replaced by the new pipeline",
+    "Batch OCR of supplier invoices, month end",
+    "Partner integration, production",
+    null,
+    null,
+  ];
+  const names = ["reports-app", "contract-bot", "customer-360-nightly-reconciliation-job-eu-west-production", "x"];
+  while (names.length < 60) {
+    const n = `${r.pick(PROGRAM)}-${r.pick(PART)}${r.chance(0.25) ? `-${r.pick(["dev", "test", "prod", "v2", "2025"])}` : ""}`;
+    if (!names.includes(n)) names.push(n);
+  }
+  const soon = [2, 5, 9, 12, 13];
+  const tokens = names.map((name, i) => {
+    const status = i < 36 ? "active" : i < 46 ? "expired" : "revoked";
+    const created = r.int(2, 400);
+    const expiresAt = status === "expired" ? ago(24 * r.int(1, 120)) : status === "revoked" ? (r.chance(0.3) ? null : ahead(r.int(10, 200))) : i < soon.length ? ahead(soon[i]) : i % 12 === 7 ? null : ahead(r.int(20, 330));
+    const used = status === "active" ? (r.chance(0.12) ? null : ago(r.next() * 24 * 20)) : r.chance(0.2) ? null : ago(24 * r.int(20, 200));
+    return credential(name, {
+      description: i === 2 ? WHAT[4] : r.pick(WHAT),
+      services: i === 2 ? approved.slice(0, 9) : r.some(approved, r.pick([1, 1, 1, 2, 2, 3])),
+      owner: i < 9 ? "elif.kaya" : r.pick(people),
+      requestsPerMinute: r.pick([0, 60, 300, 600, 600, 1200, 6000, 25000]),
+      createdAt: ago(24 * created),
+      expiresAt,
+      lastUsedAt: used,
+      status,
+      ...(status === "revoked"
+        ? { revokedAt: ago(24 * r.int(1, 90)), revokedBy: r.pick(["mert.aydin", "zeynep.demir", "catalyx"]), revokedReason: r.pick(["The dashboard was retired", "Its owner lost access to churn-scoring", "Secret was pasted into a ticket", "Project ended", null]) }
+        : {}),
+    });
+  });
+  // As the API lists them: by name.
+  tokens.sort((a, b) => a.name.localeCompare(b.name));
+  const credentials = (who: string, admin: boolean): unknown[] => (admin ? tokens : tokens.map((t) => ({ ...t, owner: who })));
+
+  // ---- teams, their members and notebooks
+  const TEAMS: [string, string, string][] = [
+    ["fraud-ml", "Fraud ML", "Team GPU"],
+    ["churn-analytics", "Churn Analytics", "Team"],
+    ["contract-search", "Contract Search", "Team"],
+    ["pricing-lab", "Pricing Lab", "Team"],
+    ["customer-360", "Customer 360 and Next Best Offer", "Team Large"],
+    ["call-center-nlp", "Call Center NLP", "Team GPU"],
+    ["network-anomaly", "Network Anomaly Detection", "Team GPU Large"],
+    ["tariff-optimizer", "Tariff Optimizer", "Team"],
+    ["credit-risk", "Credit Risk", "Team"],
+    ["iot-telemetry", "IoT Telemetry", "Team Large"],
+    ["marketing-mix", "Marketing Mix", "Team"],
+    ["data-platform", "Data Platform", "Team Large"],
+    ["genai-sandbox", "GenAI Sandbox", "Team GPU"],
+  ];
+  const TEAM_STATE: Record<string, [string, string | null]> = {
+    "contract-search": ["creating", null],
+    "pricing-lab": ["archived", "The project ended in November"],
+    "iot-telemetry": ["failed", "The team volume is not bound: the class ocs-storagecluster-cephfs has no room left"],
+    "marketing-mix": ["archived", "Merged into Customer 360"],
+    "genai-sandbox": ["creating", null],
+  };
+  const sizeOf: Record<string, number> = { "fraud-ml": 25, "customer-360": 14, "data-platform": 11 };
+  const members: Record<string, ReturnType<typeof member>[]> = {};
+  TEAMS.forEach(([name], t) => {
+    const n = sizeOf[name] ?? r.int(2, 8);
+    const base = name === "fraud-ml" ? ["elif.kaya", "zeynep.demir", "can.yilmaz", "ayse.celik", "burak.sahin"] : name === "churn-analytics" ? ["zeynep.demir", "elif.kaya"] : ["elif.kaya"];
+    const list = [...base, ...r.some(people.filter((p) => !base.includes(p)), n - base.length)];
+    members[name] = list.map((p, i) => {
+      const role = i === 0 || (i === 1 && n > 10) ? "lead" : i % 7 === 3 ? "viewer" : "member";
+      const state = n > 6 && i >= n - 4 ? (i === n - 1 ? "offboarded" : "left") : "active";
+      return member(t + 2, p, name === "churn-analytics" && p === "elif.kaya" ? "viewer" : role, state);
+    });
+  });
+
+  const NB = ["train", "eda", "features", "labeling", "embeddings", "eval", "report", "scratch", "tuning", "backfill", "explain", "ablation", "weekly-refresh", "graph", "survival", "baseline", "serving-test", "data-quality"];
+  const NB_TAIL = ["xgb", "gpu", "v2", "2026", "q4", "prod", "draft", "lgbm", "bert", "tmp"];
+  const STATES: [string, string | null][] = [
+    ["running", null],
+    ["running", null],
+    ["running", null],
+    ["stopped", null],
+    ["stopped", "Stopped by its owner"],
+    ["stopped", null],
+    ["starting", "Pulling the image"],
+    ["stopping", null],
+    ["error", "0/6 nodes are available: 6 Insufficient nvidia.com/gpu"],
+    ["error", "The image could not be pulled: registry.local.test/notebooks/jupyter-pytorch-cuda-full:v1.10.0 not found"],
+  ];
+  const teamNotebooks: Record<string, Record<string, unknown>[]> = {};
+  const nbCount: Record<string, number> = { "fraud-ml": 40, "customer-360": 18, "data-platform": 12, "contract-search": 0, "genai-sandbox": 0, "pricing-lab": 3, "marketing-mix": 0 };
+  for (const [name] of TEAMS) {
+    const who = members[name].filter((m) => m.state === "active" && m.role !== "viewer").map((m) => m.username);
+    const used = new Set<string>();
+    const list: Record<string, unknown>[] = [];
+    const n = nbCount[name] ?? r.int(1, 7);
+    while (list.length < n) {
+      const nb = `${r.pick(NB)}-${r.pick(NB_TAIL)}${r.chance(0.15) ? "-with-a-rather-long-descriptive-name" : ""}`.slice(0, 40);
+      if (used.has(nb)) continue;
+      used.add(nb);
+      const i = list.length;
+      const [status, message] = name === "pricing-lab" ? STATES[3] : name === "fraud-ml" && i < 3 ? STATES[[0, 6, 3][i]] : r.pick(STATES);
+      const gpu = name.includes("ml") || name.includes("nlp") || name.includes("anomaly") ? r.pick([0, 0, 1, 2]) : 0;
+      const vscode = r.chance(0.3);
+      // The developer of the walk owns the first four in Fraud ML.
+      const others = who.filter((p) => p !== "elif.kaya");
+      const owner = name === "fraud-ml" && i < 4 ? "elif.kaya" : r.pick(others.length ? others : ["elif.kaya"]);
+      list.push(
+        notebook(name, nb, {
+          owner: `${owner}@example.com`,
+          ownerSub: `sub-${owner}`,
+          kind: vscode ? "vscode" : "jupyter",
+          image: vscode ? IMAGES[3].image : gpu ? IMAGES[1].image : IMAGES[0].image,
+          imageKey: vscode ? "vscode-python" : gpu ? "jupyter-pytorch" : "jupyter-scipy",
+          cpu: r.pick(["500m", "1", "2", "4", "8", "16"]),
+          memory: r.pick(["2Gi", "4Gi", "8Gi", "16Gi", "32Gi", "64Gi"]),
+          gpu,
+          status,
+          message,
+          createdAt: ago(r.next() * 24 * 120),
+          volumes: [`home-${owner.replace(/\./g, "-")}`, "team-shared"],
+        }),
+      );
+    }
+    teamNotebooks[name] = list;
+  }
+  const notebooksMany = (ws: string, self: { username: string; email: string }): Record<string, unknown>[] =>
+    ws.startsWith("u-") ? notebooksOf(ws, self) : (teamNotebooks[ws] ?? []).map((n) => ({ ...n, mine: n.ownerSub === `sub-${self.username}` }));
+
+  const ROLES_MINE: Record<string, string> = { "fraud-ml": "lead", "churn-analytics": "viewer", "data-platform": "viewer", "credit-risk": "lead" };
+  const myMany = (username: string, admin: boolean) => {
+    const mine = personalName(username);
+    return [
+      workspace(mine, { displayName: "Personal", kind: "personal", namespace: `${NAMESPACE}-${mine}`, role: "owner", plan: "Personal", kubeflowUrl: `${KUBEFLOW}/?ns=${NAMESPACE}-${mine}` }),
+      ...TEAMS.filter(([name]) => name !== "genai-sandbox").map(([name, displayName, plan]) =>
+        workspace(name, { displayName, plan, role: name === "fraud-ml" && admin ? "admin" : (ROLES_MINE[name] ?? "member"), state: TEAM_STATE[name]?.[0] ?? "ready", stateReason: TEAM_STATE[name]?.[1] ?? null }),
+      ),
+    ];
+  };
+
+  const pct = (hard: number, unit: string, p: number): [string, string] => [`${Math.round((hard * p) / 100)}${unit}`, `${hard}${unit}`];
+  const quotaMany = (ws: string): unknown => {
+    if (ws.startsWith("u-")) return QUOTAS.personal;
+    if (TEAM_STATE[ws]?.[0] === "creating" || TEAM_STATE[ws]?.[0] === "failed") return null;
+    if (QUOTAS[ws] && ws !== "fraud-ml") return QUOTAS[ws];
+    const q = seeded(ws.length * 7919 + ws.charCodeAt(0));
+    const gpus = ws === "fraud-ml" || ws.includes("nlp") || ws.includes("anomaly") ? 8 : 0;
+    return quota(pct(128, "", ws === "fraud-ml" ? 93 : q.int(5, 97)), pct(512, "Gi", q.int(5, 97)), pct(gpus, "", gpus ? q.int(25, 100) : 0), pct(2000, "Gi", q.int(10, 95)), [String(teamNotebooks[ws]?.length ?? 0), "48"]);
+  };
+
+  // ---- the console: every workspace (30), every notebook, plans (12), exceptions (15)
+  const personal = people.slice(0, 17);
+  const PERSONAL_STATE: Record<string, [string, string | null]> = {
+    "selin.ozturk": ["failed", "The home volume is not bound: no storage left in the class"],
+    "tolga.kurt": ["creating", null],
+    "burak.sahin": ["archived", "Left the company"],
+    "emre.arslan": ["deleting", null],
+  };
+  const adminWorkspaces = [
+    ...TEAMS.map(([name, displayName, plan], i) =>
+      workspace(name, {
+        displayName,
+        plan,
+        role: "admin",
+        state: TEAM_STATE[name]?.[0] ?? "ready",
+        stateReason: TEAM_STATE[name]?.[1] ?? null,
+        owner: null,
+        createdAt: ago(24 * (20 + i * 23)),
+        members: members[name],
+        quota: quotaMany(name),
+        awaitingDeletion: name === "pricing-lab" || name === "marketing-mix" ? 1 : name === "fraud-ml" ? 2 : 0,
+      }),
+    ),
+    ...personal.map((p, i) => {
+      const name = personalName(p);
+      const q = seeded(i + 11);
+      const [state, stateReason] = PERSONAL_STATE[p] ?? ["ready", null];
+      return workspace(name, {
+        displayName: p,
+        kind: "personal",
+        namespace: `${NAMESPACE}-${name}`,
+        role: "admin",
+        state,
+        stateReason,
+        plan: i % 5 === 2 ? "Personal GPU" : i % 9 === 4 ? "Personal Large" : "Personal",
+        owner: p,
+        createdAt: ago(24 * (3 + i * 17)),
+        members: [member(100 + i, p, "owner", state === "archived" ? "offboarded" : "active")],
+        quota: state === "ready" ? quota(pct(8, "", q.int(0, 100)), pct(32, "Gi", q.int(0, 99)), ["0", "0"], pct(25, "Gi", q.int(10, 96)), [String(q.int(0, 5)), "5"]) : null,
+        awaitingDeletion: state === "archived" ? 1 : 0,
+      });
+    }),
+  ];
+  const adminNotebooks = [
+    ...["u-elif-kaya", "u-zeynep-demir", "u-can-yilmaz"].flatMap((ws) => notebooksOf(ws, PEOPLE.developer).map((n) => ({ ...n, mine: undefined, workspace: ws }))),
+    ...TEAMS.flatMap(([name]) => (teamNotebooks[name] ?? []).map((n) => ({ ...n, workspace: name }))),
+  ];
+
+  const plans = [
+    ...PLANS,
+    { id: 5, name: "Personal Large", kind: "personal", limits: limits({ cpuPerNotebook: "8", memoryPerNotebook: "32Gi", totalCpu: "16", totalMemory: "64Gi", homeSize: "100Gi" }), updatedAt: ago(24 * 33) },
+    { id: 6, name: "Team Large", kind: "team", limits: limits({ ...TEAM_LIMITS, totalCpu: "128", totalMemory: "512Gi", totalNotebooks: 48, sharedSize: "1Ti" }), updatedAt: ago(24 * 14) },
+    { id: 7, name: "Team GPU Large", kind: "team", limits: limits({ ...GPU_TEAM_LIMITS, totalCpu: "256", totalMemory: "1Ti", totalGpu: 16, gpuPerNotebook: 4, totalNotebooks: 48, sharedSize: "2Ti" }), updatedAt: ago(24 * 4) },
+    { id: 8, name: "Personal Trial", kind: "personal", limits: limits({ notebooksPerPerson: 1, runningPerPerson: 1, cpuPerNotebook: "2", memoryPerNotebook: "4Gi", totalCpu: "2", totalMemory: "4Gi", totalNotebooks: 1, homeSize: "5Gi" }), updatedAt: ago(24 * 120) },
+    { id: 9, name: "Team Workshop (training rooms, two weeks)", kind: "team", limits: limits({ ...TEAM_LIMITS, totalNotebooks: 30, notebooksPerPerson: 1 }), updatedAt: ago(24 * 75) },
+    { id: 10, name: "Personal GPU Large", kind: "personal", limits: limits({ cpuPerNotebook: "16", memoryPerNotebook: "64Gi", gpuPerNotebook: 2, totalCpu: "32", totalMemory: "128Gi", totalGpu: 2, images: ["jupyter-scipy", "jupyter-pytorch", "vscode-python"] }), updatedAt: ago(24 * 2) },
+    { id: 11, name: "Team Read-only", kind: "team", limits: limits({ ...TEAM_LIMITS, notebooksPerPerson: 0, runningPerPerson: 0, totalNotebooks: 0 }), updatedAt: ago(24 * 200) },
+    { id: 12, name: "Team CPU Heavy", kind: "team", limits: limits({ ...TEAM_LIMITS, cpuPerNotebook: "32", memoryPerNotebook: "128Gi", totalCpu: "256", totalMemory: "1Ti" }), updatedAt: ago(24 * 50) },
+  ];
+
+  const REASONS = [
+    "Fine-tuning for the graph model, until the end of the quarter",
+    "Year-end campaign scoring",
+    "Large parquet extracts from the data lake",
+    "Workshop week: forty participants, one notebook each",
+    "Regulator's audit: the whole year's call records have to be re-scored before the hearing, and the team needs room for the intermediate tables",
+    "Temporary, until the Team Large plan is approved",
+    "GPU benchmark for the purchasing decision",
+  ];
+  const PATCHES = [{ gpuPerNotebook: 4, memoryPerNotebook: "128Gi" }, { totalCpu: "48", totalNotebooks: 16 }, { homeSize: "50Gi" }, { totalGpu: 8 }, { cpuPerNotebook: "32", memoryPerNotebook: "128Gi", totalCpu: "256", totalMemory: "1Ti", totalNotebooks: 60, sharedSize: "2Ti" }, { runningPerPerson: 4 }, { notebooksPerPerson: 10, runningPerPerson: 5 }];
+  const exceptions = Array.from({ length: 15 }, (_, i) => {
+    const team = TEAMS[i % 9][0];
+    const person = i % 3 === 0 ? r.pick(members[team]).username : null;
+    const personalWs = i % 5 === 4;
+    return {
+      id: 40 - i,
+      workspaceId: i + 1,
+      workspace: personalWs ? personalName(personal[i]) : team,
+      personSub: person && !personalWs ? `sub-${person}` : null,
+      personName: personalWs ? null : person,
+      limits: PATCHES[i % PATCHES.length],
+      reason: REASONS[i % REASONS.length],
+      setBy: r.pick(["mert.aydin", "zeynep.demir"]),
+      until: i % 4 === 3 ? null : i < 3 ? ahead([3, 9, 13][i]) : ahead(r.int(20, 180)),
+      createdAt: ago(24 * r.int(1, 90)),
+    };
+  });
+
+  // ---- awaiting deletion (12 open, 14 decided) and the audit log (200)
+  const WHYS = ["left-team", "user-disabled", "team-archived", "requested", "user-deleted"];
+  const NOTES = ["Moved to the network team; his results are in the shared volume", null, "The project ended in November", "Demo for the board, no longer needed", "Asked by the team lead after the reorganisation; the models were exported to the registry first", null];
+  const deletionsOpen = Array.from({ length: 12 }, (_, i) => {
+    const team = TEAMS[(i * 5) % TEAMS.length][0];
+    const wsKind = i % 4 === 0;
+    const person = r.pick(members[team]).username;
+    return deletion(60 - i, {
+      kind: wsKind ? "workspace" : "home",
+      workspace: wsKind ? ["pricing-lab", "marketing-mix", "demo-2025"][i / 4] : team,
+      namespace: `${NAMESPACE}-ws-${wsKind ? ["pricing-lab", "marketing-mix", "demo-2025"][i / 4] : team}`,
+      personName: wsKind ? null : person,
+      reason: wsKind ? (i === 8 ? "requested" : "team-archived") : WHYS[i % 2],
+      note: NOTES[i % NOTES.length],
+      requestedBy: i % 3 === 1 ? "catalyx" : r.pick(["elif.kaya", "mert.aydin", "zeynep.demir"]),
+      requestedAt: ago([0.4, 4, 9, 30, 52, 24 * 3, 24 * 6, 24 * 9, 24 * 14, 24 * 21, 24 * 33, 24 * 61][i]),
+      state: "pending",
+      firstApprover: i === 3 || i === 9 ? "zeynep.demir" : null,
+      volumes: wsKind
+        ? [{ name: "team-shared", size: "200Gi" }, ...r.some(people, r.int(2, 7)).map((p) => ({ name: `home-${p.replace(/\./g, "-")}`, size: r.pick(["20Gi", "50Gi"]) }))]
+        : [{ name: `home-${person.replace(/\./g, "-")}`, size: r.pick(["20Gi", "50Gi", "100Gi"]) }],
+    });
+  });
+  const deletionsDone = Array.from({ length: 14 }, (_, i) => {
+    const team = r.pick(TEAMS)[0];
+    const state = ["deleted", "kept", "cancelled", "deleted"][i % 4];
+    const days = 12 + i * 9;
+    return deletion(40 - i, {
+      kind: i % 5 === 0 ? "workspace" : "home",
+      workspace: i % 5 === 0 ? `demo-${2025 - (i % 3)}-${i}` : team,
+      namespace: `${NAMESPACE}-ws-${i % 5 === 0 ? `demo-${2025 - (i % 3)}-${i}` : team}`,
+      personName: i % 5 === 0 ? null : r.pick(people),
+      reason: WHYS[i % WHYS.length],
+      note: NOTES[(i + 2) % NOTES.length],
+      requestedBy: r.pick(["elif.kaya", "catalyx", "can.yilmaz"]),
+      requestedAt: ago(24 * (days + 2)),
+      state,
+      firstApprover: state === "deleted" ? "zeynep.demir" : null,
+      decidedBy: state === "cancelled" ? "catalyx" : "mert.aydin",
+      decidedAt: ago(24 * days),
+      decisionReason: state === "deleted" ? "Confirmed with the team lead" : state === "kept" ? "She is back on the team in January" : "The account was enabled again",
+    });
+  });
+
+  const ACTIONS: [string, () => [string, unknown]][] = [
+    ["notebook.create", () => { const t = r.pick(TEAMS)[0]; return [`${t}/${r.pick(NB)}-${r.pick(NB_TAIL)}`, { image: r.pick(["jupyter-scipy", "jupyter-pytorch", "vscode-python"]), cpu: r.pick(["2", "8", "16"]), memory: r.pick(["8Gi", "32Gi", "64Gi"]), gpu: r.pick([0, 0, 1, 2]) }]; }],
+    ["notebook.stop", () => [`${r.pick(TEAMS)[0]}/${r.pick(NB)}-${r.pick(NB_TAIL)}`, { owner: r.pick(people) }]],
+    ["notebook.start", () => [`${r.pick(TEAMS)[0]}/${r.pick(NB)}-${r.pick(NB_TAIL)}`, null]],
+    ["notebook.delete", () => [`${r.pick(TEAMS)[0]}/${r.pick(NB)}-${r.pick(NB_TAIL)}`, { owner: r.pick(people) }]],
+    ["member.set", () => [r.pick(TEAMS)[0], { person: r.pick(people), role: r.pick(["member", "viewer", "lead"]) }]],
+    ["member.remove", () => [r.pick(TEAMS)[0], { person: r.pick(people) }]],
+    ["exception.set", () => [r.pick(TEAMS)[0], { ...r.pick(PATCHES), until: "2027-01-17", reason: r.pick(REASONS) }]],
+    ["exception.remove", () => [r.pick(TEAMS)[0], { id: r.int(1, 40) }]],
+    ["deletion.request", () => [r.pick(TEAMS)[0], { kind: "home", person: r.pick(people), reason: r.pick(WHYS) }]],
+    ["deletion.approve", () => [r.pick(TEAMS)[0], { id: r.int(20, 60), first: true }]],
+    ["deletion.delete", () => [r.pick(TEAMS)[0], { id: r.int(20, 60), volumes: ["team-shared", "home-emre-arslan", "home-ayse-celik"], reason: "Confirmed with the team lead" }]],
+    ["deletion.keep", () => [r.pick(TEAMS)[0], { id: r.int(20, 60), reason: "She is back on the team in January" }]],
+    ["workspace.create", () => [r.pick(TEAMS)[0], { plan: r.pick(["Team", "Team GPU", "Team Large"]), lead: r.pick(people) }]],
+    ["workspace.archive", () => [r.pick(TEAMS)[0], { reason: "The project ended in November" }]],
+    ["workspace.plan", () => [r.pick(TEAMS)[0], { plan: "Team Large" }]],
+    ["plan.update", () => [r.pick(plans).name, { totalGpu: 4, gpuPerNotebook: 2 }]],
+    ["image.put", () => [r.pick(IMAGES).key, { enabled: r.chance(0.5) }]],
+    ["settings.update", () => ["workspaces", { fourEyes: true }]],
+  ];
+  // Notebook and member changes are the bulk of a real log.
+  const weight = [9, 8, 6, 3, 5, 2, 2, 1, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1];
+  const bag = ACTIONS.flatMap((a, i) => Array.from({ length: weight[i] }, () => a));
+  let hours = 0.2;
+  const audit = Array.from({ length: 200 }, (_, i) => {
+    const [action, make] = r.pick(bag);
+    const [target, detail] = make();
+    hours += r.next() * 9;
+    const actor = /^(plan|image|settings|workspace|exception)\./.test(action) || action.startsWith("deletion.d") || action === "deletion.keep" ? r.pick(["mert.aydin", "zeynep.demir"]) : action === "deletion.request" && r.chance(0.4) ? "catalyx" : r.pick(people.slice(0, 16));
+    return { id: 5000 - i, at: ago(hours), actor, action, target, detail };
+  });
+
+  // ---- systems (22): the nine of today, and what add-ons to come would add (ids the app has no icon for)
+  const sys = (id: string, name: string, group: string, purpose: string, state: string, summary: string, latency_ms: number | null, url: string | null, details: [string, string][]) => ({ id, name, group, purpose, state, summary, latency_ms, url, details });
+  const svc = (ns: string, name: string, port: number, path: string) => `GET http://${name}.${NAMESPACE}-${ns}.svc:${port}${path}`;
+  const nine = systems(true).systems;
+  const more = [
+    sys("redis", "Redis", "core", "Shared counters for the gateway's rate limits across its pods.", "ok", "Answers PING", 1, null, [["Checked", "PING on catalyx-redis:6379"]]),
+    sys("argocd", "Argo CD", "addon", "Rolls approved changes out to the cluster from Git.", "ok", "Answers, 41 applications synced", 22, "https://argocd.local.test", [["Checked", svc("gitops", "argocd-server", 80, "/healthz")], ["Applications", "41 synced, 0 degraded"]]),
+    sys("gitlab", "GitLab", "addon", "The Git server: every change from chat becomes a merge request.", "ok", "Answers", 48, "https://gitlab.local.test", [["Checked", "GET https://gitlab.local.test/-/readiness"]]),
+    sys("mlflow", "MLflow", "addon", "Experiment tracking and the model registry.", "off", "Not checked yet: the API has no route to its namespace", null, null, [["Namespace", `${NAMESPACE}-mlflow`]]),
+    sys("vault", "Vault", "addon", "Secrets for the workloads: database passwords, API keys, certificates.", "ok", "Unsealed, answers", 7, "https://vault.local.test", [["Checked", svc("vault", "vault", 8200, "/v1/sys/health")], ["Sealed", "no"]]),
+    sys("harbor", "Harbor", "addon", "The image registry of the platform, with vulnerability scans.", "down", "Answers HTTP 503: the registry's storage is read-only", 310, "https://harbor.local.test", [["Checked", svc("harbor", "harbor-core", 80, "/api/v2.0/health")], ["Error", "HTTP 503 Service Unavailable: {\"status\":\"unhealthy\",\"components\":[{\"name\":\"registry\",\"status\":\"unhealthy\",\"error\":\"failed to check health: storage backend is read-only\"}]}"]]),
+    sys("minio", "MinIO", "addon", "Object storage for datasets, models and pipeline artefacts.", "off", "Not installed: SeaweedFS serves the objects here", null, null, []),
+    sys("prometheus", "Prometheus", "addon", "Metrics of every component, and the alert rules.", "ok", "Answers, 212 targets up", 12, null, [["Checked", svc("observability", "catalyx-prometheus", 9090, "/-/ready")], ["Targets", "212 up, 0 down"]]),
+    sys("loki", "Loki", "addon", "The logs of every pod, kept 30 days.", "ok", "Answers", 15, null, [["Checked", svc("observability", "catalyx-loki", 3100, "/ready")]]),
+    sys("alertmanager", "Alertmanager", "addon", "Sends alerts by e-mail and to Teams.", "ok", "Answers, 2 alerts firing", 6, null, [["Checked", svc("observability", "catalyx-alertmanager", 9093, "/-/ready")], ["Firing", "2"]]),
+    sys("tempo", "Tempo", "addon", "Traces of requests across the gateway and the services.", "off", "Not installed", null, null, []),
+    sys("kafka", "Kafka", "addon", "Event streams between the data platform and the models.", "down", "Does not answer", 2000, null, [["Checked", "metadata request to catalyx-kafka-bootstrap:9092"], ["Error", "no answer within 2 s"]]),
+    sys("gpu-operator", "NVIDIA GPU Operator", "addon", "Drivers and the device plugin on the GPU nodes.", "off", "Not checked yet: the API may not read its namespace", null, null, [["Namespace", "nvidia-gpu-operator"]]),
+  ];
+  const allSystems = [...nine.filter((s) => s.group === "core"), ...more.filter((s) => s.group === "core"), ...nine.filter((s) => s.group === "addon"), ...more.filter((s) => s.group === "addon")];
+
+  return {
+    services,
+    credentials,
+    plans,
+    exceptions,
+    adminWorkspaces,
+    adminNotebooks,
+    deletionsOpen,
+    deletionsDone,
+    audit,
+    adminStatus: { ...ADMIN_STATUS, gateway: { loaded: true, published: approved.length, waiting: services.length - approved.length, error: null } },
+    systems: (admin: boolean) => ({ checked_at: NOW.toISOString(), systems: admin ? allSystems : allSystems.map((s) => ({ ...s, url: null, details: [] })) }),
+    myWorkspaces: myMany,
+    notebooksOf: notebooksMany,
+    members: (ws: string): unknown[] => members[ws] ?? [],
+    limitsOf: (ws: string) => (ws.startsWith("u-") ? limits() : { ...(ws === "fraud-ml" ? GPU_TEAM_LIMITS : TEAM_LIMITS), totalNotebooks: 48 }),
+    quotaOf: quotaMany,
+  };
+}
+
 // ------------------------------------------------------------------ the router
+
+/** The lists the router answers with: today's handful, or the generated large install. */
+const D =
+  SCENARIO === "many"
+    ? many()
+    : {
+        services: SERVICES,
+        credentials: (_who: string, _admin: boolean): unknown[] => CREDENTIALS,
+        plans: PLANS,
+        exceptions: EXCEPTIONS,
+        adminWorkspaces: ADMIN_WORKSPACES,
+        adminNotebooks: ["u-elif-kaya", "fraud-ml", "churn-analytics"].flatMap((ws) => notebooksOf(ws, PEOPLE.developer).map((n) => ({ ...n, mine: undefined, workspace: ws }))),
+        deletionsOpen: DELETIONS_OPEN,
+        deletionsDone: DELETIONS_DONE,
+        audit: AUDIT,
+        adminStatus: ADMIN_STATUS,
+        systems,
+        myWorkspaces,
+        notebooksOf,
+        members: (ws: string): unknown[] => MEMBERS[ws] ?? [],
+        limitsOf: (ws: string) => (ws === "fraud-ml" ? GPU_TEAM_LIMITS : ws.startsWith("u-") ? limits() : TEAM_LIMITS),
+        quotaOf: (ws: string): unknown => (ws.startsWith("u-") ? QUOTAS.personal : (QUOTAS[ws] ?? null)),
+      };
 
 const FORBIDDEN: Mocked = { status: 403, body: { error: "forbidden", required_role: "catalyx-admin", source: "catalyx-api" } };
 
@@ -347,57 +785,53 @@ export function apiMock(method: string, path: string, query: URLSearchParams, ro
           ? { status: 200, body: { status: "ok", permission: "catalyx-model-host", username: who.username } }
           : { status: 403, body: { error: "forbidden", required_role: "catalyx-model-host", source: "catalyx-api" } };
       case "/api/admin/status":
-        return { status: 200, body: ADMIN_STATUS };
+        return { status: 200, body: D.adminStatus };
       case "/api/systems":
-        return { status: 200, body: systems(admin) };
+        return { status: 200, body: D.systems(admin) };
       case "/api/gateway/services":
-        return { status: 200, body: { services: SERVICES } };
+        return { status: 200, body: { services: D.services } };
       case "/api/credentials":
-        return { status: 200, body: { credentials: CREDENTIALS } };
+        return { status: 200, body: { credentials: D.credentials(who.username, admin) } };
       case "/api/v1/workspaces":
-        return { status: 200, body: { workspaces: myWorkspaces(who.username, admin), kubeflowUrl: KUBEFLOW } };
+        return { status: 200, body: { workspaces: D.myWorkspaces(who.username, admin), kubeflowUrl: KUBEFLOW } };
       case "/api/v1/images":
         return { status: 200, body: { images: IMAGES.filter((i) => i.enabled && (query.get("workspace") === "fraud-ml" || i.key !== "jupyter-pytorch")) } };
       case "/api/v1/admin/plans":
-        return { status: 200, body: { plans: PLANS } };
+        return { status: 200, body: { plans: D.plans } };
       case "/api/v1/admin/images":
         return { status: 200, body: { images: IMAGES } };
       case "/api/v1/admin/exceptions":
-        return { status: 200, body: { exceptions: EXCEPTIONS } };
+        return { status: 200, body: { exceptions: D.exceptions } };
       case "/api/v1/admin/settings":
         return { status: 200, body: SETTINGS };
       case "/api/v1/admin/workspaces":
-        return { status: 200, body: { workspaces: ADMIN_WORKSPACES } };
+        return { status: 200, body: { workspaces: D.adminWorkspaces } };
       case "/api/v1/admin/notebooks":
+        return { status: 200, body: { notebooks: D.adminNotebooks } };
+      case "/api/v1/admin/deletions":
+        return { status: 200, body: { deletions: query.get("all") === "true" ? [...D.deletionsOpen, ...D.deletionsDone] : D.deletionsOpen, fourEyes: SETTINGS.fourEyes } };
+      case "/api/v1/admin/audit":
+        // As the API pages it: newest first, `limit` entries older than `before`.
         return {
           status: 200,
-          body: {
-            notebooks: ["u-elif-kaya", "fraud-ml", "churn-analytics"].flatMap((ws) =>
-              notebooksOf(ws, PEOPLE.developer).map((n) => ({ ...n, mine: undefined, workspace: ws })),
-            ),
-          },
+          body: { entries: (D.audit as { id: number }[]).filter((a) => !query.get("before") || a.id < Number(query.get("before"))).slice(0, Number(query.get("limit") ?? 50)) },
         };
-      case "/api/v1/admin/deletions":
-        return { status: 200, body: { deletions: query.get("all") === "true" ? [...DELETIONS_OPEN, ...DELETIONS_DONE] : DELETIONS_OPEN, fourEyes: SETTINGS.fourEyes } };
-      case "/api/v1/admin/audit":
-        return { status: 200, body: { entries: query.get("before") ? [] : AUDIT } };
     }
     // /api/v1/workspaces/<ws>[/notebooks|/limits|/members]
     if (seg[1] === "v1" && seg[2] === "workspaces" && seg[3]) {
-      const ws = myWorkspaces(who.username, admin).find((w) => w.name === seg[3]);
+      const ws = D.myWorkspaces(who.username, admin).find((w) => w.name === seg[3]);
       const name = seg[3];
-      const team = !name.startsWith("u-");
       if (seg.length === 4 && ws) return { status: 200, body: ws };
-      if (seg[4] === "notebooks" && seg.length === 5) return { status: 200, body: { notebooks: notebooksOf(name, who) } };
-      if (seg[4] === "members" && seg.length === 5) return { status: 200, body: { members: MEMBERS[name] ?? [] } };
+      if (seg[4] === "notebooks" && seg.length === 5) return { status: 200, body: { notebooks: D.notebooksOf(name, who) } };
+      if (seg[4] === "members" && seg.length === 5) return { status: 200, body: { members: D.members(name) } };
       if (seg[4] === "limits" && seg.length === 5) {
-        const mine = notebooksOf(name, who).filter((n) => n.mine);
+        const mine = D.notebooksOf(name, who).filter((n) => n.mine);
         return {
           status: 200,
           body: {
-            limits: name === "fraud-ml" ? GPU_TEAM_LIMITS : team ? TEAM_LIMITS : limits(),
+            limits: D.limitsOf(name),
             mine: { notebooks: mine.length, running: mine.filter((n) => n.status === "running" || n.status === "starting").length },
-            quota: team ? (QUOTAS[name] ?? null) : QUOTAS.personal,
+            quota: D.quotaOf(name),
           },
         };
       }

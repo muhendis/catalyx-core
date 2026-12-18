@@ -9,16 +9,20 @@
 #   bash .claude/skills/catalyx-way/scripts/ui-local.sh [out-dir]     (default /tmp/catalyx-ui-local)
 # Settings (all optional):
 #   UI_LOCAL_WORK   work dir for the copy, node_modules and Playwright (default /tmp/catalyx-ui-local-work)
+#   UI_SCENARIO     few (default: a handful of rows per list) or many (a real install's size from a seeded
+#                   generator in ui-local-mocks.ts: 60 access tokens, 40 notebooks and 25 members in a team,
+#                   30 workspaces, 200 audit entries, 22 systems); `many` names its files many-<who>-…
 #   UI_ROLES        who to walk as, of developer,admin,both,norole (default developer,admin,norole)
 #   UI_BUILD_TRIES  build attempts, a minute apart, for a tree someone is editing (default 3)
 #   UI_SKIP_BUILD=1 walk the build of the last run again
-# Files are named <who>-<light|dark>-<desktop|phone>-<screen>[--<part>].png, e.g. admin-dark-desktop-nav-admin.png.
+# Files are named [many-]<who>-<light|dark>-<desktop|phone>-<screen>[--<part>].png, e.g. admin-dark-desktop-nav-admin.png.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 OUT="${1:-/tmp/catalyx-ui-local}"
 WORK="${UI_LOCAL_WORK:-/tmp/catalyx-ui-local-work}"
 TRIES="${UI_BUILD_TRIES:-3}"
+case "${UI_SCENARIO:-few}" in few) PRE="" ;; many) PRE="many-" ;; *) echo "UI_SCENARIO is few or many" >&2; exit 2 ;; esac
 PW_VERSION="$(jq -r '.devDependencies["@playwright/test"]' "$ROOT/core/tests/e2e/package.json")"
 started=$SECONDS
 mkdir -p "$OUT" "$WORK/web" "$WORK/web-node_modules" "$WORK/walk" "$WORK/pw-$PW_VERSION"
@@ -43,9 +47,9 @@ else
 fi
 
 echo "== walk (Playwright $PW_VERSION, everything faked in the browser)"
-# Only this script's screenshots are replaced, so the count below is this run's.
-find "$OUT" -maxdepth 1 -type f \( -name 'signed-out-*.png' -o -name 'developer-*.png' -o -name 'admin-*.png' \
-  -o -name 'both-*.png' -o -name 'norole-*.png' \) -delete
+# Only this scenario's screenshots are replaced, so the count below is this run's.
+find "$OUT" -maxdepth 1 -type f \( -name "${PRE}signed-out-*.png" -o -name "${PRE}developer-*.png" -o -name "${PRE}admin-*.png" \
+  -o -name "${PRE}both-*.png" -o -name "${PRE}norole-*.png" \) -delete
 cp "$HERE/ui-local.spec.ts" "$HERE/ui-local-mocks.ts" "$HERE/ui-local-server.mjs" "$WORK/walk/"
 cat >"$WORK/walk/playwright.config.ts" <<'CFG'
 import { defineConfig } from "@playwright/test";
@@ -63,13 +67,14 @@ export default defineConfig({
 });
 CFG
 rc=0
-"${RUN[@]}" --ipc host -e OUT=/out -e UI_ROLES \
+"${RUN[@]}" --ipc host -e OUT=/out -e UI_ROLES -e UI_SCENARIO \
   -v "$WORK/walk:/walk" -v "$WORK/pw-$PW_VERSION:/tmp/pw" -v "$WORK/web/dist:/dist:ro" -v "$OUT:/out" -w /walk \
   "mcr.microsoft.com/playwright:v$PW_VERSION-noble" \
   bash -c '[ -d /tmp/pw/node_modules/@playwright/test ] || npm install --no-audit --no-fund --silent --no-save --prefix /tmp/pw @playwright/test@'"$PW_VERSION"' >/dev/null
     ln -sfn /tmp/pw/node_modules node_modules && npx playwright test' || rc=$?
 
-count="$(find "$OUT" -maxdepth 1 -type f -name '*.png' | wc -l)"
+if [ -n "$PRE" ]; then count="$(find "$OUT" -maxdepth 1 -type f -name "${PRE}*.png" | wc -l)"
+else count="$(find "$OUT" -maxdepth 1 -type f -name '*.png' ! -name 'many-*' | wc -l)"; fi
 echo "Screenshots: $OUT ($count files, $((SECONDS - started)) s)"
 [ "$rc" = 0 ] || echo "FAILED: see the PROBLEM lines above"
 exit "$rc"

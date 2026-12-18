@@ -17,8 +17,9 @@ import {
   type WsQuota,
   type Workspace,
 } from "./api";
-import { AlertIcon, CloseIcon, ExternalIcon, NotebookIcon, PlusIcon, RefreshIcon, UsersIcon, WindowIcon } from "./icons";
-import { Card, EmptyState, Meter, PageHead, Skeleton, StateDot, StatePill, Tag, Toolbar, type Tone } from "./ui";
+import { AlertIcon, ExternalIcon, NotebookIcon, PlusIcon, RefreshIcon, UsersIcon } from "./icons";
+import { ToolLogo } from "./logos";
+import { Card, EmptyState, FormPanel, ListBar, ListFoot, Meter, NoMatches, PageHead, Picker, Skeleton, SortTh, StateDot, StatePill, Tag, by, useList, type ListFilter, type Tone } from "./ui";
 
 export const when = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : "—";
@@ -31,15 +32,38 @@ const NB_STATUS: Record<WsNotebook["status"], [Tone, string]> = {
   error: ["bad", "Error"],
 };
 
+/** A notebook's state; what Kubernetes says about it is one cut line under it, in full on hover. */
 export function NotebookStatus({ nb }: { nb: WsNotebook }) {
   const [tone, label] = NB_STATUS[nb.status] ?? ["idle", nb.status];
   return (
-    <div className="min0">
+    <div className="nb-status">
       <StateDot tone={tone}>{label}</StateDot>
-      {nb.message && nb.status !== "running" && <small className="block">{nb.message}</small>}
+      {nb.message && nb.status !== "running" && (
+        <small className="clip" title={nb.message}>
+          {nb.message}
+        </small>
+      )}
     </div>
   );
 }
+
+/** Notebooks in the order of who needs a look: failed, on their way, running, stopped. */
+const NB_RANK: Record<WsNotebook["status"], number> = { error: 0, starting: 1, stopping: 1, running: 2, stopped: 3 };
+export const notebookRank = (nb: WsNotebook) => NB_RANK[nb.status] ?? 4;
+
+/** The filters of a list of notebooks, by state (the widest first). */
+export const NOTEBOOK_FILTERS: ListFilter<WsNotebook, "all" | "running" | "stopped" | "error">[] = [
+  { value: "all", label: "All", test: () => true },
+  { value: "running", label: "Running", test: (nb) => nb.status === "running" || nb.status === "starting" },
+  { value: "stopped", label: "Stopped", test: (nb) => nb.status === "stopped" || nb.status === "stopping" },
+  { value: "error", label: "Error", test: (nb) => nb.status === "error", warn: true, hideEmpty: true },
+];
+
+/** A person as a list shows them: the name before the @ of an e-mail address (the address is the title). */
+export const personName = (owner: string | null | undefined) => (owner ? owner.replace(/@.*$/, "") : "—");
+
+/** A notebook's size as one number, to sort by: GPUs first, then CPU, then memory. */
+export const notebookWeight = (nb: WsNotebook) => nb.gpu * 1e6 + quantity(nb.cpu) * 1e3 + quantity(nb.memory) / 2 ** 30;
 
 export function notebookSize(nb: WsNotebook): string {
   const parts = [cpuText(quantity(nb.cpu)), bytesText(quantity(nb.memory))];
@@ -48,7 +72,7 @@ export function notebookSize(nb: WsNotebook): string {
 }
 
 export const toolName = (kind: string) => (kind === "vscode" ? "VS Code" : "JupyterLab");
-export const ToolIcon = ({ kind }: { kind: string }) => (kind === "vscode" ? <WindowIcon /> : <NotebookIcon />);
+export const ToolIcon = ({ kind }: { kind: string }) => <ToolLogo kind={kind} />;
 
 const ROLE_TEXT: Record<string, string> = { owner: "Owner", lead: "Lead", member: "Member", viewer: "Viewer", admin: "Admin" };
 const STATE_TEXT: Record<Workspace["state"], [Tone, string]> = {
@@ -142,11 +166,26 @@ function choices(limits: WsLimits) {
   return { cpu: cpu.length ? cpu : [limits.cpuPerNotebook], mem: mem.length ? mem : [limits.memoryPerNotebook], gpu };
 }
 
+type NbFilter = "all" | "mine" | "running" | "stopped" | "error";
+type NbSort = "name" | "size" | "status" | "owner" | "made";
+const MINE: ListFilter<WsNotebook, NbFilter> = { value: "mine", label: "Mine", test: (nb) => !!nb.mine };
+const NB_ORDER = by.all<WsNotebook>(by.num((nb) => (nb.mine ? 0 : 1)), by.num(notebookRank), by.desc(by.date((nb) => nb.createdAt ?? "")));
+const NB_SORTS: Record<NbSort, (a: WsNotebook, b: WsNotebook) => number> = {
+  name: by.text((nb) => nb.name),
+  size: by.num(notebookWeight),
+  status: by.num(notebookRank),
+  owner: by.text((nb) => nb.owner),
+  made: by.date((nb) => nb.createdAt),
+};
+
 interface MyLimits {
   limits: WsLimits;
   mine: { notebooks: number; running: number };
   quota: WsQuota | null;
 }
+
+/** Up to this many workspaces are a row of buttons; more are a menu with a search box. */
+const PICKER_FROM = 5;
 
 /** Live: GET /api/v1/workspaces makes the caller's personal workspace on the first visit. */
 export function Workspaces({ user }: { user: User }) {
@@ -211,7 +250,7 @@ export function Workspaces({ user }: { user: User }) {
           {error}
         </p>
       )}
-      {list && list.length > 1 && (
+      {list && list.length > 1 && list.length <= PICKER_FROM && (
         <div className="seg ws-picker" role="group" aria-label="Workspace">
           {list.map((w) => (
             <button
@@ -226,6 +265,23 @@ export function Workspaces({ user }: { user: User }) {
             </button>
           ))}
         </div>
+      )}
+      {list && list.length > PICKER_FROM && ws && (
+        <Picker
+          label="Workspace"
+          icon={<UsersIcon />}
+          value={ws.name}
+          onChange={setPicked}
+          testId="ws-picker"
+          options={list.map((w) => ({
+            value: w.name,
+            label: w.kind === "personal" ? "Personal" : w.displayName,
+            hint: ROLE_TEXT[w.role] ?? w.role,
+            group: w.kind === "personal" ? "Yours" : "Teams",
+            mark: w.state === "ready" ? undefined : <i className={`ws-pick-state ws-pick-state-${STATE_TEXT[w.state]?.[0] ?? "idle"}`} title={STATE_TEXT[w.state]?.[1] ?? w.state} />,
+            testId: `ws-pick-${w.name}`,
+          }))}
+        />
       )}
       {ws && <WorkspaceView key={ws.name} user={user} ws={ws} onChanged={loadList} />}
     </section>
@@ -279,11 +335,21 @@ function WorkspaceView({ user, ws, onChanged }: { user: User; ws: Workspace; onC
     setActionError(null);
     const r = await sendApi(method, `${base}/notebooks/${path}`, user.access_token);
     if (r.status !== ok) setActionError(errorText(r));
+    // The notebook stays on screen while its state changes, whatever the filter says.
+    rows.keep(decodeURIComponent(path.split("/")[0]));
     await load();
   };
 
   const columns = ws.kind === "team" ? 6 : 5;
   const running = notebooks?.filter((n) => n.status === "running").length ?? 0;
+  // The caller's own first, then what needs a look, then the newest.
+  const rows = useList<WsNotebook, NbFilter, NbSort>(notebooks, {
+    key: (nb) => nb.name,
+    text: (nb) => [nb.name, toolName(nb.kind), nb.owner, nb.status, nb.message],
+    filters: ws.kind === "team" ? [NOTEBOOK_FILTERS[0], MINE, ...NOTEBOOK_FILTERS.slice(1)] : NOTEBOOK_FILTERS,
+    order: NB_ORDER,
+    sorts: NB_SORTS,
+  });
 
   return (
     <div className="stack" data-testid={`ws-${ws.name}`}>
@@ -358,7 +424,11 @@ function WorkspaceView({ user, ws, onChanged }: { user: User; ws: Workspace; onC
       )}
 
       <section className="section">
-        <Toolbar
+        <ListBar
+          list={rows}
+          search={ws.kind === "team" ? "Find a notebook or owner" : "Find a notebook"}
+          searchTestId="nb-search"
+          filterLabel="Notebooks"
           end={
             <>
               <button className="btn btn-ghost btn-sm" onClick={load} disabled={busy} data-testid="ws-refresh">
@@ -381,13 +451,15 @@ function WorkspaceView({ user, ws, onChanged }: { user: User; ws: Workspace; onC
             </>
           }
         >
-          <h2 className="section-title">Notebooks</h2>
-          {notebooks && (
-            <span className="count" data-testid="nb-count">
-              {notebooks.length === 0 ? "none" : `${notebooks.length}, ${running} running`}
-            </span>
-          )}
-        </Toolbar>
+          <div className="list-title">
+            <h2 className="section-title">Notebooks</h2>
+            {notebooks && (
+              <span className="count" data-testid="nb-count">
+                {notebooks.length === 0 ? "none" : `${notebooks.length}, ${running} running`}
+              </span>
+            )}
+          </div>
+        </ListBar>
         {!canMake && (
           <p className="muted small" data-testid="nb-readonly">
             {ws.role === "viewer"
@@ -403,8 +475,11 @@ function WorkspaceView({ user, ws, onChanged }: { user: User; ws: Workspace; onC
             limits={mine.limits}
             full={mine.mine.notebooks >= mine.limits.notebooksPerPerson}
             images={images}
-            onMade={() => {
+            onMade={(name) => {
               setMaking(false);
+              // The first view, where the new notebook (the caller's, starting) is on top.
+              rows.reset();
+              rows.keep(name);
               load();
             }}
             onClose={() => setMaking(false)}
@@ -416,15 +491,15 @@ function WorkspaceView({ user, ws, onChanged }: { user: User; ws: Workspace; onC
             {actionError}
           </p>
         )}
-        <div className="tbl-wrap">
+        <div className="tbl-wrap tbl-scroll">
           <table className="tbl tbl-cards tbl-nb" data-testid="nb-table">
             <thead>
               <tr>
-                <th>Notebook</th>
-                <th>Size</th>
-                <th>Status</th>
-                {ws.kind === "team" && <th>Owner</th>}
-                <th>Made</th>
+                <SortTh list={rows} by="name">Notebook</SortTh>
+                <SortTh list={rows} by="size">Size</SortTh>
+                <SortTh list={rows} by="status">Status</SortTh>
+                {ws.kind === "team" && <SortTh list={rows} by="owner">Owner</SortTh>}
+                <SortTh list={rows} by="made">Made</SortTh>
                 <th className="cell-action">
                   <span className="sr-only">Actions</span>
                 </th>
@@ -463,7 +538,8 @@ function WorkspaceView({ user, ws, onChanged }: { user: User; ws: Workspace; onC
                   </td>
                 </tr>
               )}
-              {notebooks?.map((nb) => {
+              <NoMatches list={rows} noun="notebooks" colSpan={columns} />
+              {rows.rows.map((nb) => {
                 const mayChange = nb.mine || ws.role === "lead" || ws.role === "owner";
                 const name = encodeURIComponent(nb.name);
                 return (
@@ -474,8 +550,13 @@ function WorkspaceView({ user, ws, onChanged }: { user: User; ws: Workspace; onC
                           <ToolIcon kind={nb.kind} />
                         </span>
                         <div className="min0">
-                          <b>{nb.name}</b>
-                          <small>{toolName(nb.kind)}</small>
+                          <b className="clip" title={nb.name}>
+                            {nb.name}
+                          </b>
+                          <small>
+                            {toolName(nb.kind)}
+                            {nb.mine && ws.kind === "team" && " · yours"}
+                          </small>
                         </div>
                       </div>
                     </td>
@@ -483,7 +564,11 @@ function WorkspaceView({ user, ws, onChanged }: { user: User; ws: Workspace; onC
                     <td className="c-status" data-testid={`nb-status-${nb.name}`}>
                       <NotebookStatus nb={nb} />
                     </td>
-                    {ws.kind === "team" && <td className="c-meta nowrap" data-label="Owner">{nb.owner ?? "—"}</td>}
+                    {ws.kind === "team" && (
+                      <td className="c-meta nowrap" data-label="Owner" title={nb.owner ?? undefined}>
+                        {personName(nb.owner)}
+                      </td>
+                    )}
                     <td className="c-meta nowrap" data-label="Made">{when(nb.createdAt)}</td>
                     <td className="c-actions cell-action">
                       <div className="row-actions">
@@ -524,6 +609,7 @@ function WorkspaceView({ user, ws, onChanged }: { user: User; ws: Workspace; onC
             </tbody>
           </table>
         </div>
+        <ListFoot list={rows} noun="notebooks" />
       </section>
 
       {ws.kind === "team" && <Members user={user} ws={ws.name} canManage={canManage} />}
@@ -537,7 +623,7 @@ function NewNotebook(props: {
   limits: WsLimits;
   full: boolean;
   images: WsImage[];
-  onMade: () => void;
+  onMade: (name: string) => void;
   onClose: () => void;
 }) {
   const { limits, images } = props;
@@ -563,7 +649,7 @@ function NewNotebook(props: {
       });
       if (r.status === 201) {
         setForm({ ...form, name: "" });
-        props.onMade();
+        props.onMade(form.name.trim());
       } else {
         setError(errorText(r));
       }
@@ -573,19 +659,12 @@ function NewNotebook(props: {
   };
 
   return (
-    <div
-      className="inline-panel"
+    <FormPanel
+      title={`New notebook in ${props.ws.kind === "personal" ? "your workspace" : props.ws.displayName}`}
       id="nb-new-panel"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") props.onClose();
-      }}
+      closeLabel="Close the new notebook form"
+      onClose={props.onClose}
     >
-      <div className="inline-panel-head">
-        <h3>New notebook in {props.ws.kind === "personal" ? "your workspace" : props.ws.displayName}</h3>
-        <button type="button" className="icon-btn icon-btn-sm" aria-label="Close the new notebook form" onClick={props.onClose}>
-          <CloseIcon />
-        </button>
-      </div>
       <form className="nb-form" onSubmit={submit} data-testid="nb-form">
         <label className="field">
           Name
@@ -666,9 +745,25 @@ function NewNotebook(props: {
           )}
         </div>
       </form>
-    </div>
+    </FormPanel>
   );
 }
+
+type MemberFilter = "all" | "active" | "former";
+type MemberSort = "name" | "role" | "state";
+const ROLE_RANK: Record<string, number> = { owner: 0, lead: 1, member: 2, viewer: 3 };
+const MEMBER_FILTERS: ListFilter<WsMember, MemberFilter>[] = [
+  { value: "all", label: "All", test: () => true },
+  { value: "active", label: "Active", test: (m) => m.state === "active" },
+  { value: "former", label: "Former", test: (m) => m.state !== "active", hideEmpty: true },
+];
+const MEMBER_SORTS: Record<MemberSort, (a: WsMember, b: WsMember) => number> = {
+  name: by.text((m) => m.username),
+  role: by.num((m) => ROLE_RANK[m.role] ?? 9),
+  state: by.num((m) => (m.state === "active" ? 0 : m.state === "left" ? 1 : 2)),
+};
+/** The people who are in the team first, its leads on top; those who left last. */
+const MEMBER_ORDER = by.all<WsMember>(MEMBER_SORTS.state, MEMBER_SORTS.role, MEMBER_SORTS.name);
 
 const MEMBER_STATE: Record<WsMember["state"], ReactNode> = {
   active: <StateDot tone="ok">Active</StateDot>,
@@ -709,10 +804,15 @@ export function Members({ user, ws, canManage, canAsk = true }: { user: User; ws
     await load();
     return fine;
   };
+  const keep = (username: string) => {
+    const m = list?.find((x) => x.username === username);
+    if (m) rows.keep(m.personSub);
+  };
   const setRole = async (username: string, role: string) =>
     done(await sendApi("PUT", `${base}/members/${encodeURIComponent(username)}`, user.access_token, { role }), 200, `${username} is now ${role}. Kubeflow follows within a minute.`);
   const remove = async (username: string) => {
     if (!window.confirm(`Remove ${username} from ${ws}? Their notebooks here are stopped; their home volume is kept until an admin decides.`)) return;
+    keep(username);
     await done(await sendApi("DELETE", `${base}/members/${encodeURIComponent(username)}`, user.access_token), 204, `${username} is removed. Their home volume waits for an admin.`);
   };
   const askHome = async (username: string) => {
@@ -734,6 +834,13 @@ export function Members({ user, ws, canManage, canAsk = true }: { user: User; ws
   };
 
   const active = list?.filter((m) => m.state === "active").length;
+  const rows = useList<WsMember, MemberFilter, MemberSort>(list, {
+    key: (m) => m.personSub,
+    text: (m) => [m.username, m.email, ROLE_TEXT[m.role], m.homePvc, m.state],
+    filters: MEMBER_FILTERS,
+    order: MEMBER_ORDER,
+    sorts: MEMBER_SORTS,
+  });
 
   return (
     <Card
@@ -810,14 +917,15 @@ export function Members({ user, ws, canManage, canAsk = true }: { user: User; ws
             <small className="muted">Lead: manages members. Member: makes notebooks. Viewer: looks only.</small>
           </form>
         )}
-        <div className="tbl-wrap">
-          <table className="tbl tbl-cards">
+        <ListBar list={rows} search="Find a person" searchTestId="member-search" filterLabel="Members" />
+        <div className="tbl-wrap tbl-scroll">
+          <table className="tbl tbl-cards tbl-members">
             <thead>
               <tr>
-                <th>Person</th>
-                <th>Role</th>
+                <SortTh list={rows} by="name">Person</SortTh>
+                <SortTh list={rows} by="role">Role</SortTh>
                 <th>Home volume</th>
-                <th>State</th>
+                <SortTh list={rows} by="state">State</SortTh>
                 {canManage && (
                   <th className="cell-action">
                     <span className="sr-only">Actions</span>
@@ -826,12 +934,19 @@ export function Members({ user, ws, canManage, canAsk = true }: { user: User; ws
               </tr>
             </thead>
             <tbody>
-              {list?.map((m) => (
+              <NoMatches list={rows} noun="people" colSpan={canManage ? 5 : 4} />
+              {rows.rows.map((m) => (
                 <tr key={m.personSub} data-testid={`member-row-${m.username}`}>
                   <td className="c-name">
-                    <div className="min0">
-                      <b>{m.username}</b>
-                      {m.email && <small className="block">{m.email}</small>}
+                    <div className="min0 member-name">
+                      <b className="clip" title={m.username}>
+                        {m.username}
+                      </b>
+                      {m.email && (
+                        <small className="clip" title={m.email}>
+                          {m.email}
+                        </small>
+                      )}
                     </div>
                   </td>
                   <td className="c-meta" data-label="Role">
@@ -875,6 +990,7 @@ export function Members({ user, ws, canManage, canAsk = true }: { user: User; ws
             </tbody>
           </table>
         </div>
+        <ListFoot list={rows} noun="people" />
       </div>
     </Card>
   );

@@ -1,6 +1,7 @@
 /* What ui.tsx renders, and the small shared pieces screens build with: page head, section, toolbar,
    card, stat strip, key-value list, status marks, tags, meter, tabs, banner, empty state, preview
-   note and toast, API result. Screen-specific rules live in the screen's own file. */
+   note and toast, API result, the form panel, the list parts (search, sort, paging), the picker, rows
+   as cards on phones, code blocks. Screen-specific rules live in the screen's own file. */
 
 /* ------------------------------------------------------------------ page head, sections, toolbars */
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); flex-wrap: wrap; min-height: var(--control); }
@@ -319,6 +320,178 @@ button.banner:hover { border-color: var(--busy-dot); }
 .result details[open] summary { margin-bottom: var(--space-2); }
 .snippet { margin: var(--space-1) 0 0; padding: var(--space-2) 10px; font-size: var(--text-sm); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-x: auto; white-space: pre; }
 
+/* ------------------------------------------------------------------ a form opened on demand (FormPanel)
+   Above its list, under the button that asked for it; closes again. */
+.form-panel { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-hover); animation: panel-in 0.14s ease-out; }
+@keyframes panel-in { from { opacity: 0; transform: translateY(-4px); } }
+.form-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding: 7px 8px 0 14px; }
+.form-panel-head h3 { font-size: var(--text-base); line-height: 28px; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.form-panel-head p { margin-bottom: 2px; font-size: var(--text-sm); color: var(--muted); max-width: 80ch; }
+.form-panel-body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-2) 14px 14px; }
+
+/* ------------------------------------------------------------------ lists (useList and its parts in ui.tsx)
+   The bar above a list: title, search box, filters, actions. Each part shows only when the list is long
+   enough (LIST in ui.tsx), so a short list has none of it. */
+.list-bar .seg { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.list-bar .seg::-webkit-scrollbar { display: none; }
+.list-bar .seg button { flex: none; white-space: nowrap; }
+.list-bar > .section-title, .list-bar > .list-title { margin-right: auto; }
+.list-title { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.list-title .count { font-size: var(--text-sm); }
+.count-warn { color: var(--busy); font-weight: var(--weight-semibold); }
+
+.search { position: relative; display: inline-flex; flex: 0 1 272px; min-width: 168px; }
+.search .input { width: 100%; padding-left: 30px; padding-right: 30px; }
+.search-icon { position: absolute; top: 50%; left: 10px; transform: translateY(-50%); color: var(--subtle); pointer-events: none; }
+.search:focus-within .search-icon { color: var(--accent-text); }
+.search input::-webkit-search-cancel-button { display: none; }
+.search kbd {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--subtle);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  pointer-events: none;
+}
+.search input:focus + kbd { display: none; }
+.search-clear { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: grid; place-items: center; width: 24px; height: 24px; color: var(--muted); background: none; border: none; border-radius: var(--radius-xs); cursor: pointer; }
+.search-clear:hover { color: var(--text); background: var(--surface-2); }
+.search-clear svg { width: 14px; height: 14px; }
+
+/* A column head that sorts: the small triangle shows on hover and stays, coloured, on the sorted column. */
+.th-sort { display: inline-flex; align-items: center; gap: 5px; height: 100%; margin: 0; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+.th-sort:hover { color: var(--text); }
+.th-sort i { width: 0; height: 0; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; border-bottom: 4.5px solid currentColor; opacity: 0; transition: opacity var(--ease), transform var(--ease); }
+.th-sort:hover i, .th-sort:focus-visible i { opacity: 0.5; }
+.th-sort-asc, .th-sort-desc { color: var(--text); }
+.th-sort-asc i, .th-sort-desc i { opacity: 1; color: var(--accent-text); }
+.th-sort-desc i { transform: rotate(180deg); }
+th.cw-num .th-sort { flex-direction: row-reverse; }
+
+/* Under a list: "1–25 of 60", Show more. In a no-match row: the way back. */
+.list-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); min-height: var(--control-sm); font-size: var(--text-sm); color: var(--muted); }
+.list-range { font-variant-numeric: tabular-nums; }
+.list-range b { font-weight: var(--weight-medium); color: var(--text); }
+.no-matches { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); font-size: var(--text-base); color: var(--muted); }
+.stack > .no-matches { padding: var(--space-6) var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+/* inside a flush card (a team's members) the bar and the foot are rows of the card */
+.card-flush .list-bar { padding: var(--space-2) 14px; border-bottom: 1px solid var(--border); }
+.card-flush .list-foot { padding: var(--space-2) 14px; border-top: 1px solid var(--border); }
+
+/* Text that must not make a row taller: .clip is one line, cut with an ellipsis (the full text is its
+   title). What holds it sets how wide it may get, usually --clip-w: a share of the window. */
+.tbl { --clip-w: clamp(10rem, 23vw, 24rem); }
+.clip { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-list-one { flex-wrap: nowrap; }
+.tag-list-one .tag { display: inline-block; max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; }
+.tag-more { color: var(--subtle); cursor: default; }
+.soon { color: var(--busy); font-weight: var(--weight-medium); }
+
+/* A long table scrolls inside its frame with its head in place, so the search box and the count stay
+   in view. Not for a table whose rows open into a detail. Phones: rows are cards, the page scrolls. */
+@media (min-width: 761px) {
+  .tbl-scroll { max-height: max(22rem, calc(100vh - 15rem)); overflow-y: auto; scrollbar-width: thin; }
+  .tbl-scroll thead th { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)); border-bottom: none; box-shadow: inset 0 -1px 0 var(--border); }
+}
+
+/* ------------------------------------------------------------------ picker (Picker in ui.tsx)
+   One of many from a menu, where a segmented control would wrap. */
+.picker { position: relative; align-self: flex-start; max-width: 100%; }
+.picker-button { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; height: var(--control); padding: 0 var(--space-2) 0 10px; font: inherit; font-size: var(--text-base); color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-xs); cursor: pointer; transition: border-color var(--ease); }
+.picker-button:hover, .picker-button[aria-expanded="true"] { border-color: var(--subtle); }
+.picker-icon { display: inline-grid; place-items: center; flex: none; color: var(--subtle); }
+.picker-icon svg { width: 15px; height: 15px; }
+.picker-label { flex: none; font-size: var(--text-sm); color: var(--muted); }
+.picker-button b { min-width: 0; font-weight: var(--weight-semibold); }
+.picker-chevron { flex: none; width: 14px; height: 14px; color: var(--subtle); transform: rotate(90deg); }
+.picker-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; width: 340px; max-width: calc(100vw - 2 * var(--page-pad)); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-pop); animation: panel-in 0.12s ease-out; }
+.picker-search { padding: 6px; border-bottom: 1px solid var(--border); }
+.picker-search .input { width: 100%; height: var(--control-sm); }
+.picker-list { max-height: min(22rem, 60vh); overflow-y: auto; padding: var(--space-1); scrollbar-width: thin; }
+.picker-list .menu-label:not(:first-child) { margin-top: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.picker-item { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 30px; padding: 0 var(--space-2); font: inherit; font-size: var(--text-base); text-align: left; color: var(--text); background: none; border: none; border-radius: var(--radius-sm); cursor: pointer; }
+.picker-item > .truncate { flex: 1; min-width: 0; }
+.picker-item:hover, .picker-item:focus-visible { background: var(--surface-2); outline: none; }
+.picker-item:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.picker-item.on { font-weight: var(--weight-semibold); background: var(--accent-soft); }
+.picker-none { padding: var(--space-3) var(--space-2); font-size: var(--text-sm); color: var(--muted); }
+
+/* ------------------------------------------------------------------ parts lists and code share */
+
+/* The action a row is there for (open a running notebook): the accent as text, not as a filled button. */
+.btn-open { color: var(--accent-text); font-weight: var(--weight-semibold); }
+.btn-open:hover:not(:disabled) { color: var(--accent-text); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+
+/* The icon of something that is running. */
+.kind-icon.kind-on { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
+
+/* The quiet note under a table. */
+.table-note { max-width: 96ch; }
+
+/* An empty state inside a table cell. */
+.tbl-empty > .empty { margin: 0 auto; padding: var(--space-2) 0; }
+
+/* Code on the dark code surface: commands to copy, an answer's body. */
+.code-pre {
+  margin: 0;
+  padding: 10px var(--space-3);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--code-text);
+  background: var(--code-bg);
+  border-radius: var(--radius-sm);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+.code-block { margin-top: var(--space-2); background: var(--code-bg); border-radius: var(--radius-sm); overflow: hidden; }
+.code-block-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 4px 4px 4px var(--space-3);
+  font-size: var(--text-xs);
+  color: color-mix(in srgb, var(--code-text) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--code-text) 12%, transparent);
+}
+.code-block-bar .btn { color: var(--code-text); background: none; border-color: color-mix(in srgb, var(--code-text) 22%, transparent); box-shadow: none; }
+.code-block-bar .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--code-text) 10%, transparent); border-color: color-mix(in srgb, var(--code-text) 40%, transparent); }
+.code-block pre { margin: 0; padding: 10px var(--space-3); font-size: var(--text-sm); line-height: 1.6; color: var(--code-text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow: auto; }
+
+/* On a phone a list's rows become small cards: name and state on the first line, the facts under
+   them with their column names, the actions last. Cells say what they are: .c-name, .c-status,
+   .c-meta (with data-label), .c-actions. */
+@media (max-width: 600px) {
+  .tbl-cards, .tbl-cards tbody { display: block; }
+  .tbl-cards .tag-list-one { flex-wrap: wrap; }
+  .tbl-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .tbl-cards tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px var(--space-3); padding: 10px var(--space-3); border-bottom: 1px solid var(--border); }
+  .tbl-cards tbody tr:last-child { border-bottom: none; }
+  .tbl-cards td { display: block; height: auto; width: auto; min-width: 0; padding: 0; border: none; }
+  .tbl.tbl-cards tbody tr:not(.detail):hover td { background: none; }
+  .tbl-cards td.c-name { grid-column: 1; grid-row: 1; }
+  .tbl-cards td.c-status { grid-column: 2; grid-row: 1; justify-self: end; max-width: 44vw; text-align: right; }
+  .tbl-cards td.c-status .state { justify-content: flex-end; }
+  .tbl-cards td.c-meta { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
+  .tbl-cards td.c-meta[data-label]::before { content: attr(data-label); flex: none; width: 76px; color: var(--subtle); }
+  .tbl-cards td.c-actions { grid-column: 1 / -1; text-align: left; white-space: normal; padding-top: 2px; }
+  .tbl-cards .row-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .tbl-cards .row-actions .btn-quiet { border-color: var(--border); }
+  .tbl-cards td.tbl-empty { grid-column: 1 / -1; }
+  .tbl-cards .cell-main { min-width: 0; }
+}
+
 /* ------------------------------------------------------------------ tiles and usage rows
    .tiles: a few facts side by side (.tiles-4: four). .usage: name, meter, figure per row. */
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
@@ -340,6 +513,10 @@ button.banner:hover { border-color: var(--busy-dot); }
   .tiles-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
+  .search { flex: 1 1 100%; }
+  .list-bar .toolbar-end { margin-left: 0; }
+  .list-foot .btn { margin-left: 0; }
+  .tbl-cards { --clip-w: none; }
   .tiles, .tiles-4 { grid-template-columns: minmax(0, 1fr); }
   .usage li { grid-template-columns: minmax(0, 1fr) 90px 40px; }
   .page-head { align-items: flex-start; }

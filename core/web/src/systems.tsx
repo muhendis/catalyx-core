@@ -5,40 +5,13 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import type { User } from "oidc-client-ts";
 import type { RuntimeConfig } from "./auth";
 import { callApi, type SystemInfo, type SystemState, type SystemsStatus } from "./api";
-import {
-  ActivityIcon,
-  AlertIcon,
-  ArrowRightIcon,
-  BotIcon,
-  BoxIcon,
-  ChartIcon,
-  ChevronIcon,
-  DatabaseIcon,
-  ExternalIcon,
-  GitBranchIcon,
-  HexIcon,
-  KeyIcon,
-  LayersIcon,
-  NotebookIcon,
-  PlugIcon,
-  RefreshIcon,
-} from "./icons";
-import { Banner, PageHead, Skeleton, type Tone } from "./ui";
+import { AlertIcon, ArrowRightIcon, BotIcon, ChevronIcon, ExternalIcon, LayersIcon, RefreshIcon } from "./icons";
+import { GitLogo, SystemLogo } from "./logos";
+import { Banner, LIST, ListBar, NoMatches, PageHead, Skeleton, by, useList, type ListFilter, type Tone } from "./ui";
 
 /** The page asks again this often while its tab is visible; the API keeps an answer for 15 s. */
 const REFRESH_MS = 30_000;
 
-const ICONS: Record<SystemInfo["id"], ReactNode> = {
-  api: <ActivityIcon />,
-  keycloak: <KeyIcon />,
-  gateway: <PlugIcon />,
-  database: <DatabaseIcon />,
-  kubernetes: <HexIcon />,
-  kubeflow: <NotebookIcon />,
-  models: <BoxIcon />,
-  litellm: <LayersIcon />,
-  observability: <ChartIcon />,
-};
 
 const GROUPS: { id: SystemInfo["group"]; title: string; text: string }[] = [
   { id: "core", title: "Core", text: "Catalyx itself: every request passes through these." },
@@ -50,6 +23,27 @@ const SKELETON_ROWS: Record<SystemInfo["group"], number> = { core: 4, addon: 5 }
 
 const TONES: Record<SystemState, Tone> = { ok: "ok", down: "bad", off: "idle" };
 
+// How the page holds up as add-ons arrive. Under these sizes it is the plain page of nine systems.
+/** From this many systems the page gets its search box, its state filter and groups that fold. */
+const LONG = LIST.search;
+/** A group this long keeps what is not installed or not checked behind one line. */
+const FOLD_OFF_FROM = LIST.search;
+/** Up to this many add-ons are named beside the request's way; beyond it, the ones down and a count. */
+const BESIDE_MAX = 6;
+/** Up to this many systems are named in the summary strip; beyond it, the ones down and a count. */
+const STRIP_MAX = 10;
+
+type StateFilter = "all" | "down" | "ok" | "off";
+const STATE_FILTERS: ListFilter<SystemInfo, StateFilter>[] = [
+  { value: "all", label: "All", test: () => true, testId: "systems-filter-all" },
+  { value: "down", label: "Down", test: (s) => s.state === "down", warn: true, hideEmpty: true, testId: "systems-filter-down" },
+  { value: "ok", label: "Working", test: (s) => s.state === "ok", testId: "systems-filter-ok" },
+  { value: "off", label: "Not checked", test: (s) => s.state === "off", hideEmpty: true, testId: "systems-filter-off" },
+];
+/** In every group: what is down first, then what works, then what is not installed or not checked. */
+const STATE_RANK: Record<SystemState, number> = { down: 0, ok: 1, off: 2 };
+const PROBLEMS_FIRST = by.num<SystemInfo>((s) => STATE_RANK[s.state] ?? 1);
+
 /** The state in words. `off` covers two cases; the API's summary says which. */
 function stateLabel(s: Pick<SystemInfo, "state" | "summary">): string {
   if (s.state === "ok") return "Working";
@@ -57,6 +51,12 @@ function stateLabel(s: Pick<SystemInfo, "state" | "summary">): string {
   if (/^not (part of|installed)/i.test(s.summary)) return "Not installed";
   if (/^not checked/i.test(s.summary)) return "Not checked";
   return "Off";
+}
+
+/** Up to four names in a sentence, then "and N more". */
+function names(list: SystemInfo[]): string {
+  const first = list.slice(0, 4).map((s) => s.name);
+  return list.length > 4 ? `${first.join(", ")} and ${list.length - 4} more` : first.join(", ");
 }
 
 function plural(n: number, one: string): string {
@@ -172,6 +172,23 @@ export function Systems({ user, isAdmin, cfg, testId }: { user: User; isAdmin: b
 
   const systems = data?.systems ?? [];
   const failed = failure !== null ? failureText(failure) : null;
+  const list = useList<SystemInfo, StateFilter, never>(data?.systems, {
+    key: (s) => s.id,
+    text: (s) => [s.name, s.id, s.purpose, s.summary, stateLabel(s)],
+    filters: STATE_FILTERS,
+    order: PROBLEMS_FIRST,
+    page: 0,
+  });
+  const long = systems.length >= LONG;
+  // Groups the reader folded away, and groups whose not-installed rows they asked to see.
+  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const [offShown, setOffShown] = useState<Set<string>>(new Set());
+  const flip = (set: (f: (s: Set<string>) => Set<string>) => void, id: string) =>
+    set((s) => {
+      const next = new Set(s);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
   return (
     <section className="stack sys-page" data-testid={testId ?? "system-status"} aria-busy={busy}>
@@ -222,9 +239,17 @@ export function Systems({ user, isAdmin, cfg, testId }: { user: User; isAdmin: b
         <>
           <Overall systems={data ? systems : null} environment={cfg.environment} />
           <Flow systems={systems} />
+          {long && <ListBar list={list} search="Find a system" searchTestId="systems-search" filterLabel="State" />}
+          <NoMatches list={list} noun="systems" />
           {GROUPS.map((g) => {
-            const rows = systems.filter((s) => s.group === g.id);
+            const all = systems.filter((s) => s.group === g.id);
+            const rows = list.rows.filter((s) => s.group === g.id);
             if (data && rows.length === 0) return null;
+            const n = count(all);
+            const isFolded = long && folded.has(g.id) && !list.narrowed;
+            // In a long group the rows nobody can act on wait behind one line, unless they were asked for.
+            const off = all.length >= FOLD_OFF_FROM && !list.narrowed && !offShown.has(g.id) ? rows.filter((s) => s.state === "off") : [];
+            const shown = off.length > 1 ? rows.filter((s) => s.state !== "off") : rows;
             return (
               <section className="section" key={g.id} data-testid={`systems-${g.id}`}>
                 <div className="section-head">
@@ -232,12 +257,61 @@ export function Systems({ user, isAdmin, cfg, testId }: { user: User; isAdmin: b
                     <h2 className="section-title">{g.title}</h2>
                     <p>{g.text}</p>
                   </div>
+                  {data && (
+                    <div className="sys-group-sum" data-testid={`systems-${g.id}-counts`}>
+                      {n.down > 0 && (
+                        <span className="sys-sum-down">
+                          <i className="sys-pip sys-pip-down" />
+                          {n.down} down
+                        </span>
+                      )}
+                      {n.ok > 0 && (
+                        <span>
+                          <i className="sys-pip sys-pip-ok" />
+                          {n.down + n.off === 0 ? `all ${n.ok}` : n.ok} working
+                        </span>
+                      )}
+                      {n.off > 0 && (
+                        <span>
+                          <i className="sys-pip sys-pip-off" />
+                          {n.off} not checked
+                        </span>
+                      )}
+                      {long && !list.narrowed && (
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-sm sys-fold"
+                          aria-expanded={!isFolded}
+                          aria-controls={`systems-${g.id}-list`}
+                          aria-label={`${g.title}: ${isFolded ? "show" : "hide"} the list`}
+                          data-testid={`systems-${g.id}-fold`}
+                          onClick={() => flip(setFolded, g.id)}
+                        >
+                          <ChevronIcon />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <ul className="sys-list">
-                  {data
-                    ? rows.map((s) => <Row key={s.id} s={s} admin={isAdmin} open={open.has(s.id)} onToggle={() => toggle(s.id)} />)
-                    : Array.from({ length: SKELETON_ROWS[g.id] }, (_, i) => <SkeletonRow key={i} />)}
-                </ul>
+                {!isFolded && (
+                  <ul className="sys-list" id={`systems-${g.id}-list`}>
+                    {data
+                      ? shown.map((s) => <Row key={s.id} s={s} admin={isAdmin} open={open.has(s.id)} onToggle={() => toggle(s.id)} />)
+                      : Array.from({ length: SKELETON_ROWS[g.id] }, (_, i) => <SkeletonRow key={i} />)}
+                    {shown.length < rows.length && (
+                      <li className="sys-row sys-row-more">
+                        <button type="button" className="sys-more" data-testid={`systems-${g.id}-off`} onClick={() => flip(setOffShown, g.id)}>
+                          <i className="sys-pip sys-pip-off" />
+                          <span className="min0">
+                            <b>{off.length} not installed or not checked</b>
+                            <span className="sys-more-names">{off.map((s) => s.name).join(", ")}</span>
+                          </span>
+                          <span className="sys-more-show">Show</span>
+                        </button>
+                      </li>
+                    )}
+                  </ul>
+                )}
               </section>
             );
           })}
@@ -282,6 +356,7 @@ function Overall({ systems, environment }: { systems: SystemInfo[] | null; envir
       <div className="min0 sys-overall-text">
         <b data-testid="systems-headline">{title}</b>
         <span className="sys-counts" data-testid="systems-counts">
+          {n.down > 1 && <b className="sys-down-names">{names(systems.filter((s) => s.state === "down"))} · </b>}
           {n.ok} working
           {n.down > 0 && <> · {n.down} down</>}
           {n.off > 0 && <> · {n.off} not installed or not checked</>}
@@ -301,7 +376,7 @@ function Row({ s, admin, open, onToggle }: { s: SystemInfo; admin: boolean; open
   const more = admin && (s.details.length > 0 || s.url !== null);
   const main = (
     <>
-      <span className="kind-icon">{ICONS[s.id] ?? <BoxIcon />}</span>
+      <span className="kind-icon"><SystemLogo id={s.id} /></span>
       <span className="sys-name">
         <b>{s.name}</b>
         <small>{s.purpose}</small>
@@ -405,11 +480,16 @@ const STAGES: { title: string; stops: Stop[] }[] = [
 function Flow({ systems }: { systems: SystemInfo[] }) {
   const by = new Map(systems.map((s) => [s.id, s]));
   const beside = systems.filter((s) => s.group === "addon");
+  // Many add-ons: name the ones that are down, count the rest (the list below has them all).
+  const many = beside.length > BESIDE_MAX;
+  const named = many ? beside.filter((s) => s.state === "down") : beside;
+  const rest = count(many ? beside : []);
   const stop = (st: Stop) => {
     const s = st.id ? by.get(st.id) : undefined;
     return (
       <span key={st.label} className={`sys-stop${st.id ? "" : " sys-stop-plain"}`} title={s ? `${s.name}: ${stateLabel(s)}` : undefined}>
         {st.id && <i className={`sys-pip sys-pip-${s?.state ?? "none"}`} />}
+        {st.id && <SystemLogo id={st.id} size={13} />}
         {st.label}
         {st.hint && <code>{st.hint}</code>}
       </span>
@@ -431,7 +511,26 @@ function Flow({ systems }: { systems: SystemInfo[] }) {
       <div className="sys-stage sys-stage-beside">
         <h4>Beside</h4>
         <div className="sys-stops">
-          {beside.length > 0
+          {many && (
+            <>
+              {named.map((s) => stop({ label: s.name, id: s.id }))}
+              {rest.ok > 0 && (
+                <span className="sys-stop sys-stop-sum">
+                  <i className="sys-pip sys-pip-ok" />
+                  {rest.ok} working
+                </span>
+              )}
+              {rest.off > 0 && (
+                <span className="sys-stop sys-stop-sum">
+                  <i className="sys-pip sys-pip-off" />
+                  {rest.off} not installed or not checked
+                </span>
+              )}
+            </>
+          )}
+          {many
+            ? null
+            : beside.length > 0
             ? beside.map((s) => stop({ label: s.name, id: s.id }))
             : ["Kubernetes", "Kubeflow", "Model serving", "LiteLLM", "Observability"].map((label) => (
                 <span key={label} className="sys-stop">
@@ -451,7 +550,7 @@ function Flow({ systems }: { systems: SystemInfo[] }) {
 const PLANNED: { id: string; icon: ReactNode; name: string; purpose: string; open: string }[] = [
   {
     id: "git",
-    icon: <GitBranchIcon />,
+    icon: <GitLogo />,
     name: "Git server",
     purpose: "Every change from chat becomes a pull request",
     open: "Which Git server the company uses",
@@ -507,6 +606,9 @@ export function SystemsSummary({ user, onOpen }: { user: User; onOpen?: () => vo
   const { data, failure } = useSystems(user);
   const systems = data?.systems ?? [];
   const n = count(systems);
+  // Many systems: the ones down by name, the rest as counts.
+  const many = systems.length > STRIP_MAX;
+  const named = many ? systems.filter((s) => s.state === "down") : systems;
   const body = (
     <>
       <span className="sys-strip-head">
@@ -529,12 +631,24 @@ export function SystemsSummary({ user, onOpen }: { user: User; onOpen?: () => vo
         )}
       </span>
       <span className="sys-strip-items">
-        {systems.map((s) => (
+        {named.map((s) => (
           <span key={s.id} className={`sys-strip-item sys-strip-${s.state}`} title={`${stateLabel(s)}: ${s.summary}`} data-testid={`summary-${s.id}`} data-state={s.state}>
             <i className={`sys-pip sys-pip-${s.state}`} />
             {s.name}
           </span>
         ))}
+        {many && n.ok > 0 && (
+          <span className="sys-strip-item" data-testid="summary-working">
+            <i className="sys-pip sys-pip-ok" />
+            {n.ok} working
+          </span>
+        )}
+        {many && n.off > 0 && (
+          <span className="sys-strip-item sys-strip-off" data-testid="summary-off">
+            <i className="sys-pip sys-pip-off" />
+            {n.off} not installed or not checked
+          </span>
+        )}
       </span>
       {onOpen && (
         <span className="sys-strip-more">

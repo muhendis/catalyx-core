@@ -46,8 +46,7 @@
 .cw-tab-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; font-size: var(--text-2xs); font-weight: var(--weight-semibold); color: var(--muted); background: var(--surface-2); border-radius: var(--radius-full); font-variant-numeric: tabular-nums; box-shadow: inset 0 0 0 1px var(--border); }
 .cw-tab-count-waits { color: var(--busy); background: var(--busy-soft); box-shadow: none; }
 
-/* above a table: the filter box, a quiet line that says what the list is, the outcome of an action */
-.cw-search { width: 290px; max-width: 100%; }
+/* above a table: a quiet line that says what the list is, the outcome of an action */
 .cw-lead { font-size: var(--text-sm); color: var(--muted); }
 .cw-lead b { color: var(--text); font-variant-numeric: tabular-nums; }
 .toolbar > .cw-lead { flex: 1 1 240px; min-width: 0; }
@@ -60,27 +59,29 @@
 .toolbar .tag svg { margin-right: 4px; }
 .toolbar .choice { background: none; }
 
-/* a form opened on demand above its list */
-.cw-panel { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow); }
-.cw-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding: 10px 8px 0 14px; }
-.cw-panel-head h3 { font-size: var(--text-md); line-height: 28px; }
-.cw-panel-head p { font-size: var(--text-sm); color: var(--muted); max-width: 80ch; }
-.cw-panel-body { padding: var(--space-3) 14px 14px; }
+/* forms in a FormPanel */
 .cw-form-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 /* the limits of a plan or an exception, in groups */
 .cw-limits { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: var(--space-2) var(--space-3); align-items: start; padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .cw-limits h4 { padding-top: 2px; line-height: 1.4; }
 .cw-limits-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); }
-.cw-limit-tags { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.cw-limit-tags .tag { gap: 5px; }
-.cw-limit-tags .tag b { color: var(--text); }
 
 /* tables */
 .cw-tbl td small code { font-size: 0.95em; }
 .cw-num { text-align: right; width: 1%; }
 .cw-tbl .row b { white-space: nowrap; }
-.cw-state { min-width: 132px; max-width: 280px; }
-.cw-state small { margin-top: 2px; }
+.cw-state { min-width: 132px; }
+.cw-state-line { display: flex; align-items: center; gap: var(--space-2); }
+.cw-state > small { margin-top: 2px; max-width: 12rem; }
+.cw-ws .cell-main .min0 { max-width: clamp(10rem, 19vw, 20rem); }
+.cw-nb .cell-main .min0 { max-width: var(--clip-w); }
+.cw-plan .row { max-width: var(--clip-w); }
+.cw-reason .clip { min-width: 12rem; max-width: clamp(12rem, 26vw, 28rem); }
+.cw-limit-tag { gap: 5px; }
+.cw-limit-tag b { color: var(--text); }
+.cw-who { height: var(--control); max-width: 13rem; font-size: var(--text-sm); }
+/* a workspace's notebooks, opened: a few at a time */
+.cw-detail-nbs { max-height: 15.5rem; overflow-y: auto; scrollbar-width: thin; }
 .cw-toggle svg { transition: transform var(--ease); }
 .cw-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .tbl tbody tr.cw-row-on td { background: var(--accent-soft); }
@@ -111,6 +112,11 @@
 .cw-del-head p code { font-size: 0.92em; white-space: normal; overflow-wrap: anywhere; }
 .cw-del-body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) 14px 14px; }
 .cw-del:not(.cw-del-open) .cw-del-head h3 { color: var(--muted); }
+/* in a long list a request is one line until it is opened */
+.cw-del-folded .cw-del-head { border-bottom: none; padding-block: 7px; }
+.cw-del-folded .cw-del-head h3 { font-size: var(--text-base); }
+.cw-del-head .cw-toggle { flex: none; }
+.stack > .cw-del-folded + .cw-del-folded { margin-top: calc(-1 * var(--space-2)); }
 .cw-effects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .cw-effect { padding: 10px var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
 .cw-effect h4 { margin-bottom: 6px; }
@@ -185,7 +191,6 @@
   .cw-audit-detail { max-width: none; min-width: 240px; }
 }
 @media (max-width: 600px) {
-  .cw-search { width: 100%; }
   .cw-form-4 { grid-template-columns: minmax(0, 1fr); }
   .cw-limits-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ov-item { flex-wrap: wrap; }

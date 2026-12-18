@@ -12,6 +12,9 @@ import { Card, KeyValue, PageHead, ResultView, Skeleton, Status, type Tone } fro
 /** Where a row of the overview leads; App.tsx turns it into a change of screen. */
 export type OverviewTarget = "deletions" | "systems";
 
+/** Up to this many systems that are down get a row each in "Needs your attention". */
+const DOWN_ROWS = 2;
+
 interface Item {
   key: string;
   tone: Tone;
@@ -65,7 +68,13 @@ export function AdminPanel({ user, cfg, onOpen }: { user: User; cfg: RuntimeConf
   const items: Item[] = [];
   if (result && !body) items.push({ key: "status", tone: "bad", title: "The API did not answer with the status", text: errorText(result) });
   if (down) {
-    for (const d of down) items.push({ key: `system-${d.id}`, tone: "bad", title: `${d.name} is down`, text: d.summary, target: "systems", action: "Systems" });
+    // A few are a row each; many are one row that names them (the Systems page has the rest).
+    if (down.length <= DOWN_ROWS) {
+      for (const d of down) items.push({ key: `system-${d.id}`, tone: "bad", title: `${d.name} is down`, text: d.summary, target: "systems", action: "Systems" });
+    } else {
+      const first = down.slice(0, 5).map((d) => d.name).join(", ");
+      items.push({ key: "systems-down", tone: "bad", title: `${down.length} systems are down`, text: down.length > 5 ? `${first} and ${down.length - 5} more` : first, target: "systems", action: "Systems" });
+    }
   } else {
     // Without the systems' answer, what the status itself says about the core.
     if (body && body.core.api !== "ok") items.push({ key: "api", tone: "bad", title: "The core API is not healthy", text: body.core.api, target: "systems", action: "Systems" });

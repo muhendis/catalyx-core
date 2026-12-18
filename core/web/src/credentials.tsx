@@ -4,8 +4,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import { callApi, errorText, sendApi, type Credential, type GatewayService, type Issued, type TryClient } from "./api";
-import { CheckIcon, CloseIcon, CopyIcon, KeyIcon, PlayIcon, PlusIcon, RefreshIcon } from "./icons";
-import { EmptyState, PageHead, Segmented, StateDot, Tag, Toolbar, type Tone } from "./ui";
+import { CheckIcon, CopyIcon, KeyIcon, PlayIcon, PlusIcon, RefreshIcon } from "./icons";
+import { EmptyState, FormPanel, ListBar, ListFoot, NoMatches, Overflow, PageHead, SortTh, StateDot, Tag, by, daysAway, useList, type ListFilter, type Tone } from "./ui";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : "—");
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
@@ -68,7 +68,30 @@ function SecretRow(props: { label: string; value: string; testId: string; strong
   );
 }
 
-type Filter = "all" | "active" | "ended";
+type Filter = "all" | "active" | "soon" | "ended";
+type Sort = "name" | "limit" | "ends" | "used" | "status" | "owner";
+
+/** An active token that ends within 14 days: its owner has to make a new one, or the program stops. */
+const endsSoon = (c: Credential) => c.status === "active" && daysAway(c.expiresAt) !== null;
+
+/** Ended tokens stay behind a filter once the list is long; the first filter is the widest. */
+const FILTERS: ListFilter<Credential, Filter>[] = [
+  { value: "all", label: "All", test: () => true, testId: "token-filter-all" },
+  { value: "active", label: "Active", test: (c) => c.status === "active", testId: "token-filter-active" },
+  { value: "soon", label: "Ending soon", test: endsSoon, warn: true, hideEmpty: true, testId: "token-filter-soon" },
+  { value: "ended", label: "Ended", test: (c) => c.status !== "active", testId: "token-filter-ended" },
+];
+const STATUS_ORDER: Record<Credential["status"], number> = { active: 0, expired: 1, revoked: 2 };
+const SORTS: Record<Sort, (a: Credential, b: Credential) => number> = {
+  name: by.text((c) => c.name),
+  limit: by.num((c) => c.requestsPerMinute || Number.MAX_SAFE_INTEGER),
+  ends: by.date((c) => c.expiresAt),
+  used: by.date((c) => c.lastUsedAt),
+  status: by.num((c) => STATUS_ORDER[c.status]),
+  owner: by.text((c) => c.owner),
+};
+/** Newest first: a token just made is on top, and revoking one does not move it. */
+const NEWEST = by.all<Credential>(by.desc(by.date((c) => c.createdAt ?? "")), by.text((c) => c.name));
 
 export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (client: TryClient) => void }) {
   const { user, isAdmin } = props;
@@ -77,7 +100,14 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [making, setMaking] = useState(false);
-  const [filter, setFilter] = useState<Filter>("all");
+  const rows = useList<Credential, Filter, Sort>(list, {
+    key: (c) => c.name,
+    text: (c) => [c.name, c.clientId, c.description, c.owner, c.status, ...c.services],
+    filters: FILTERS,
+    initial: "active",
+    order: NEWEST,
+    sorts: SORTS,
+  });
   const [form, setForm] = useState(EMPTY);
   const [formError, setFormError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -134,7 +164,9 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
         setCreated(r.body as Issued);
         setForm(EMPTY);
         setMaking(false);
-        setFilter("all");
+        // Back to the first view, where the new token is on top; it stays on screen whatever comes next.
+        rows.reset();
+        rows.keep((r.body as Issued).credential.name);
         await load();
       } else {
         setFormError(errorText(r));
@@ -150,6 +182,8 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
     const r = await sendApi("POST", `/api/credentials/${encodeURIComponent(c.name)}/revoke`, user.access_token);
     if (r.status !== 200) setActionError(errorText(r));
     if (created?.credential.name === c.name) setCreated(null);
+    // The row stays where it is, now revoked, though the filter shows active tokens.
+    rows.keep(c.name);
     await load();
   };
   const renew = async (c: Credential) => {
@@ -177,8 +211,6 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
       ].join("\n")
     : "";
 
-  const active = list?.filter((c) => c.status === "active").length ?? 0;
-  const shown = list?.filter((c) => filter === "all" || (filter === "active") === (c.status === "active")) ?? [];
   const columns = isAdmin ? 8 : 7;
 
   return (
@@ -270,19 +302,7 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
       )}
 
       {making && (
-        <div
-          className="inline-panel"
-          id="token-new-panel"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setMaking(false);
-          }}
-        >
-          <div className="inline-panel-head">
-            <h3>New access token</h3>
-            <button type="button" className="icon-btn icon-btn-sm" aria-label="Close the new access token form" onClick={() => setMaking(false)}>
-              <CloseIcon />
-            </button>
-          </div>
+        <FormPanel title="New access token" id="token-new-panel" closeLabel="Close the new access token form" onClose={() => setMaking(false)}>
           <form className="form-grid" onSubmit={submit} data-testid="token-form">
             <label className="field">
               Name
@@ -367,28 +387,13 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
               )}
             </div>
           </form>
-        </div>
+        </FormPanel>
       )}
 
       <section className="section">
-        <Toolbar
-          end={
-            list && list.length > 0 ? (
-              <Segmented<Filter>
-                label="Status"
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  { value: "all", label: "All", count: list.length, testId: "token-filter-all" },
-                  { value: "active", label: "Active", count: active, testId: "token-filter-active" },
-                  { value: "ended", label: "Ended", count: list.length - active, testId: "token-filter-ended" },
-                ]}
-              />
-            ) : undefined
-          }
-        >
+        <ListBar list={rows} search={isAdmin ? "Find a token, app or owner" : "Find a token or app"} searchTestId="token-search" filterLabel="Status">
           <h2 className="section-title">{isAdmin ? "All access tokens" : "Your access tokens"}</h2>
-        </Toolbar>
+        </ListBar>
         {error && <p className="error">{error}</p>}
         {actionError && (
           <p className="error" role="alert" data-testid="token-action-error">
@@ -396,17 +401,17 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
           </p>
         )}
         {list && (
-          <div className="tbl-wrap">
-            <table className="tbl tbl-cards tbl-tokens">
+          <div className="tbl-wrap tbl-scroll">
+            <table className={`tbl tbl-cards tbl-tokens${isAdmin ? " tbl-tokens-all" : ""}`}>
               <thead>
                 <tr>
-                  <th>Token</th>
+                  <SortTh list={rows} by="name">Token</SortTh>
                   <th>Apps</th>
-                  <th>Limit</th>
-                  <th>Ends</th>
-                  <th>Last used</th>
-                  <th>Status</th>
-                  {isAdmin && <th>Owner</th>}
+                  <SortTh list={rows} by="limit">Limit</SortTh>
+                  <SortTh list={rows} by="ends">Ends</SortTh>
+                  <SortTh list={rows} by="used">Last used</SortTh>
+                  <SortTh list={rows} by="status">Status</SortTh>
+                  {isAdmin && <SortTh list={rows} by="owner">Owner</SortTh>}
                   <th className="cell-action">
                     <span className="sr-only">Actions</span>
                   </th>
@@ -434,77 +439,81 @@ export function AccessTokens(props: { user: User; isAdmin: boolean; onTry: (clie
                     </td>
                   </tr>
                 )}
-                {list.length > 0 && shown.length === 0 && (
-                  <tr>
-                    <td colSpan={columns} className="tbl-empty muted">
-                      No {filter === "active" ? "active" : "expired or revoked"} access tokens.
-                    </td>
-                  </tr>
-                )}
-                {shown.map((c) => (
-                  <tr key={c.name} data-testid={`token-row-${c.name}`} className={c.status === "active" ? undefined : "row-ended"}>
-                    <td className="c-name">
-                      <div className="min0 token-name">
-                        <b>{c.name}</b>
-                        <span className="token-sub">
-                          <small className="mono-name" data-testid={`token-client-${c.name}`}>
-                            {c.clientId}
-                          </small>
-                          {c.description && <small className="token-what">{c.description}</small>}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="c-meta" data-label="Apps">
-                      <div className="tag-list">
-                        {c.services.map((s) => (
-                          <Tag key={s}>{s}</Tag>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="c-meta num" data-label="Limit" data-testid={`token-limit-${c.name}`}>
-                      {limit(c.requestsPerMinute)}
-                    </td>
-                    <td className="c-meta nowrap" data-label="Ends" title={c.expiresAt ? when(c.expiresAt) : undefined}>
-                      {c.expiresAt ? day(c.expiresAt) : <span className="warn-text">Never</span>}
-                    </td>
-                    <td className="c-meta nowrap" data-label="Last used">
-                      {c.lastUsedAt ? when(c.lastUsedAt) : <span className="subtle">Never used</span>}
-                    </td>
-                    <td className="c-status">
-                      <span data-testid={`token-status-${c.name}`}>
-                        <StateDot tone={TONE[c.status]}>{LABEL[c.status]}</StateDot>
-                      </span>
-                      {c.revokedReason && <small className="block">{c.revokedReason}</small>}
-                    </td>
-                    {isAdmin && (
-                      <td className="c-meta nowrap" data-label="Owner">
-                        {c.owner}
+                <NoMatches list={rows} noun="access tokens" colSpan={columns} />
+                {rows.rows.map((c) => {
+                  const soon = c.status === "active" ? daysAway(c.expiresAt) : null;
+                  return (
+                    <tr key={c.name} data-testid={`token-row-${c.name}`} className={c.status === "active" ? undefined : "row-ended"}>
+                      <td className="c-name">
+                        <div className="token-name">
+                          <b className="clip" title={c.name}>
+                            {c.name}
+                          </b>
+                          <span className="token-sub clip" title={c.description ?? undefined}>
+                            <small className="mono-name" data-testid={`token-client-${c.name}`}>
+                              {c.clientId}
+                            </small>
+                            {c.description && <small className="token-what">{c.description}</small>}
+                          </span>
+                        </div>
                       </td>
-                    )}
-                    <td className="c-actions cell-action">
-                      <div className="row-actions">
-                        {c.status === "active" ? (
-                          <>
-                            <button className="btn btn-ghost btn-sm" data-testid={`token-secret-${c.name}`} onClick={() => renew(c)}>
-                              New secret
+                      <td className="c-meta" data-label="Apps">
+                        <Overflow items={c.services.map((s) => ({ key: s, text: s, node: <span title={s}><Tag>{s}</Tag></span> }))} max={isAdmin ? 1 : 2} />
+                      </td>
+                      <td className="c-meta num" data-label="Limit" data-testid={`token-limit-${c.name}`}>
+                        {limit(c.requestsPerMinute)}
+                      </td>
+                      <td className="c-meta nowrap" data-label="Ends" title={c.expiresAt ? when(c.expiresAt) : undefined}>
+                        {!c.expiresAt ? <span className="warn-text">Never</span> : soon ? <span className="soon">{soon.text}</span> : day(c.expiresAt)}
+                      </td>
+                      <td className="c-meta nowrap" data-label="Last used" title={c.lastUsedAt ? when(c.lastUsedAt) : undefined}>
+                        {c.lastUsedAt ? (daysAway(c.lastUsedAt, 6)?.text ?? day(c.lastUsedAt)) : <span className="subtle">Never used</span>}
+                      </td>
+                      <td className="c-status">
+                        <div className="token-status">
+                          <span data-testid={`token-status-${c.name}`}>
+                            <StateDot tone={TONE[c.status]}>{LABEL[c.status]}</StateDot>
+                          </span>
+                          {c.revokedReason && (
+                            <small className="clip" title={c.revokedReason}>
+                              {c.revokedReason}
+                            </small>
+                          )}
+                        </div>
+                      </td>
+                      {isAdmin && (
+                        <td className="c-meta" data-label="Owner">
+                          <span className="clip token-owner" title={c.owner ?? undefined}>
+                            {c.owner}
+                          </span>
+                        </td>
+                      )}
+                      <td className="c-actions cell-action">
+                        <div className="row-actions">
+                          {c.status === "active" ? (
+                            <>
+                              <button className="btn btn-ghost btn-sm" data-testid={`token-secret-${c.name}`} onClick={() => renew(c)}>
+                                New secret
+                              </button>
+                              <button className="btn btn-quiet btn-sm danger" data-testid={`token-revoke-${c.name}`} onClick={() => revoke(c)}>
+                                Revoke
+                              </button>
+                            </>
+                          ) : (
+                            <button className="btn btn-quiet btn-sm" data-testid={`token-delete-${c.name}`} onClick={() => remove(c)}>
+                              Delete
                             </button>
-                            <button className="btn btn-quiet btn-sm danger" data-testid={`token-revoke-${c.name}`} onClick={() => revoke(c)}>
-                              Revoke
-                            </button>
-                          </>
-                        ) : (
-                          <button className="btn btn-quiet btn-sm" data-testid={`token-delete-${c.name}`} onClick={() => remove(c)}>
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
+        <ListFoot list={rows} noun="access tokens" />
         <p className="muted small table-note">
           The program gets a 5-minute token from Keycloak with its client ID and secret; the secret is shown once. A token works
           until its end date or until you revoke it, and stops on its own if you lose access to an app.

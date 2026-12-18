@@ -4,8 +4,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { User } from "oidc-client-ts";
 import { sendApi, type WsDeletion } from "../api";
-import { AlertIcon, CheckIcon, DatabaseIcon, ShieldIcon, UsersIcon } from "../icons";
-import { EmptyState, StatePill, Toolbar } from "../ui";
+import { AlertIcon, CheckIcon, ChevronIcon, DatabaseIcon, ShieldIcon, UsersIcon } from "../icons";
+import { EmptyState, ListBar, ListFoot, NoMatches, StatePill, by, useList, type ListFilter } from "../ui";
 import { when } from "../workspaces";
 import { LoadError, useLoad, useOutcome } from "./shared";
 
@@ -24,6 +24,22 @@ const DECIDED: Record<WsDeletion["state"], ReactNode> = {
   cancelled: <StatePill tone="ok">Cancelled: back in use</StatePill>,
 };
 
+/** Up to this many requests are shown open; more are one line each, opened to review. */
+const OPEN_ALL = 3;
+
+type Filter = "all" | "waiting" | "second" | "decided";
+const FILTERS: ListFilter<WsDeletion, Filter>[] = [
+  { value: "all", label: "All", test: () => true },
+  { value: "waiting", label: "Waiting", test: (d) => d.state === "pending" && !d.firstApprover },
+  { value: "second", label: "Needs a second admin", test: (d) => d.state === "pending" && !!d.firstApprover, hideEmpty: true },
+  { value: "decided", label: "Decided", test: (d) => d.state !== "pending", hideEmpty: true },
+];
+/** The open ones first, the one that has waited longest on top; then the decided, the latest first. */
+const ORDER = by.all<WsDeletion>(
+  by.num((d) => (d.state === "pending" ? 0 : d.state === "approved" ? 1 : 2)),
+  (a, b) => (a.state === "pending" && b.state === "pending" ? by.date<WsDeletion>((d) => d.requestedAt)(a, b) : by.date<WsDeletion>((d) => d.decidedAt ?? d.requestedAt)(b, a)),
+);
+
 /** How long a request has waited, in words. */
 function waited(iso: string): string {
   const hours = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 3_600_000));
@@ -38,8 +54,20 @@ export function Deletions({ user, onChanged }: { user: User; onChanged: () => vo
   const [deciding, setDeciding] = useState<{ id: number; approve: boolean } | null>(null);
   const [form, setForm] = useState({ confirm: "", reason: "" });
   const o = useOutcome();
+  const rows = useList<WsDeletion, Filter, never>(data?.deletions, {
+    key: (d) => String(d.id),
+    text: (d) => [d.workspace, d.personName, d.namespace, d.requestedBy, WHY[d.reason] ?? d.reason, d.note, d.decidedBy],
+    filters: FILTERS,
+    order: ORDER,
+  });
+  // A few requests are shown in full; in a long list each is one line until it is opened.
+  const [opened, setOpened] = useState<Record<number, boolean>>({});
+  const few = (data?.deletions.length ?? 0) <= OPEN_ALL;
+  const isOpen = (id: number) => opened[id] ?? few;
 
   const start = (id: number, approve: boolean) => {
+    setOpened((x) => ({ ...x, [id]: true }));
+    rows.keep(String(id));
     setDeciding({ id, approve });
     setForm({ confirm: "", reason: "" });
   };
@@ -62,7 +90,11 @@ export function Deletions({ user, onChanged }: { user: User; onChanged: () => vo
 
   return (
     <div className="stack" data-testid="wsa-deletions">
-      <Toolbar
+      <ListBar
+        list={rows}
+        search="Find a workspace or person"
+        searchTestId="wsa-deletions-search"
+        filterLabel="Requests"
         end={
           <label className="choice">
             <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} data-testid="wsa-deletions-all" />
@@ -85,7 +117,7 @@ export function Deletions({ user, onChanged }: { user: User; onChanged: () => vo
             Four eyes: two admins approve each deletion
           </span>
         )}
-      </Toolbar>
+      </ListBar>
       {o.view}
       <LoadError error={error} />
       {data?.deletions.length === 0 && (
@@ -93,25 +125,51 @@ export function Deletions({ user, onChanged }: { user: User; onChanged: () => vo
           A workspace or a home volume comes here when its person leaves or its team is archived. Its data is kept until an admin decides.
         </EmptyState>
       )}
-      {data?.deletions.map((d) => {
+      <NoMatches list={rows} noun="requests" />
+      {rows.rows.map((d) => {
         const open = d.state === "pending";
+        const shown = isOpen(d.id);
         const mine = deciding?.id === d.id ? deciding : null;
         const what = d.kind === "workspace" ? `Workspace ${d.workspace}` : `${d.personName}'s home volume in ${d.workspace}`;
         const typed = form.confirm.trim() === d.workspace;
         const ready = form.reason.trim() !== "" && (!mine?.approve || typed);
         return (
-          <article className={`cw-del${open ? " cw-del-open" : ""}`} key={d.id} data-testid={`deletion-${d.id}`}>
+          <article className={`cw-del${open ? " cw-del-open" : ""}${shown ? "" : " cw-del-folded"}`} key={d.id} data-testid={`deletion-${d.id}`}>
             <header className="cw-del-head">
               <span className="kind-icon">{d.kind === "workspace" ? <UsersIcon /> : <DatabaseIcon />}</span>
               <div className="min0">
                 <h3>{what}</h3>
                 <p className="muted small">
-                  {open ? `Has waited ${waited(d.requestedAt)}` : `Asked ${when(d.requestedAt)}`} · <code>{d.namespace}</code>
+                  {open ? `Has waited ${waited(d.requestedAt)}` : `Asked ${when(d.requestedAt)}`}
+                  {shown ? (
+                    <>
+                      {" "}
+                      · <code>{d.namespace}</code>
+                    </>
+                  ) : (
+                    <>
+                      {" "}
+                      · {WHY[d.reason] ?? d.reason}
+                      {d.firstApprover && ` · approved by ${d.firstApprover}`}
+                    </>
+                  )}
                 </p>
               </div>
-              {DECIDED[d.state]}
+              {open && d.firstApprover ? <StatePill tone="busy">Needs a second admin</StatePill> : DECIDED[d.state]}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm cw-toggle"
+                aria-expanded={shown}
+                aria-controls={`deletion-body-${d.id}`}
+                data-testid={`deletion-open-${d.id}`}
+                onClick={() => setOpened((x) => ({ ...x, [d.id]: !shown }))}
+              >
+                {shown ? "Close" : open ? "Review" : "Details"}
+                <ChevronIcon width={13} height={13} />
+              </button>
             </header>
-            <div className="cw-del-body">
+            {shown && (
+            <div className="cw-del-body" id={`deletion-body-${d.id}`}>
               <dl className="props">
                 <dt>Why</dt>
                 <dd>
@@ -210,9 +268,11 @@ export function Deletions({ user, onChanged }: { user: User; onChanged: () => vo
                 </form>
               )}
             </div>
+            )}
           </article>
         );
       })}
+      <ListFoot list={rows} noun="requests" />
     </div>
   );
 }

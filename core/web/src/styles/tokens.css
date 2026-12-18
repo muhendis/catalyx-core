@@ -7,12 +7,12 @@
   color-scheme: light;
 
   /* --- colour: structure --- */
-  --bg: #f0eeea;            /* the page */
-  --surface: #f8f7f4;       /* cards, tables, inputs, menus */
-  --surface-2: #eceae5;     /* insets, hover, table heads */
-  --surface-3: #e3e0da;     /* pressed, selected neutral */
-  --sidebar-bg: #eae8e3;
-  --border: #dddad3;
+  --bg: #eeece7;            /* the page */
+  --surface: #fcfbf9;       /* cards, tables, inputs, menus */
+  --surface-2: #f3f1ed;     /* insets, hover, table heads */
+  --surface-3: #e7e4de;     /* pressed, selected neutral */
+  --sidebar-bg: #e8e5df;
+  --border: #dfdcd5;
   --border-strong: #c9c5bd;
   --text: #25282b;
   --muted: #5c5f62;
@@ -68,7 +68,8 @@
   --text-base: 13.5px;      /* the app's text */
   --text-md: 14.5px;        /* card and section titles */
   --text-lg: 16px;          /* dialog titles, key figures */
-  --text-xl: 19px;          /* the page title: nothing in the app is larger */
+  --text-xl: 21px;          /* the page title */
+  --text-2xl: 26px;         /* the Home greeting only */
   --leading-tight: 1.25;
   --leading: 1.5;
   --weight-normal: 400;
@@ -87,8 +88,8 @@
   --page-pad: 24px;
 
   /* --- elevation: borders first; shadows only lift what floats --- */
-  --shadow-xs: 0 1px 1px rgba(30, 32, 34, 0.03);
-  --shadow: 0 1px 2px rgba(30, 32, 34, 0.04);
+  --shadow-xs: 0 1px 1px rgba(30, 32, 34, 0.04);
+  --shadow: 0 1px 2px rgba(30, 32, 34, 0.05), 0 2px 6px -2px rgba(30, 32, 34, 0.06);
   --shadow-hover: 0 1px 2px rgba(30, 32, 34, 0.05), 0 6px 16px -6px rgba(30, 32, 34, 0.12);
   --shadow-pop: 0 1px 2px rgba(30, 32, 34, 0.06), 0 12px 32px -10px rgba(30, 32, 34, 0.22);
   --shadow-float: 0 50px 100px -30px rgba(70, 0, 0, 0.55), 0 20px 40px -20px rgba(0, 0, 0, 0.3);
@@ -100,12 +101,12 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #1b1d1f;
-  --surface: #222528;
-  --surface-2: #292c30;
+  --bg: #17191b;
+  --surface: #202326;
+  --surface-2: #282b2f;
   --surface-3: #32363a;
-  --sidebar-bg: #1e2022;
-  --border: #303438;
+  --sidebar-bg: #1b1d1f;
+  --border: #2f3337;
   --border-strong: #44484d;
   --text: #e6e4e0;
   --muted: #a7a9ab;
@@ -124,7 +125,7 @@
   --bad: #ff6b6b;
   --bad-soft: rgba(230, 0, 0, 0.16);
 
-  --code-bg: #17191b;
+  --code-bg: #121416;
   --code-text: #e2e0dc;
 
   --shadow-xs: 0 1px 1px rgba(0, 0, 0, 0.2);

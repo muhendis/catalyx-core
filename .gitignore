@@ -5,6 +5,7 @@
 core/api/target/
 core/web/node_modules/
 core/web/dist/
+core/web/tsconfig.tsbuildinfo
 core/tests/e2e/node_modules/
 core/tests/e2e/test-results/
 

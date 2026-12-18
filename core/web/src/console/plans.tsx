@@ -5,15 +5,30 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import { sendApi, type Workspace, type WsException, type WsImage, type WsLimitsPatch, type WsPlan } from "../api";
 import { PlusIcon } from "../icons";
-import { Tag, Toolbar } from "../ui";
+import { FormPanel, ListBar, ListFoot, NoMatches, Overflow, SortTh, Tag, by, daysAway, useList, type ListFilter } from "../ui";
 import { when } from "../workspaces";
-import { FormPanel, LimitFields, LoadError, limitsList, useLoad, useOutcome } from "./shared";
+import { LimitFields, LoadError, limitsList, useLoad, useOutcome } from "./shared";
+
+type PlanKind = "all" | "team" | "personal";
+const PLAN_KINDS: ListFilter<WsPlan, PlanKind>[] = [
+  { value: "all", label: "All", test: () => true },
+  { value: "team", label: "Teams", test: (p) => p.kind === "team" },
+  { value: "personal", label: "Personal", test: (p) => p.kind === "personal" },
+];
+const PLAN_ORDER = by.all<WsPlan>(by.text((p) => p.kind), by.text((p) => p.name));
 
 export function Plans({ user }: { user: User }) {
   const { data, error, load } = useLoad(user, "/api/v1/admin/plans", (b) => (b as { plans: WsPlan[] }).plans);
   const images = useLoad(user, "/api/v1/admin/images", (b) => (b as { images: WsImage[] }).images).data ?? [];
   const [edit, setEdit] = useState<{ id: number | null; name: string; kind: "personal" | "team"; limits: WsLimitsPatch } | null>(null);
   const o = useOutcome();
+  const rows = useList<WsPlan, PlanKind, "name">(data, {
+    key: (p) => String(p.id),
+    text: (p) => [p.name, p.kind === "team" ? "Teams" : "Personal"],
+    filters: PLAN_KINDS,
+    order: PLAN_ORDER,
+    sorts: { name: by.text((p) => p.name) },
+  });
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -36,7 +51,10 @@ export function Plans({ user }: { user: User }) {
 
   return (
     <div className="stack" data-testid="wsa-plans">
-      <Toolbar
+      <ListBar
+        list={rows}
+        search="Find a plan"
+        filterLabel="For"
         end={
           <button className="btn btn-primary btn-sm" type="button" aria-expanded={adding} data-testid="plan-new" onClick={startNew}>
             <PlusIcon width={14} height={14} />
@@ -44,8 +62,8 @@ export function Plans({ user }: { user: User }) {
           </button>
         }
       >
-        <span className="cw-lead">A plan sets the limits of every workspace on it; Kubernetes enforces them.</span>
-      </Toolbar>
+        {!rows.filterable && <span className="cw-lead">A plan sets the limits of every workspace on it; Kubernetes enforces them.</span>}
+      </ListBar>
       {o.view}
       <LoadError error={error} />
       {edit && (
@@ -78,7 +96,7 @@ export function Plans({ user }: { user: User }) {
         <table className="tbl cw-tbl">
           <thead>
             <tr>
-              <th>Plan</th>
+              <SortTh list={rows} by="name">Plan</SortTh>
               <th>A notebook</th>
               <th>A person</th>
               <th>In all</th>
@@ -90,11 +108,14 @@ export function Plans({ user }: { user: User }) {
             </tr>
           </thead>
           <tbody>
-            {data?.map((p) => (
+            <NoMatches list={rows} noun="plans" colSpan={7} />
+            {rows.rows.map((p) => (
               <tr key={p.id} data-testid={`plan-row-${p.id}`} className={edit?.id === p.id ? "cw-row-on" : undefined}>
-                <td>
+                <td className="cw-plan">
                   <div className="row">
-                    <b>{p.name}</b>
+                    <b className="clip" title={p.name}>
+                      {p.name}
+                    </b>
                     <Tag>{p.kind === "team" ? "Teams" : "Personal"}</Tag>
                   </div>
                 </td>
@@ -129,9 +150,22 @@ export function Plans({ user }: { user: User }) {
           </tbody>
         </table>
       </div>
+      <ListFoot list={rows} noun="plans" />
     </div>
   );
 }
+
+type ExcFilter = "all" | "soon" | "open";
+type ExcSort = "for" | "until";
+const EXC_FILTERS: ListFilter<WsException, ExcFilter>[] = [
+  { value: "all", label: "All", test: () => true },
+  { value: "soon", label: "Ending soon", test: (x) => daysAway(x.until) !== null, warn: true, hideEmpty: true },
+  { value: "open", label: "No end date", test: (x) => !x.until, hideEmpty: true },
+];
+const EXC_SORTS: Record<ExcSort, (a: WsException, b: WsException) => number> = {
+  for: by.all(by.text((x) => x.workspace), by.text((x) => x.personName ?? "")),
+  until: by.date((x) => x.until),
+};
 
 export function Exceptions({ user, onCount }: { user: User; onCount: (n: number) => void }) {
   const { data, error, load } = useLoad(user, "/api/v1/admin/exceptions", (b) => (b as { exceptions: WsException[] }).exceptions);
@@ -141,6 +175,14 @@ export function Exceptions({ user, onCount }: { user: User; onCount: (n: number)
   const [form, setForm] = useState<{ workspace: string; person: string; limits: WsLimitsPatch; reason: string; until: string }>(empty);
   const [adding, setAdding] = useState(false);
   const o = useOutcome();
+  // The ones that end soonest first: an admin renews or lets them go; those without an end date last.
+  const rows = useList<WsException, ExcFilter, ExcSort>(data, {
+    key: (x) => String(x.id),
+    text: (x) => [x.workspace, x.personName, x.reason, x.setBy, ...limitsList(x.limits).map(([label]) => label)],
+    filters: EXC_FILTERS,
+    order: EXC_SORTS.until,
+    sorts: EXC_SORTS,
+  });
   const ws = spaces.find((w) => w.name === form.workspace);
   useEffect(() => {
     if (data) onCount(data.length);
@@ -169,7 +211,10 @@ export function Exceptions({ user, onCount }: { user: User; onCount: (n: number)
 
   return (
     <div className="stack" data-testid="wsa-exceptions">
-      <Toolbar
+      <ListBar
+        list={rows}
+        search="Find a workspace, person or reason"
+        filterLabel="Exceptions"
         end={
           <button className="btn btn-primary btn-sm" type="button" aria-expanded={adding} data-testid="exception-new" onClick={() => setAdding(!adding)}>
             <PlusIcon width={14} height={14} />
@@ -177,8 +222,8 @@ export function Exceptions({ user, onCount }: { user: User; onCount: (n: number)
           </button>
         }
       >
-        <span className="cw-lead">An exception changes some limits of one workspace or one person; the rest come from the plan.</span>
-      </Toolbar>
+        {!rows.filterable && <span className="cw-lead">An exception changes some limits of one workspace or one person; the rest come from the plan.</span>}
+      </ListBar>
       {o.view}
       <LoadError error={error} />
       {adding && (
@@ -230,14 +275,14 @@ export function Exceptions({ user, onCount }: { user: User; onCount: (n: number)
           </form>
         </FormPanel>
       )}
-      <div className="tbl-wrap">
+      <div className="tbl-wrap tbl-scroll">
         <table className="tbl cw-tbl">
           <thead>
             <tr>
-              <th>For</th>
+              <SortTh list={rows} by="for">For</SortTh>
               <th>Limits</th>
               <th>Reason</th>
-              <th>Until</th>
+              <SortTh list={rows} by="until">Until</SortTh>
               <th className="cell-action">
                 <span className="sr-only">Actions</span>
               </th>
@@ -251,7 +296,10 @@ export function Exceptions({ user, onCount }: { user: User; onCount: (n: number)
                 </td>
               </tr>
             )}
-            {data?.map((x) => (
+            <NoMatches list={rows} noun="exceptions" colSpan={5} />
+            {rows.rows.map((x) => {
+              const soon = daysAway(x.until);
+              return (
               <tr key={x.id} data-testid={`exception-row-${x.id}`}>
                 <td>
                   <div className="min0">
@@ -260,29 +308,40 @@ export function Exceptions({ user, onCount }: { user: User; onCount: (n: number)
                   </div>
                 </td>
                 <td>
-                  <div className="cw-limit-tags">
-                    {limitsList(x.limits).map(([label, value]) => (
-                      <span className="tag" key={label}>
-                        {label} <b>{value}</b>
-                      </span>
-                    ))}
-                  </div>
+                  <Overflow
+                    max={2}
+                    items={limitsList(x.limits).map(([label, value]) => ({
+                      key: label,
+                      text: `${label} ${value}`,
+                      node: (
+                        <span className="tag cw-limit-tag">
+                          {label} <b>{value}</b>
+                        </span>
+                      ),
+                    }))}
+                  />
                 </td>
-                <td>
-                  {x.reason}
+                <td className="cw-reason">
+                  <span className="clip" title={x.reason}>
+                    {x.reason}
+                  </span>
                   <small className="block">by {x.setBy}</small>
                 </td>
-                <td className="nowrap">{x.until ? when(x.until) : "Until removed"}</td>
+                <td className="nowrap" title={x.until ? when(x.until) : undefined}>
+                  {!x.until ? <span className="muted">Until removed</span> : soon ? <span className="soon">{soon.days < 0 ? `ended ${soon.text}` : `ends ${soon.text}`}</span> : when(x.until)}
+                </td>
                 <td className="cell-action">
                   <button className="btn btn-quiet btn-sm danger" onClick={() => remove(x)} data-testid={`exception-delete-${x.id}`}>
                     Remove
                   </button>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
+      <ListFoot list={rows} noun="exceptions" />
     </div>
   );
 }

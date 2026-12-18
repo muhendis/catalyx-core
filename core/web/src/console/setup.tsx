@@ -4,9 +4,9 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import { callApi, errorText, sendApi, type WsAuditEntry, type WsImage, type WsSettings } from "../api";
 import { PlusIcon } from "../icons";
-import { Card, StateDot, Toolbar } from "../ui";
+import { Card, FormPanel, ListBar, ListFoot, NoMatches, StateDot, Toolbar, useList, type ListFilter } from "../ui";
 import { ToolIcon, toolName, when } from "../workspaces";
-import { FormPanel, LoadError, Search, matches, useLoad, useOutcome } from "./shared";
+import { LoadError, useLoad, useOutcome } from "./shared";
 
 export function Images({ user }: { user: User }) {
   const { data, error, load } = useLoad(user, "/api/v1/admin/images", (b) => (b as { images: WsImage[] }).images);
@@ -218,35 +218,76 @@ function detailText(detail: unknown): string {
     .join(" · ");
 }
 
+/** What an entry is about, from the first part of its action (`notebook.stop`): the filters of the log. */
+type Area = "all" | "notebook" | "member" | "workspace" | "deletion" | "limits" | "setup";
+const AREA: Record<string, Area> = { notebook: "notebook", member: "member", workspace: "workspace", deletion: "deletion", plan: "limits", exception: "limits", image: "setup", settings: "setup" };
+const area = (a: WsAuditEntry): Area => AREA[a.action.split(".")[0]] ?? "setup";
+const AREAS: ListFilter<WsAuditEntry, Area>[] = [
+  { value: "all", label: "All", test: () => true },
+  { value: "notebook", label: "Notebooks", test: (a) => area(a) === "notebook", hideEmpty: true },
+  { value: "member", label: "Members", test: (a) => area(a) === "member", hideEmpty: true },
+  { value: "workspace", label: "Workspaces", test: (a) => area(a) === "workspace", hideEmpty: true },
+  { value: "deletion", label: "Deletions", test: (a) => area(a) === "deletion", hideEmpty: true },
+  { value: "limits", label: "Plans and exceptions", test: (a) => area(a) === "limits", hideEmpty: true },
+  { value: "setup", label: "Setup", test: (a) => area(a) === "setup", hideEmpty: true },
+];
+
 export function Audit({ user }: { user: User }) {
   const [entries, setEntries] = useState<WsAuditEntry[]>([]);
   const [more, setMore] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
+  const [who, setWho] = useState("");
   const page = useCallback(
     async (before?: number) => {
-      const r = await callApi(`/api/v1/admin/audit?limit=50${before ? `&before=${before}` : ""}`, user.access_token);
-      if (r.status !== 200) return setError(errorText(r));
-      const got = (r.body as { entries: WsAuditEntry[] }).entries;
-      setEntries((e) => (before ? [...e, ...got] : got));
-      setMore(got.length === 50);
+      setBusy(true);
+      try {
+        const r = await callApi(`/api/v1/admin/audit?limit=50${before ? `&before=${before}` : ""}`, user.access_token);
+        if (r.status !== 200) return setError(errorText(r));
+        const got = (r.body as { entries: WsAuditEntry[] }).entries;
+        setEntries((e) => (before ? [...e, ...got] : got));
+        setMore(got.length === 50);
+      } finally {
+        setBusy(false);
+      }
     },
     [user],
   );
   useEffect(() => {
     page();
   }, [page]);
-  const shown = entries.filter((a) => matches(query, a.actor, a.action, a.target, JSON.stringify(a.detail)));
+  // Who and what narrow the entries loaded so far; the API pages them by 50, so the list shows all it has.
+  const people = Array.from(new Set(entries.map((a) => a.actor))).sort();
+  const byWho = who && people.includes(who) ? entries.filter((a) => a.actor === who) : entries;
+  const rows = useList<WsAuditEntry, Area, never>(byWho, {
+    key: (a) => String(a.id),
+    text: (a) => [a.actor, a.action, a.target, JSON.stringify(a.detail)],
+    filters: AREAS,
+    page: 0,
+  });
+  const narrowed = rows.narrowed || byWho !== entries;
   return (
     <div className="stack" data-testid="wsa-audit">
-      <Toolbar>
-        <Search value={query} onChange={setQuery} label="Find in the entries loaded" testId="audit-search" />
-        <span className="cw-lead">
-          {shown.length === entries.length ? `${entries.length} entries, newest first` : `${shown.length} of ${entries.length} entries loaded`}
-        </span>
-      </Toolbar>
+      <ListBar
+        list={rows}
+        search="Find in the entries loaded"
+        searchTestId="audit-search"
+        filterLabel="About"
+        end={
+          people.length >= 2 && entries.length >= 6 ? (
+            <select className="select cw-who" value={who} onChange={(e) => setWho(e.target.value)} aria-label="By" data-testid="audit-who">
+              <option value="">Everyone</option>
+              {people.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          ) : undefined
+        }
+      />
       <LoadError error={error} />
-      <div className="tbl-wrap">
+      <div className="tbl-wrap tbl-scroll">
         <table className="tbl cw-tbl cw-audit">
           <thead>
             <tr>
@@ -258,14 +299,23 @@ export function Audit({ user }: { user: User }) {
             </tr>
           </thead>
           <tbody>
-            {shown.length === 0 && (
+            {entries.length === 0 && (
               <tr>
                 <td colSpan={5} className="tbl-empty muted">
-                  {entries.length === 0 ? "Nothing yet." : "No entry matches."}
+                  Nothing yet.
                 </td>
               </tr>
             )}
-            {shown.map((a) => (
+            {entries.length > 0 && byWho.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="tbl-empty muted">
+                  No entry by {who} among those loaded.
+                </td>
+              </tr>
+            ) : (
+              <NoMatches list={rows} noun="entries" colSpan={5} />
+            )}
+            {rows.rows.map((a) => (
               <tr key={a.id}>
                 <td className="nowrap muted">{when(a.at)}</td>
                 <td className="nowrap">{a.actor}</td>
@@ -283,12 +333,21 @@ export function Audit({ user }: { user: User }) {
           </tbody>
         </table>
       </div>
-      {more && entries.length > 0 && (
-        <div className="form-actions">
-          <button className="btn btn-ghost btn-sm" onClick={() => page(entries[entries.length - 1].id)} data-testid="audit-more">
-            Older
-          </button>
-        </div>
+      {entries.length > 0 && (
+        <ListFoot list={rows} noun="entries">
+          {/* ListFoot says how many match when a filter is on; this says how far back the log is loaded. */}
+          {!rows.narrowed && (
+            <span className="list-range" role="status">
+              <b>{narrowed ? byWho.length : entries.length}</b> {narrowed ? `of ${entries.length} entries loaded` : `entries${more ? " loaded" : ""}, newest first`}
+            </span>
+          )}
+          {more && (
+            <button className="btn btn-ghost btn-sm" onClick={() => page(entries[entries.length - 1].id)} disabled={busy} data-testid="audit-more">
+              Load 50 older
+            </button>
+          )}
+          {more && narrowed && <span className="subtle">Search and filters look only in what is loaded.</span>}
+        </ListFoot>
       )}
     </div>
   );

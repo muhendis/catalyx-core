@@ -4,11 +4,17 @@ import { Fragment, useEffect, useState, type FormEvent } from "react";
 import type { User } from "oidc-client-ts";
 import { quantity, sendApi, type Workspace, type WsAuditEntry, type WsNotebook, type WsPlan, type WsQuota } from "../api";
 import { AlertIcon, ArrowRightIcon, ChevronIcon, HistoryIcon, NotebookIcon, PlusIcon, UserIcon, UsersIcon, ActivityIcon } from "../icons";
-import { Banner, Card, KeyValue, Meter, Segmented, Toolbar } from "../ui";
-import { Members, NotebookStatus, QuotaUsage, ToolIcon, WorkspaceState, notebookSize, toolName, when } from "../workspaces";
-import { FormPanel, LoadError, Search, matches, useLoad, useOutcome } from "./shared";
+import { Banner, Card, FormPanel, KeyValue, ListBar, ListFoot, Meter, NoMatches, SortTh, by, useList, type ListFilter } from "../ui";
+import { Members, NotebookStatus, QuotaUsage, ToolIcon, WorkspaceState, notebookRank, notebookSize, personName, toolName, when } from "../workspaces";
+import { LoadError, useLoad, useOutcome } from "./shared";
 
 type Kind = "all" | "team" | "personal";
+type Sort = "name" | "plan" | "state" | "people" | "fullest";
+const KINDS: ListFilter<Workspace, Kind>[] = [
+  { value: "all", label: "All", test: () => true },
+  { value: "team", label: "Teams", test: (w) => w.kind === "team" },
+  { value: "personal", label: "Personal", test: (w) => w.kind === "personal" },
+];
 
 /** The fullest part of a workspace's quota: [percent, what], or null when there is no quota yet. */
 function peak(quota: WsQuota | null | undefined): [number, string] | null {
@@ -31,14 +37,32 @@ function peak(quota: WsQuota | null | undefined): [number, string] | null {
 
 const people = (ws: Workspace) => ws.members?.filter((m) => m.state === "active").length ?? 0;
 
+/** What an admin has to look at first: failed, then a deletion that waits, then on its way; archived last. */
+const STATE_RANK: Record<Workspace["state"], number> = { failed: 0, deleting: 2, creating: 2, ready: 3, archived: 4, deleted: 5 };
+const rank = (ws: Workspace) => (ws.state !== "failed" && ws.awaitingDeletion ? 1 : (STATE_RANK[ws.state] ?? 3));
+const SORTS: Record<Sort, (a: Workspace, b: Workspace) => number> = {
+  name: by.text((w) => w.displayName),
+  plan: by.text((w) => w.plan),
+  state: by.num(rank),
+  people: by.desc(by.num(people)),
+  fullest: by.desc(by.num((w) => peak(w.quota)?.[0] ?? -1)),
+};
+/** Within the same state: teams before personal workspaces, then the fullest. */
+const ORDER = by.all<Workspace>(SORTS.state, by.num((w) => (w.kind === "team" ? 0 : 1)), SORTS.fullest, SORTS.name);
+
 export function AllWorkspaces(props: { user: User; namespace: string; onCount: (n: number) => void; onOpenDeletions: () => void }) {
   const { user, namespace } = props;
   const { data, error, load } = useLoad(user, "/api/v1/admin/workspaces", (b) => (b as { workspaces: Workspace[] }).workspaces);
   const plans = useLoad(user, "/api/v1/admin/plans", (b) => (b as { plans: WsPlan[] }).plans).data ?? [];
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [query, setQuery] = useState("");
-  const [kind, setKind] = useState<Kind>("all");
+  const rows = useList<Workspace, Kind, Sort>(data, {
+    key: (w) => w.name,
+    text: (w) => [w.name, w.displayName, w.owner, w.namespace, w.plan, w.state, w.stateReason],
+    filters: KINDS,
+    order: ORDER,
+    sorts: SORTS,
+  });
   const [form, setForm] = useState({ name: "", displayName: "", plan: "", lead: "" });
   const o = useOutcome();
   const teamPlans = plans.filter((p) => p.kind === "team");
@@ -57,6 +81,8 @@ export function AllWorkspaces(props: { user: User; namespace: string; onCount: (
       lead: form.lead.trim(),
     });
     if (o.check(r, [201], `Team ${form.name} is being made; its namespace and volumes follow within a minute.`)) {
+      rows.reset();
+      rows.keep(form.name.trim());
       setForm({ name: "", displayName: "", plan: "", lead: "" });
       setAdding(false);
     }
@@ -64,44 +90,36 @@ export function AllWorkspaces(props: { user: User; namespace: string; onCount: (
   };
   const setPlan = async (ws: Workspace, id: string) => {
     o.check(await sendApi("PUT", `/api/v1/admin/workspaces/${encodeURIComponent(ws.name)}`, user.access_token, { plan: Number(id) }), [200], `${ws.name} is on a new plan; Kubernetes follows within a minute.`);
+    rows.keep(ws.name);
     await load();
   };
   const archive = async (ws: Workspace) => {
     const why = window.prompt(`Archive ${ws.name}? Its notebooks stop and access is removed; its volumes are kept and it goes on the Awaiting deletion list. Why?`);
     if (!why?.trim()) return;
     o.check(await sendApi("POST", `/api/v1/admin/workspaces/${encodeURIComponent(ws.name)}/archive`, user.access_token, { reason: why.trim() }), [200], `${ws.name} is archived.`);
+    rows.keep(ws.name);
     await load();
   };
   const restore = async (ws: Workspace) => {
     o.check(await sendApi("POST", `/api/v1/admin/workspaces/${encodeURIComponent(ws.name)}/restore`, user.access_token), [200], `${ws.name} is back; access returns within a minute.`);
+    rows.keep(ws.name);
     await load();
   };
 
-  const all = data ?? [];
-  const shown = all.filter((ws) => (kind === "all" || ws.kind === kind) && matches(query, ws.name, ws.displayName, ws.owner, ws.namespace, ws.plan));
-
   return (
     <div className="stack" data-testid="wsa-workspaces">
-      <Toolbar
+      <ListBar
+        list={rows}
+        search="Find a workspace, person or plan"
+        searchTestId="wsa-search"
+        filterLabel="Kind"
         end={
           <button className="btn btn-primary btn-sm" type="button" aria-expanded={adding} data-testid="team-new" onClick={() => setAdding(!adding)}>
             <PlusIcon width={14} height={14} />
             New team
           </button>
         }
-      >
-        <Search value={query} onChange={setQuery} label="Find a workspace, person or plan" testId="wsa-search" />
-        <Segmented
-          label="Kind"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: "all", label: "All", count: all.length },
-            { value: "team", label: "Teams", count: all.filter((w) => w.kind === "team").length },
-            { value: "personal", label: "Personal", count: all.filter((w) => w.kind === "personal").length },
-          ]}
-        />
-      </Toolbar>
+      />
 
       {adding && (
         <FormPanel title="New team" text="A team gets its own namespace, a shared volume when its plan has one, and a lead who adds the others." onClose={() => setAdding(false)}>
@@ -148,11 +166,11 @@ export function AllWorkspaces(props: { user: User; namespace: string; onCount: (
         <table className="tbl cw-tbl">
           <thead>
             <tr>
-              <th>Workspace</th>
-              <th>Plan</th>
-              <th>State</th>
-              <th className="cw-num">People</th>
-              <th>Fullest</th>
+              <SortTh list={rows} by="name">Workspace</SortTh>
+              <SortTh list={rows} by="plan">Plan</SortTh>
+              <SortTh list={rows} by="state">State</SortTh>
+              <SortTh list={rows} by="people" className="cw-num">People</SortTh>
+              <SortTh list={rows} by="fullest">Fullest</SortTh>
               <th className="cell-action">
                 <span className="sr-only">Actions</span>
               </th>
@@ -166,25 +184,21 @@ export function AllWorkspaces(props: { user: User; namespace: string; onCount: (
                 </td>
               </tr>
             )}
-            {!!data?.length && shown.length === 0 && (
-              <tr>
-                <td colSpan={6} className="tbl-empty muted">
-                  No workspace matches.
-                </td>
-              </tr>
-            )}
-            {shown.map((ws) => {
+            <NoMatches list={rows} noun="workspaces" colSpan={6} />
+            {rows.rows.map((ws) => {
               const top = peak(ws.quota);
               const isOpen = open === ws.name;
               return (
                 <Fragment key={ws.name}>
                   <tr data-testid={`wsa-row-${ws.name}`} className={isOpen ? "expanded" : undefined}>
-                    <td>
+                    <td className="cw-ws">
                       <div className="cell-main">
                         <span className="kind-icon">{ws.kind === "team" ? <UsersIcon /> : <UserIcon />}</span>
                         <div className="min0">
-                          <b>{ws.displayName}</b>
-                          <small>
+                          <b className="clip" title={ws.displayName}>
+                            {ws.displayName}
+                          </b>
+                          <small className="clip">
                             {ws.kind === "team" ? "Team" : ws.owner && ws.owner !== ws.displayName ? `Personal · ${ws.owner}` : "Personal"} · <code>{ws.namespace}</code>
                           </small>
                         </div>
@@ -202,9 +216,15 @@ export function AllWorkspaces(props: { user: User; namespace: string; onCount: (
                       </select>
                     </td>
                     <td className="cw-state">
-                      <WorkspaceState ws={ws} />
-                      {ws.stateReason && <small className="block">{ws.stateReason}</small>}
-                      {!!ws.awaitingDeletion && <small className="block warn-text">awaiting deletion</small>}
+                      <div className="cw-state-line">
+                        <WorkspaceState ws={ws} />
+                        {!!ws.awaitingDeletion && <small className="warn-text nowrap">awaiting deletion</small>}
+                      </div>
+                      {ws.stateReason && (
+                        <small className="clip" title={ws.stateReason}>
+                          {ws.stateReason}
+                        </small>
+                      )}
                     </td>
                     <td className="num cw-num">{people(ws)}</td>
                     <td>
@@ -239,6 +259,7 @@ export function AllWorkspaces(props: { user: User; namespace: string; onCount: (
           </tbody>
         </table>
       </div>
+      <ListFoot list={rows} noun="workspaces" />
     </div>
   );
 }
@@ -246,7 +267,7 @@ export function AllWorkspaces(props: { user: User; namespace: string; onCount: (
 /** One workspace, opened: its facts and the one heavy action, then use and notebooks beside people and recent changes. */
 function WorkspaceDetail(props: { user: User; ws: Workspace; onArchive: () => void; onRestore: () => void; onOpenDeletions: () => void }) {
   const { user, ws } = props;
-  const notebooks = useLoad(user, "/api/v1/admin/notebooks", (b) => (b as { notebooks: WsNotebook[] }).notebooks.filter((n) => n.namespace === ws.namespace));
+  const notebooks = useLoad(user, "/api/v1/admin/notebooks", (b) => (b as { notebooks: WsNotebook[] }).notebooks.filter((n) => n.namespace === ws.namespace).sort(by.all(by.num(notebookRank), by.text((n) => n.name))));
   const history = useLoad(user, "/api/v1/admin/audit?limit=100", (b) => (b as { entries: WsAuditEntry[] }).entries.filter((a) => a.target === ws.name).slice(0, 6));
   const owner = ws.members?.[0];
   const waits = ws.awaitingDeletion ?? 0;
@@ -340,7 +361,7 @@ function WorkspaceDetail(props: { user: User; ws: Workspace; onArchive: () => vo
             ) : notebooks.data?.length === 0 ? (
               <p className="cw-card-note muted">No notebooks here.</p>
             ) : (
-              <div className="tbl-wrap">
+              <div className="tbl-wrap cw-detail-nbs">
                 <table className="tbl">
                   <tbody>
                     {notebooks.data?.map((nb) => (
@@ -356,7 +377,9 @@ function WorkspaceDetail(props: { user: User; ws: Workspace; onArchive: () => vo
                             </div>
                           </div>
                         </td>
-                        <td className="nowrap">{nb.owner ?? "—"}</td>
+                        <td className="nowrap" title={nb.owner ?? undefined}>
+                          {personName(nb.owner)}
+                        </td>
                         <td className="nowrap muted">{notebookSize(nb)}</td>
                         <td>
                           <NotebookStatus nb={nb} />

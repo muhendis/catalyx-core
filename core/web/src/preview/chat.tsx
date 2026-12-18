@@ -12,6 +12,8 @@ export function Home(props: {
   focusKey: number;
   onStart: (text: string) => void;
   onApprovals: () => void;
+  /** Live content under the task box (home-glance.tsx); the rest of Home is a preview. */
+  children?: ReactNode;
 }) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -84,6 +86,8 @@ export function Home(props: {
       </button>
 
       <PreviewNote>Starting a task opens a sample chat. Chat is not connected yet, so nothing is started.</PreviewNote>
+
+      {props.children}
     </section>
   );
 }

@@ -32,6 +32,13 @@
   padding: var(--space-3) var(--space-2) var(--space-1);
 }
 .nav-label:first-child { padding-top: 2px; }
+/* A navigation longer than the window scrolls between the brand and the user card, which stay; the
+   label of the section in view stays at the top of it. */
+@media (min-width: 761px) {
+  .sidebar nav { flex: 0 1 auto; overscroll-behavior: contain; margin-right: -6px; padding-right: 6px; }
+  .nav-label { position: sticky; top: 0; z-index: 1; background: var(--sidebar-bg); }
+  .nav-label:first-child { padding-bottom: var(--space-1); }
+}
 .nav-item {
   position: relative;
   display: flex;
@@ -56,6 +63,7 @@ a.nav-item { text-decoration: none; }
 .nav-item:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
 .nav-item.active { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font-weight: var(--weight-semibold); }
 .nav-item.active .nav-icon { color: var(--accent-text); }
+.nav-item.active::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; background: var(--accent); border-radius: 0 3px 3px 0; }
 .nav-item:disabled { cursor: default; color: var(--subtle); }
 .nav-item:focus-visible { outline-offset: -2px; }
 .nav-icon { display: inline-grid; place-items: center; flex: none; color: var(--subtle); transition: color var(--ease); }
@@ -274,4 +282,9 @@ a.nav-item { text-decoration: none; }
   .crumb-root { display: none; }
   .console-label { display: none; }
   .console-toggle { width: var(--control-sm); padding: 0; }
+}
+
+/* the active item's red bar belongs to the vertical sidebar only */
+@media (max-width: 760px) {
+  .nav-item.active::before { display: none; }
 }

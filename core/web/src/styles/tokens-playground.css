@@ -1,5 +1,4 @@
-/* Access tokens (credentials.tsx) and the Playground (playground.tsx). Both use .inline-panel,
-   .tbl-cards and .code-pre from workspaces.css. */
+/* Access tokens (credentials.tsx) and the Playground (playground.tsx). */
 
 /* ------------------------------------------------------------------ access tokens */
 
@@ -34,13 +33,21 @@ code.secret-value { min-width: 0; padding: 0; font-size: var(--text-sm); backgro
 /* the form */
 .field .token-rpm { max-width: 160px; }
 
-/* the list */
-.token-name { display: flex; flex-direction: column; line-height: 1.4; min-width: 10rem; }
-.token-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+/* the list: every row two lines high whatever the token holds (long names, descriptions and reasons
+   are cut and shown in full on hover; apps beyond two are counted) */
+.token-name { display: flex; flex-direction: column; min-width: 10rem; max-width: var(--clip-w); line-height: 1.4; }
 .token-name .mono-name { font-size: var(--text-xs); color: var(--subtle); }
-.token-what::before { content: "·"; margin-right: var(--space-2); color: var(--subtle); }
+.token-what::before { content: "·"; margin: 0 var(--space-2); color: var(--subtle); }
+/* with the owner's column (admins) the name gives way */
+.tbl-tokens-all .token-name { max-width: clamp(10rem, 17vw, 18rem); }
+.token-owner { max-width: 9.5rem; }
+.token-status { display: flex; flex-direction: column; max-width: 13rem; line-height: 1.4; }
 .tbl-tokens .row-ended b { font-weight: var(--weight-medium); color: var(--muted); }
-.tbl-tokens .c-status small { max-width: 16rem; }
+.tbl-tokens .row-ended .tag { opacity: 0.75; }
+@media (max-width: 600px) {
+  .token-name { min-width: 0; }
+  .token-status { align-items: flex-end; max-width: 44vw; }
+}
 
 /* ------------------------------------------------------------------ playground: request beside response */
 .pg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: stretch; }

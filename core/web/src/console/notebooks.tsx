@@ -1,24 +1,34 @@
 // Console → Workspaces → Notebooks: every notebook on the platform, listed from Kubernetes. An admin
 // stops one that holds resources, or deletes it; its owner's files stay in their volumes either way.
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import type { User } from "oidc-client-ts";
 import { sendApi, type WsNotebook } from "../api";
-import { Segmented, Toolbar } from "../ui";
-import { NotebookStatus, ToolIcon, notebookSize, toolName, when } from "../workspaces";
-import { LoadError, Search, matches, useLoad, useOutcome } from "./shared";
+import { ListBar, ListFoot, NoMatches, SortTh, by, useList } from "../ui";
+import { NOTEBOOK_FILTERS, NotebookStatus, ToolIcon, notebookRank, notebookSize, notebookWeight, personName, toolName, when } from "../workspaces";
+import { LoadError, useLoad, useOutcome } from "./shared";
 
 type Filter = "all" | "running" | "stopped" | "error";
-const IN: Record<Filter, (nb: WsNotebook) => boolean> = {
-  all: () => true,
-  running: (nb) => nb.status === "running" || nb.status === "starting",
-  stopped: (nb) => nb.status === "stopped" || nb.status === "stopping",
-  error: (nb) => nb.status === "error",
+type Sort = "name" | "workspace" | "owner" | "size" | "made" | "status";
+const SORTS: Record<Sort, (a: WsNotebook, b: WsNotebook) => number> = {
+  name: by.text((nb) => nb.name),
+  workspace: by.text((nb) => nb.workspace),
+  owner: by.text((nb) => nb.owner),
+  size: by.desc(by.num(notebookWeight)),
+  made: by.date((nb) => nb.createdAt),
+  status: by.num(notebookRank),
 };
+/** What needs a look first (failed, on its way), then the largest: those hold the most resources. */
+const ORDER = by.all<WsNotebook>(SORTS.status, SORTS.size, SORTS.name);
 
 export function AllNotebooks({ user, onCount }: { user: User; onCount: (n: number) => void }) {
   const { data, error, load } = useLoad(user, "/api/v1/admin/notebooks", (b) => (b as { notebooks: WsNotebook[] }).notebooks);
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const rows = useList<WsNotebook, Filter, Sort>(data, {
+    key: (nb) => `${nb.namespace}/${nb.name}`,
+    text: (nb) => [nb.name, nb.workspace, nb.owner, toolName(nb.kind), nb.status, nb.message],
+    filters: NOTEBOOK_FILTERS,
+    order: ORDER,
+    sorts: SORTS,
+  });
   const o = useOutcome();
   useEffect(() => {
     if (data) onCount(data.length);
@@ -27,6 +37,7 @@ export function AllNotebooks({ user, onCount }: { user: User; onCount: (n: numbe
   const path = (nb: WsNotebook) => `/api/v1/admin/notebooks/${encodeURIComponent(nb.namespace)}/${encodeURIComponent(nb.name)}`;
   const stop = async (nb: WsNotebook) => {
     o.check(await sendApi("POST", `${path(nb)}/stop`, user.access_token), [200], `${nb.name} is stopping; its files stay.`);
+    rows.keep(`${nb.namespace}/${nb.name}`);
     await load();
   };
   const remove = async (nb: WsNotebook) => {
@@ -35,38 +46,21 @@ export function AllNotebooks({ user, onCount }: { user: User; onCount: (n: numbe
     await load();
   };
 
-  const all = data ?? [];
-  const n = (f: Filter) => all.filter(IN[f]).length;
-  const shown = all.filter((nb) => IN[filter](nb) && matches(query, nb.name, nb.workspace, nb.owner, toolName(nb.kind)));
-
   return (
     <div className="stack" data-testid="wsa-notebooks">
-      <Toolbar>
-        <Search value={query} onChange={setQuery} label="Find a notebook, workspace or owner" testId="wsa-nb-search" />
-        <Segmented
-          label="Status"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: "all", label: "All", count: all.length },
-            { value: "running", label: "Running", count: n("running") },
-            { value: "stopped", label: "Stopped", count: n("stopped") },
-            { value: "error", label: "Error", count: n("error") },
-          ]}
-        />
-      </Toolbar>
+      <ListBar list={rows} search="Find a notebook, workspace or owner" searchTestId="wsa-nb-search" filterLabel="Status" />
       {o.view}
       <LoadError error={error} />
-      <div className="tbl-wrap">
+      <div className="tbl-wrap tbl-scroll">
         <table className="tbl cw-tbl">
           <thead>
             <tr>
-              <th>Notebook</th>
-              <th>Workspace</th>
-              <th>Owner</th>
-              <th>Size</th>
-              <th>Made</th>
-              <th>Status</th>
+              <SortTh list={rows} by="name">Notebook</SortTh>
+              <SortTh list={rows} by="workspace">Workspace</SortTh>
+              <SortTh list={rows} by="owner">Owner</SortTh>
+              <SortTh list={rows} by="size">Size</SortTh>
+              <SortTh list={rows} by="made">Made</SortTh>
+              <SortTh list={rows} by="status">Status</SortTh>
               <th className="cell-action">
                 <span className="sr-only">Actions</span>
               </th>
@@ -80,28 +74,26 @@ export function AllNotebooks({ user, onCount }: { user: User; onCount: (n: numbe
                 </td>
               </tr>
             )}
-            {!!data?.length && shown.length === 0 && (
-              <tr>
-                <td colSpan={7} className="tbl-empty muted">
-                  No notebook matches.
-                </td>
-              </tr>
-            )}
-            {shown.map((nb) => (
+            <NoMatches list={rows} noun="notebooks" colSpan={7} />
+            {rows.rows.map((nb) => (
               <tr key={`${nb.namespace}/${nb.name}`} data-testid={`wsa-nb-${nb.name}`}>
-                <td>
+                <td className="cw-nb">
                   <div className="cell-main">
                     <span className="kind-icon">
                       <ToolIcon kind={nb.kind} />
                     </span>
                     <div className="min0">
-                      <b>{nb.name}</b>
+                      <b className="clip" title={nb.name}>
+                        {nb.name}
+                      </b>
                       <small>{toolName(nb.kind)}</small>
                     </div>
                   </div>
                 </td>
                 <td className="nowrap">{nb.workspace}</td>
-                <td className="nowrap">{nb.owner ?? "—"}</td>
+                <td className="nowrap" title={nb.owner ?? undefined}>
+                  {personName(nb.owner)}
+                </td>
                 <td className="nowrap">{notebookSize(nb)}</td>
                 <td className="nowrap muted">{when(nb.createdAt)}</td>
                 <td>
@@ -124,6 +116,7 @@ export function AllNotebooks({ user, onCount }: { user: User; onCount: (n: numbe
           </tbody>
         </table>
       </div>
+      <ListFoot list={rows} noun="notebooks" />
     </div>
   );
 }

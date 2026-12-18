@@ -1,9 +1,9 @@
-// What the tabs of Console → Workspaces share: loading a list, the outcome of an action, a form that
-// opens on demand, a search box and the limit fields of plans and exceptions.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+// What the tabs of Console → Workspaces share: loading a list, the outcome of an action and the limit
+// fields of plans and exceptions. The form panel and the list parts (search, sort, paging) are in ui.tsx.
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "oidc-client-ts";
 import { callApi, errorText, type ApiResult, type WsImage, type WsLimits, type WsLimitsPatch } from "../api";
-import { AlertIcon, CheckIcon, CloseIcon } from "../icons";
+import { AlertIcon, CheckIcon } from "../icons";
 
 /** GET `path` on mount and on load(); `pick` takes the part of the body wanted (the path names what is loaded). */
 export function useLoad<T>(user: User, path: string, pick: (b: unknown) => T) {
@@ -51,56 +51,6 @@ export function LoadError({ error }: { error: string | null }) {
       <span className="min0">{error}</span>
     </p>
   ) : null;
-}
-
-/** A form that opens on demand above its list: a framed panel with a title and a close button; Escape closes it. */
-export function FormPanel(props: { title: string; text?: ReactNode; onClose: () => void; children: ReactNode; testId?: string }) {
-  return (
-    <section
-      className="cw-panel"
-      aria-label={props.title}
-      data-testid={props.testId}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") props.onClose();
-      }}
-    >
-      <div className="cw-panel-head">
-        <div className="min0">
-          <h3>{props.title}</h3>
-          {props.text && <p>{props.text}</p>}
-        </div>
-        <button type="button" className="icon-btn icon-btn-sm" aria-label={`Close: ${props.title}`} onClick={props.onClose}>
-          <CloseIcon />
-        </button>
-      </div>
-      <div className="cw-panel-body">{props.children}</div>
-    </section>
-  );
-}
-
-/** The filter box above a table. */
-export function Search(props: { value: string; onChange: (v: string) => void; label: string; testId?: string }) {
-  return (
-    <input
-      type="search"
-      className="input cw-search"
-      value={props.value}
-      onChange={(e) => props.onChange(e.target.value)}
-      placeholder={props.label}
-      aria-label={props.label}
-      data-testid={props.testId}
-    />
-  );
-}
-
-/** True when every word typed is in one of the texts. */
-export function matches(query: string, ...texts: (string | null | undefined)[]): boolean {
-  const hay = texts.filter(Boolean).join(" ").toLowerCase();
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((w) => hay.includes(w));
 }
 
 // ------------------------------------------------------------------ limits (plans and exceptions)

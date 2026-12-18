@@ -19,6 +19,8 @@ Latest stable on 2026-12-14. Image tags are in each chart's `values.yaml`.
 | Web runtime | `nginxinc/nginx-unprivileged:1-alpine` | `core/web/Dockerfile` |
 | React / Vite / TypeScript / oidc-client-ts | 19.3 / 8.4 / 7.0 / 3.5 | `core/web/package.json` |
 | Inter font (`@fontsource-variable/inter`, OFL) | 5.3.0 | `core/web/package.json` |
+| Icons: Lucide (`lucide-react`, ISC) | 1.94.0 | `core/web/package.json` |
+| Product logos: paths copied from `simple-icons` (CC0) | 16.41.0 | `core/web/src/logos.tsx` |
 | Playwright | 1.66.0 | `core/tests/e2e/package.json` |
 | Helm (the machine that installs) | v4.3.3 | installed |
 | Kubeflow (manifests) | v1.10.2 (Pipelines 2.5.0, notebooks and dashboard v1.10.0) | `addons/kubeflow/install.sh` `UPSTREAM_REF` |
