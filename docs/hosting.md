@@ -101,6 +101,55 @@ H1 = D75, H2 = D76, H3 = D77, H4 = D78, H5 = D79, H6 = D80, H7 = D81, H8 = D74.
   (D68): the OpenShift test cluster is the only one, and K3s runs only in throwaway containers for the
   automated checks. The namespace is `ai-platform-poc` (from `CATALYX_NAMESPACE`, D69), not `ai-platfom-poc`.
 
+## Runtimes, autoscalers and versions: the options weighed
+
+What was compared on 2026-12-18 before D83 to D85, so the reasons stay with the choice. The fixed point
+is the cluster: Kubernetes 1.31, never upgraded.
+
+**Kubeflow releases.** No newer Kubeflow fits the cluster, and none brings a newer Knative or KServe that
+would run on it, so Kubeflow stays on 1.10.2:
+
+| Kubeflow | Kubernetes | KServe | Knative Serving | Istio | On this cluster |
+| --- | --- | --- | --- | --- | --- |
+| 1.10.2 (installed) | 1.31 runs (installed 2026-12-16) | 0.15 | 1.16.2 (left out, D56) | the cluster's 1.19.4 | Yes |
+| 1.11 (2025-12-15) | 1.32 validated, 1.33+ in the release notes | 0.15.2 | 1.16.2 | 1.28 | No, and nothing newer to gain |
+| 26.03.1 (calendar versions from 2026) | 1.35+ | 0.18 | 1.22 | | No |
+
+**Where Knative would come from** (for the *on demand* runtime, D83):
+
+| | Kubeflow's Knative | OpenShift Serverless (Red Hat) |
+| --- | --- | --- |
+| Release | Knative Serving 1.16.2 (end of 2024) | The one Red Hat ships for OpenShift 4.18 |
+| Security fixes | No: the community patches only its latest two releases | Yes, from Red Hat |
+| Support | None | Red Hat |
+| Network layer | net-istio on the cluster's Istio 1.19.4, not verified together | Its own Kourier, independent of Istio |
+| Tied to Kubeflow | Yes: upgrading or removing Kubeflow touches the apps | No |
+| Installed by | Our Kubeflow script | A cluster admin, from OperatorHub |
+| API Catalyx writes | `serving.knative.dev/v1` | The same |
+
+Chosen: OpenShift Serverless on OpenShift, upstream Knative of a supported release elsewhere. Catalyx writes
+the same objects on both, so app hosting stays Kubernetes-native.
+
+**How apps scale.** A HorizontalPodAutoscaler on CPU and memory works on any cluster with metrics-server
+(OpenShift has it). Scaling on requests needs more:
+
+| Option | CPU and memory | Requests | On a schedule | Queues | Scale to zero (HTTP) | Canary | What it adds to the cluster |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| HorizontalPodAutoscaler (today) | Yes | No | No | No | No | No | Nothing |
+| HPA + Prometheus Adapter | Yes | Yes (the gateway counts every request) | No | No | No | No | An aggregated API (`external.metrics.k8s.io`) |
+| KEDA (Red Hat's Custom Metrics Autoscaler) | Yes | Yes | Yes | Yes | Not in practice: first requests fail without a buffer | No | Operator, CRDs, the same aggregated API |
+| Knative (OpenShift Serverless) | | Yes, on concurrent requests | Set by the API | No | Yes, requests wait for the pod | Yes | Operator, CRDs, webhooks, Kourier |
+
+Chosen: HPA now; Knative as the second runtime (D83). The Prometheus Adapter and KEDA both claim
+`external.metrics.k8s.io`, so only one of them could ever be installed. Upstream KEDA by Helm is out: the newest
+release for Kubernetes 1.31 is 2.18 (1.31 to 1.33), which upstream no longer supports. If models need KEDA
+later (vLLM queue length), it is Red Hat's operator.
+
+**KServe stays 0.15** (D56, D81). Its Standard mode already scales models on CPU and memory and can hand
+scaling to KEDA. The current KServe (0.21) needs Kubernetes 1.32+. Its new parts, `LLMInferenceService`
+and llm-d, are blocked here anyway. A newer vLLM does not need a newer KServe: it is a `ServingRuntime` of our
+own.
+
 ## Step 3: the deployment core
 
 One module of the API, `core/api/src/hosting/`, beside the workspaces it builds on (teams, their members and
@@ -249,5 +298,13 @@ DCGM exporter), HTTP/2 on the router and LiteLLM.
   [dependencies](https://kserve.github.io/website/docs/model-serving/generative-inference/llmisvc/llmisvc-dependencies)
 - llm-d gateways and pinned versions: [llm-d gateway](https://github.com/llm-d/llm-d/blob/main/docs/infrastructure/gateway/README.md),
   [artifacts](https://llm-d.ai/docs/api-reference/artifacts)
+- Kubeflow releases: [1.11 announcement](https://blog.kubeflow.org/kubeflow-1.11-release/),
+  [1.11 distribution](https://www.kubeflow.org/docs/kubeflow-distribution/releases/kubeflow-1.11/),
+  [manifests v1.11.0](https://github.com/kubeflow/manifests/releases/tag/v1.11.0),
+  [26.03](https://www.kubeflow.org/docs/kubeflow-platform/releases/kubeflow-26.03)
+- KServe autoscaling in Standard mode: [0.15 raw deployment](https://kserve.github.io/website/0.15/modelserving/autoscaling/raw_deployment_autoscaling),
+  [KEDA](https://kserve.github.io/website/docs/model-serving/predictive-inference/autoscaling/keda-autoscaler);
+  current requirements: [installation](https://kserve.github.io/website/docs/admin-guide/kubernetes-deployment)
+- KEDA and Kubernetes releases: [keda.sh cluster](https://keda.sh/docs/operate/cluster/), [endoflife.date](https://endoflife.date/keda)
 - Red Hat's llm-d on OpenShift: [OpenShift AI 3.5 installation](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/html/installing_and_uninstalling_openshift_ai_self-managed/installing-and-deploying-openshift-ai_install),
   [supported configurations](https://docs.redhat.com/en/documentation/red_hat_ai/3/html-single/supported_product_and_hardware_configurations/index)
