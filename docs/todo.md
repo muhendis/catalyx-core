@@ -50,9 +50,8 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 - [ ] Once no cluster has `ai-platform-poc-kubeflow` any more: remove the migration step from
       `addons/kubeflow/install.sh` (marked "Migration from before D64") and the section in kubeflow.md.
 - [ ] Workspaces (D57): Catalyx upgrade with `--set workspaces.enabled=true`, then `core/tests/acceptance/workspaces.sh`.
-- [ ] Notebooks on their own address (D73): Catalyx upgrade with `--set hosts.notebooks=notebooks-ai-platform-poc.$APPS`,
-      then `addons/kubeflow/install.sh plan|apply $H $NB $ID $OWNER` (Ingress `catalyx-notebooks`, oauth2-proxy's
-      redirect URL a path); *Open* on a notebook goes to `https://notebooks-…/notebook/…` and signs in with one click.
+- [x] Notebooks on their own address (D73): runs on the test cluster (2026-12-18); *Open* goes to
+      `https://notebooks-ai-platform-poc.<apps>/notebook/<ns>/<name>/`.
 - [ ] After the workspaces acceptance passes: `workspaces.enabled` moves into `values.yaml`.
 - [ ] Once all of the above runs: update the status in [overview.md](overview.md) (Monitoring, Workspaces,
       Logs: "built, not yet on a cluster" becomes what runs where).
