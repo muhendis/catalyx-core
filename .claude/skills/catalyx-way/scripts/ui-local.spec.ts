@@ -474,6 +474,32 @@ for (const role of ROLES) {
           w.screen = "nav-chat";
         });
       },
+      // An admin's decision takes two steps: what it does is said first, and a rejection needs a reason.
+      "nav-approvals": async () => {
+        if (!(await page.getByTestId("approval-approve").isVisible().catch(() => false))) return;
+        await must(w, "approve and reject ask before they act", async () => {
+          await page.getByTestId("approval-approve").click({ timeout: 4000 });
+          await expect(page.getByTestId("approval-step-approve")).toBeVisible();
+          w.screen = "nav-approvals--approve";
+          await settle(page, w);
+          await shoot(page, w, "nav-approvals--approve");
+          // shoot() clicks the theme button; Esc works from inside the step.
+          await page.getByTestId("approval-reason").focus();
+          await page.keyboard.press("Escape");
+          await expect(page.getByTestId("approval-approve")).toBeFocused();
+          await page.getByTestId("approval-reject").click({ timeout: 4000 });
+          await page.getByTestId("approval-confirm").click({ timeout: 4000 });
+          await expect(page.getByTestId("approval-reason-error")).toBeVisible();
+          w.screen = "nav-approvals--reject";
+          await settle(page, w);
+          await shoot(page, w, "nav-approvals--reject");
+          await page.getByTestId("approval-reason").fill("The eval set is older than the data change");
+          await expect(page.getByTestId("approval-reason-error")).toBeHidden();
+          await page.getByTestId("approval-cancel").click({ timeout: 4000 });
+          await expect(page.getByTestId("approval-decide")).toBeVisible();
+          w.screen = "nav-approvals";
+        });
+      },
       // A click anywhere on a row opens its details, like its chevron does.
       "nav-deploys": async () => {
         await must(w, "a click on a deploy's row opens it", async () => {

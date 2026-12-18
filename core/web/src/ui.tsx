@@ -773,14 +773,31 @@ const PREVIEW_EVENT = "catalyx-preview-action";
  * A button on a preview screen. It looks and responds like a real button, so the flow can be tried, but it
  * changes nothing: a click only shows a note (PreviewToast) that the screen is not connected yet.
  */
-export function PreviewButton({ children, primary }: { children: ReactNode; primary?: boolean }) {
+export function PreviewButton({
+  children,
+  primary,
+  danger,
+  testid,
+  guard,
+}: {
+  children: ReactNode;
+  primary?: boolean;
+  danger?: boolean;
+  testid?: string;
+  /** Checks the form first (e.g. a required reason); false stops the action. */
+  guard?: () => boolean;
+}) {
   return (
     <button
       type="button"
-      className={`btn ${primary ? "btn-primary" : "btn-ghost"} btn-sm`}
+      className={`btn ${primary ? "btn-primary" : danger ? "btn-danger" : "btn-ghost"} btn-sm`}
       data-preview-action=""
+      data-testid={testid}
       title="Preview: available once this screen is connected"
-      onClick={(e) => window.dispatchEvent(new CustomEvent(PREVIEW_EVENT, { detail: e.currentTarget.textContent?.trim() ?? "" }))}
+      onClick={(e) => {
+        if (guard && !guard()) return;
+        window.dispatchEvent(new CustomEvent(PREVIEW_EVENT, { detail: e.currentTarget.textContent?.trim() ?? "" }));
+      }}
     >
       {children}
     </button>

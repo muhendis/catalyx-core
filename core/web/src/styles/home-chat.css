@@ -232,6 +232,11 @@
 .stage-next { color: var(--subtle); }
 .stage-next i { box-shadow: inset 0 0 0 1.5px var(--subtle); }
 .stage-note { font-weight: var(--weight-normal); color: var(--muted); }
+/* Narrow: the steps wrap, so no connecting lines (they would start a line); a gap instead. */
+@media (max-width: 600px) {
+  .stages { column-gap: 12px; }
+  .stage + .stage::before { display: none; }
+}
 .conv-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-2) var(--space-1) var(--space-4); }
 .cm { max-width: 760px; width: 100%; margin: 0 auto; font-size: var(--text-base); }
 .cm time { font-size: var(--text-xs); color: var(--subtle); font-variant-numeric: tabular-nums; }
@@ -260,9 +265,17 @@
 .conv-input .chat-send { color: var(--subtle); background: var(--surface-2); }
 
 /* ------------------------------------------------------------------ approvals */
-/* The queue on the left, the change that is open on the right; one column below 960px. */
-.approvals-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); align-items: start; gap: var(--space-5); }
-.approval-queue { display: flex; flex-direction: column; gap: var(--space-2); position: sticky; top: calc(var(--topbar-h) + var(--space-4)); }
+/* The queue and what was decided lately on the left, the change that is open on the right; below 960px one
+   column: the queue, the change, then the decided ones. */
+.approvals-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-areas: "queue main" "done main";
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: var(--space-5);
+}
+.approval-queue { grid-area: queue; display: flex; flex-direction: column; gap: var(--space-2); }
 .queue-title { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); font-weight: var(--weight-semibold); padding: 0 var(--space-1); }
 .queue-item {
   display: flex;
@@ -277,25 +290,31 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   cursor: pointer;
-  transition: border-color var(--ease), box-shadow var(--ease);
+  transition: border-color var(--ease);
 }
 .queue-item:hover { border-color: var(--border-strong); }
-.queue-item.active { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); box-shadow: inset 3px 0 0 var(--accent), var(--shadow); }
+/* The open one: a red edge, nothing louder. */
+.queue-item.active { box-shadow: inset 3px 0 0 var(--accent); }
 .queue-item-title { font-weight: var(--weight-semibold); }
 .queue-item-sub { font-size: var(--text-sm); color: var(--muted); }
-.queue-item .state { font-size: var(--text-sm); margin-top: var(--space-1); }
-.queue-empty { font-size: var(--text-sm); color: var(--subtle); padding: var(--space-1) var(--space-1) 0; }
+.queue-empty { font-size: var(--text-sm); color: var(--subtle); padding: 0 var(--space-1); }
+.approvals-decided { grid-area: done; display: flex; flex-direction: column; gap: var(--space-2); }
+.approvals-decided ul { list-style: none; margin: 0; padding: 0; }
+.approvals-decided li { display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) var(--space-1); border-top: 1px solid var(--border); font-size: var(--text-sm); }
+.approvals-decided li:first-child { border-top: 0; padding-top: 0; }
+.decided-title { font-weight: var(--weight-medium); }
+.decided-sub { color: var(--muted); }
+.decided-sub .state { font-size: inherit; }
+.decided-reason { color: var(--muted); }
 @media (max-width: 960px) {
-  .approvals-layout { grid-template-columns: minmax(0, 1fr); }
-  .approval-queue { position: static; }
-  .queue-empty { display: none; }
+  .approvals-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "queue" "main" "done"; }
 }
 .approval {
+  grid-area: main;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
-  box-shadow: var(--shadow);
   padding: var(--space-4) var(--space-5);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -303,13 +322,39 @@
 }
 .approval-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
 .approval h2 { font-size: var(--text-lg); font-weight: var(--weight-semibold); letter-spacing: -0.015em; }
-.approval-text { margin-top: calc(-1 * var(--space-2)); max-width: 78ch; }
-.approval .tile { background: none; padding: var(--space-2) var(--space-3); }
+.approval .stages { margin-top: 6px; }
+.approval-text { margin-top: calc(-1 * var(--space-1)); max-width: 78ch; }
+.approval-block h3 { display: flex; align-items: baseline; gap: var(--space-2); margin-bottom: var(--space-2); font-size: var(--text-base); font-weight: var(--weight-semibold); }
+.approval-block h3 .muted { font-size: var(--text-sm); font-weight: var(--weight-normal); }
+/* The evidence the decision rests on: one row per check, the result in the middle, aligned. */
+.evidence { list-style: none; margin: 0; padding: 0; }
+.evidence li { display: grid; grid-template-columns: 16px 140px 170px minmax(0, 1fr); align-items: baseline; column-gap: var(--space-3); padding: 7px 0; border-top: 1px solid var(--border); }
+.evidence li:first-child { border-top: 0; padding-top: 0; }
+.evidence svg { align-self: start; margin-top: 3px; color: var(--ok); }
+.evidence-busy svg { color: var(--busy); }
+.evidence-label { color: var(--muted); }
+.evidence b { font-weight: var(--weight-semibold); }
+.evidence-detail { font-size: var(--text-sm); color: var(--muted); }
+@media (max-width: 600px) {
+  .evidence li { grid-template-columns: 16px minmax(0, 1fr); row-gap: 1px; }
+  .evidence li > :not(svg) { grid-column: 2; }
+}
 .approval-props { grid-template-columns: 140px minmax(0, 1fr); padding-top: 1rem; border-top: 1px solid var(--border); }
 .decide { display: flex; flex-direction: column; gap: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--border); }
 .decide-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.decide-who { display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--muted); }
+.decide-who svg { flex: none; }
+/* The second step: what the decision does, said before it is confirmed. */
+.decide-step { padding: var(--space-4); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
+.decide-approve { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.decide-reject { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
+.decide-step h3 { font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.decide-step h3:focus { outline: none; }
+.decide-effects { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 1.25rem; }
+.decide-effects-text { max-width: 70ch; color: var(--muted); }
 /* A note is prose, not code: the app's font (textareas default to monospace for request bodies). */
-.decide textarea { font-family: var(--font-sans); font-size: var(--text-base); }
+.decide textarea { font-family: var(--font-sans); font-size: var(--text-base); background: var(--surface); }
+.decide textarea[aria-invalid="true"] { border-color: var(--bad); }
 .approval-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--border); }
 .approval-links .muted { display: inline-flex; align-items: center; gap: 0.35rem; }
 

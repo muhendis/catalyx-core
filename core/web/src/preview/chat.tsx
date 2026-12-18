@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Logo, AlertIcon, ArrowRightIcon, BoxIcon, ChartIcon, CheckIcon, GitBranchIcon, LayersIcon, MergeIcon, NotebookIcon, PlusIcon, SendIcon, WindowIcon } from "../icons";
 import { PreviewButton, PreviewNote, StateDot, StatePill } from "../ui";
-import { CHATS, PREVIEW_REPLY, QUICK_ACTIONS, type CardKind, type Chat, type Message, type ResultCard } from "./data";
+import { CHATS, PREVIEW_REPLY, QUICK_ACTIONS, type CardKind, type Chat, type Message, type ResultCard, type Stage } from "./data";
 
 const QUICK_ICONS = [<NotebookIcon key="w" />, <BoxIcon key="m" />, <WindowIcon key="a" />, <ChartIcon key="g" />];
 
@@ -194,15 +194,7 @@ export function Chats(props: {
           <div className="min0">
             <h1>{chat.title}</h1>
             {chat.stages ? (
-              <ol className="stages" aria-label="Steps">
-                {chat.stages.map((s) => (
-                  <li key={s.label} className={`stage stage-${s.state}`} aria-current={s.state === "now" ? "step" : undefined}>
-                    {s.state === "done" ? <CheckIcon width={12} height={12} /> : <i aria-hidden="true" />}
-                    {s.label}
-                    {s.note && <span className="stage-note">{s.note}</span>}
-                  </li>
-                ))}
-              </ol>
+              <Stages stages={chat.stages} />
             ) : (
               <p className="muted small">{chat.progress}</p>
             )}
@@ -305,5 +297,20 @@ function ResultCardView({ card, onApprovals }: { card: ResultCard; onApprovals: 
         )}
       </div>
     </div>
+  );
+}
+
+/** A task's way to prod as steps: done ones ticked, the current one named with what it waits for. */
+export function Stages({ stages }: { stages: Stage[] }) {
+  return (
+    <ol className="stages" aria-label="Steps">
+      {stages.map((s) => (
+        <li key={s.label} className={`stage stage-${s.state}`} aria-current={s.state === "now" ? "step" : undefined}>
+          {s.state === "done" ? <CheckIcon width={12} height={12} /> : <i aria-hidden="true" />}
+          {s.label}
+          {s.note && <span className="stage-note">{s.note}</span>}
+        </li>
+      ))}
+    </ol>
   );
 }

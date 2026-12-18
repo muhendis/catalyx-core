@@ -118,6 +118,7 @@ export const CHATS: Chat[] = [
         steps: [
           ["10:24:20", "Pull request #42 opened, feature/churn-v3 → main"],
           ["10:24:30", "Reviewer assigned"],
+          ["10:31:12", "Code review approved"],
           ["10:24:44", "Change record opened, approval requested"],
         ],
       },
@@ -229,26 +230,48 @@ export const QUICK_ACTIONS = [
   { title: "My GPU usage", sub: "By project", prompt: "Summarize my GPU usage for this month." },
 ];
 
+/** A check a prod change passed (or not yet), shown as the evidence an approver decides on. */
+export interface Evidence {
+  label: string;
+  tone: Tone;
+  value: string;
+  detail: string;
+}
+
 export const APPROVAL = {
   title: "Ship churn-model-v3 to prod?",
   requestedBy: "churn-tahmini developer",
   waiting: "waiting 2 hours",
-  text: "Pull request #42 merges feature/churn-v3 into main. v3 replaces churn model v2. After the merge the rollout starts at 10% of traffic, and the agent rolls back on its own if anything goes wrong.",
-  tiles: [
-    ["PR #42", "feature/churn-v3 → main"],
-    ["5 / 5 passed", "Security checks"],
-    ["Better than v2", "Eval result"],
+  text: "Pull request #42 merges feature/churn-v3 into main. v3 replaces churn model v2 in prod.",
+  /** The task's way to prod: the same steps as the chat that asked for it. */
+  stages: CHATS.find((c) => c.id === "churn")?.stages ?? [],
+  evidence: [
+    { label: "Security checks", tone: "ok", value: "5 of 5 passed", detail: "Code, CVE, policy, signature, license" },
+    { label: "Evaluation", tone: "ok", value: "Better than v2", detail: "AUC 0.91 against 0.87, same hold-out set" },
+    { label: "Code review", tone: "ok", value: "Approved", detail: "1 reviewer, no open comments" },
+    { label: "Staging", tone: "ok", value: "Running for 2 hours", detail: "No errors, latency as in v2" },
+  ] as Evidence[],
+  /** What approving does, in order: said before the approver confirms. */
+  onApprove: [
+    "Merges pull request #42 into main",
+    "Starts the prod rollout at 10% of traffic",
+    "Rolls back to v2 on its own if errors rise",
   ],
   details: [
     ["Repo", "vf-ai/churn-model"],
+    ["Branch", "feature/churn-v3 → main"],
     ["Commit", "a3f9c21"],
-    ["Code review", "1 approval needed, reviewer assigned"],
     ["Requested by", "churn-tahmini developer"],
     ["Prepared by", "Deploy agent"],
-    ["Checks", "Code, CVE, policy, signature, license"],
     ["Change record", "Opened automatically"],
   ],
 };
+
+/** Prod changes decided lately: who decided, when, and why for a rejection. */
+export const APPROVALS_DECIDED: { title: string; approved: boolean; by: string; when: string; reason?: string }[] = [
+  { title: "fatura-ozet v1.4 to prod", approved: true, by: "mert.aydin", when: "yesterday" },
+  { title: "rag-asistan v0.8 to prod", approved: false, by: "zeynep.demir", when: "3 days ago", reason: "Eval below the v0.7 baseline" },
+];
 
 export type DeployKind = "Model" | "App" | "Agent" | "MCP server";
 
