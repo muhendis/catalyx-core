@@ -102,7 +102,7 @@ roleRef:
 subjects:
   - { kind: ServiceAccount, name: catalyx-api, namespace: __CATALYX_NAMESPACE__ }
 ---
-# The reconciler changes things only in workspace namespaces (and their Profiles and Namespaces), so a
+# The reconciler changes things only in workspace and apps namespaces (and their Profiles and Namespaces), so a
 # fault in it cannot touch the rest of the cluster. Reads are not admission requests and stay as RBAC
 # allows. Its Lease lives in __CATALYX_NAMESPACE__ and is not one of these resources.
 apiVersion: admissionregistration.k8s.io/v1
@@ -116,7 +116,7 @@ spec:
       - apiGroups: [""]
         apiVersions: ["*"]
         operations: [CREATE, UPDATE, DELETE]
-        resources: [namespaces, persistentvolumeclaims, limitranges]
+        resources: [namespaces, persistentvolumeclaims, limitranges, resourcequotas]
       - apiGroups: [kubeflow.org]
         apiVersions: ["*"]
         operations: [CREATE, UPDATE, DELETE]
@@ -148,10 +148,11 @@ spec:
   validations:
     - expression: >-
         variables.target.startsWith('__CATALYX_NAMESPACE__-u-') ||
-        variables.target.startsWith('__CATALYX_NAMESPACE__-ws-')
+        variables.target.startsWith('__CATALYX_NAMESPACE__-ws-') ||
+        variables.target.startsWith('__CATALYX_NAMESPACE__-apps-')
       messageExpression: >-
-        'catalyx-workspaces changes only workspace namespaces (__CATALYX_NAMESPACE__-u-*, __CATALYX_NAMESPACE__-ws-*),
-        not ' + variables.target
+        'catalyx-workspaces changes only workspace namespaces (__CATALYX_NAMESPACE__-u-*, __CATALYX_NAMESPACE__-ws-*)
+        and apps namespaces (__CATALYX_NAMESPACE__-apps-*, catalyx-hosting.yaml), not ' + variables.target
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

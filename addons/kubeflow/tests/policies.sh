@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Tests addons/kubeflow/overlay/catalyx-workspaces.yaml (D57) in a throwaway Kubernetes 1.31 API server (etcd and
+# Tests addons/kubeflow/overlay/catalyx-workspaces.yaml (D57) and catalyx-hosting.yaml (D78) in a throwaway Kubernetes 1.31 API server (etcd and
 # kube-apiserver in local containers, no cluster touched): the reconciler's and the API's rights, the scope
-# policy that keeps the reconciler inside workspace namespaces, and the notebook limits policy.
+# policy that keeps the reconciler inside workspace and apps namespaces, the notebook limits policy and what
+# may run in an apps namespace.
 #   bash addons/kubeflow/tests/policies.sh        (needs docker, kubectl, openssl and addons/kubeflow/upstream)
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -20,7 +21,7 @@ docker run -d --rm --name "$NET-api" --network "$NET" -p "127.0.0.1:$PORT:6443" 
   kube-apiserver --etcd-servers="http://$NET-etcd:2379" --service-account-key-file=/pki/sa.pub \
   --service-account-signing-key-file=/pki/sa.key --service-account-issuer=https://kubernetes.default.svc \
   --token-auth-file=/pki/tokens.csv --authorization-mode=RBAC --cert-dir=/tmp/certs --secure-port=6443 \
-  --service-cluster-ip-range=10.96.0.0/16 >/dev/null
+  --service-cluster-ip-range=10.96.0.0/16 --allow-privileged=true >/dev/null
 cat > "$W/kubeconfig" <<Y
 apiVersion: v1
 kind: Config
@@ -89,7 +90,9 @@ kind: ServiceAccount
 metadata: {name: catalyx-api, namespace: ai-platform-poc}
 Y
 kubectl wait --for=condition=Established crd --all --timeout=60s >/dev/null
-sed s/__CATALYX_NAMESPACE__/ai-platform-poc/g "$ROOT/addons/kubeflow/overlay/catalyx-workspaces.yaml" | kubectl apply -f - >/dev/null
+for f in catalyx-workspaces.yaml catalyx-hosting.yaml; do
+  sed s/__CATALYX_NAMESPACE__/ai-platform-poc/g "$ROOT/addons/kubeflow/overlay/$f" | kubectl apply -f - >/dev/null
+done
 sleep 2   # the policies take a moment to load
 
 REC=(--as=system:serviceaccount:ai-platform-poc:catalyx-workspaces)
@@ -191,5 +194,49 @@ expect allow "stopping a notebook" "" -- kubectl "${REC[@]}" -n $WS annotate not
 expect deny  "deleting a notebook (only the API and people do)" "forbidden" -- kubectl "${REC[@]}" -n $WS delete notebook gpu1 --wait=false
 expect allow "a home volume" "" -- kubectl "${REC[@]}" -n $WS delete pvc home-ali --wait=false
 expect allow "the Profile" "" -- kubectl "${REC[@]}" delete profile $WS --wait=false
+echo "== app hosting (catalyx-hosting.yaml, D77, D78)"
+APPS=ai-platform-poc-apps-data; REG=image-registry.openshift-image-registry.svc:5000/ai-platform-poc/
+dep() { # dep <ns> <name> <image> [pod securityContext] [container securityContext] [extra pod spec]
+  cat <<Y
+{apiVersion: apps/v1, kind: Deployment, metadata: {name: $2, namespace: $1}, spec: {selector: {matchLabels: {app: $2}}, template: {metadata: {labels: {app: $2}}, spec: {securityContext: ${4:-{runAsNonRoot: true\}}, ${6:-}containers: [{name: app, image: $3, securityContext: ${5:-{allowPrivilegeEscalation: false\}}, resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 500m, memory: 256Mi}}}]}}}}
+Y
+}
+expect allow "an apps namespace with its label and registries" "" -- kubectl "${REC[@]}" apply -f - <<<"{apiVersion: v1, kind: Namespace, metadata: {name: $APPS, labels: {catalyx.io/apps: data}, annotations: {catalyx.io/registries: '$REG,quay.io/catalyx/'}}}"
+expect deny  "an apps namespace without its label" "keeps its label catalyx.io/apps" -- kubectl "${REC[@]}" create ns ai-platform-poc-apps-nolabel
+expect deny  "creating a workspace namespace (the profile controller's)" "creates and deletes only apps namespaces" -- kubectl "${REC[@]}" create ns ai-platform-poc-ws-new2
+expect deny  "creating any other namespace" "only" -- kubectl "${REC[@]}" create ns somewhere
+expect deny  "removing the label of an apps namespace" "keeps its label catalyx.io/apps" -- kubectl "${REC[@]}" label ns $APPS catalyx.io/apps-
+expect allow "the team's quota there" "" -- kubectl "${REC[@]}" -n $APPS create quota catalyx-apps --hard=cpu=8,memory=32Gi
+expect deny  "a quota in another namespace" "changes only workspace namespaces" -- kubectl "${REC[@]}" -n other create quota x --hard=cpu=1
+expect allow "default-deny and gateway NetworkPolicies there" "" -- kubectl "${REC[@]}" -n $APPS apply -f - <<<"{apiVersion: networking.k8s.io/v1, kind: NetworkPolicy, metadata: {name: catalyx-default-deny}, spec: {podSelector: {}, policyTypes: [Ingress]}}"
+expect allow "the API's binding (bind catalyx-apps)" "" -- kubectl "${REC[@]}" -n $APPS create rolebinding catalyx-api-apps --clusterrole=catalyx-apps --serviceaccount=ai-platform-poc:catalyx-api
+expect deny  "binding catalyx-apps in a workspace namespace" "bound only in apps namespaces" -- kubectl "${REC[@]}" -n $WS create rolebinding x --clusterrole=catalyx-apps --serviceaccount=ai-platform-poc:catalyx-api
+expect deny  "binding catalyx-apps in another namespace" "forbidden" -- kubectl "${REC[@]}" -n other create rolebinding x --clusterrole=catalyx-apps --serviceaccount=ai-platform-poc:catalyx-api
+echo "  (the API)"
+expect allow "an app's Deployment" "" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS hello ${REG}catalyx-hello:v1)"
+expect allow "an app from the second allowed registry" "" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS second quay.io/catalyx/x:v1)"
+expect deny  "an image from another registry" "image not from an allowed registry" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS evil docker.io/evil:latest)"
+expect deny  "a registry name used as a prefix trick" "image not from an allowed registry" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS trick quay.io/catalyx-evil/x:v1)"
+expect deny  "no runAsNonRoot" "runAsNonRoot to true" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS root ${REG}x:v1 '{}')"
+expect deny  "privilege escalation not turned off" "allowPrivilegeEscalation to false" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS esc ${REG}x:v1 '' '{}')"
+expect deny  "a privileged container" "must not be privileged" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS priv ${REG}x:v1 '' '{privileged: true}')"
+expect deny  "host network" "host network, PID and IPC" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS hostnet ${REG}x:v1 '' '' 'hostNetwork: true, ')"
+expect deny  "a host path volume" "host path volumes" -- kubectl "${API[@]}" apply -f - <<<"$(dep $APPS hostpath ${REG}x:v1 '' '' 'volumes: [{name: h, hostPath: {path: /}}], ')"
+expect deny  "no resource limits" "requests and limits" -- kubectl "${API[@]}" apply -f - <<<"{apiVersion: apps/v1, kind: Deployment, metadata: {name: nolimits, namespace: $APPS}, spec: {selector: {matchLabels: {app: nolimits}}, template: {metadata: {labels: {app: nolimits}}, spec: {securityContext: {runAsNonRoot: true}, containers: [{name: app, image: ${REG}x:v1, securityContext: {allowPrivilegeEscalation: false}}]}}}}"
+expect allow "a ClusterIP Service" "" -- kubectl "${API[@]}" -n $APPS create service clusterip hello --tcp=80:8080
+expect deny  "a NodePort Service (the gateway is the one way in)" "only ClusterIP Services" -- kubectl "${API[@]}" -n $APPS create service nodeport np --tcp=80:8080
+expect allow "a Secret and an autoscaler" "" -- kubectl "${API[@]}" -n $APPS apply -f - <<<"{apiVersion: v1, kind: List, items: [{apiVersion: v1, kind: Secret, metadata: {name: hello-env}, stringData: {TOKEN: x}}, {apiVersion: autoscaling/v2, kind: HorizontalPodAutoscaler, metadata: {name: hello}, spec: {scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: hello}, minReplicas: 1, maxReplicas: 3, metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}}]}}]}"
+expect allow "reading pods and events" "" -- kubectl "${API[@]}" -n $APPS get pods,events
+expect deny  "creating a pod itself (RBAC)" "forbidden" -- kubectl "${API[@]}" -n $APPS run x --image=${REG}x:v1
+expect deny  "a Deployment in a workspace namespace" "forbidden" -- kubectl "${API[@]}" apply -f - <<<"$(dep $WS hello ${REG}x:v1)"
+expect deny  "a Deployment in the Catalyx namespace" "forbidden" -- kubectl "${API[@]}" apply -f - <<<"$(dep ai-platform-poc hello ${REG}x:v1)"
+echo "  (everyone)"
+kubectl -n $APPS create serviceaccount default >/dev/null   # no controller manager here to make it
+expect deny  "a pod with another image, as cluster admin" "image not from an allowed registry" -- kubectl -n $APPS run x --image=docker.io/evil:latest --overrides='{"spec":{"securityContext":{"runAsNonRoot":true},"containers":[{"name":"x","image":"docker.io/evil:latest","securityContext":{"allowPrivilegeEscalation":false},"resources":{"requests":{"cpu":"1","memory":"1Gi"},"limits":{"cpu":"1","memory":"1Gi"}}}]}}'
+expect deny  "an apps namespace without its label, even as cluster admin" "keeps its label catalyx.io/apps" -- kubectl create ns ai-platform-poc-apps-new
+kubectl apply -f - >/dev/null <<<"{apiVersion: v1, kind: Namespace, metadata: {name: ai-platform-poc-apps-new, labels: {catalyx.io/apps: new}}}"
+expect deny  "an apps namespace whose registries are not written yet" "not ready yet" -- kubectl apply -f - <<<"$(dep ai-platform-poc-apps-new a ${REG}x:v1)"
+expect allow "deleting an apps namespace" "" -- kubectl "${REC[@]}" delete ns ai-platform-poc-apps-new --wait=false
+expect deny  "deleting another namespace" "forbidden" -- kubectl "${REC[@]}" delete ns other --wait=false
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

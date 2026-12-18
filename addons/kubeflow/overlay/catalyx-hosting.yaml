@@ -1,0 +1,236 @@
+# Catalyx app hosting (D75 to D78, docs/hosting.md): the rights of the two Catalyx accounts for the apps
+# namespaces, and the admission policies that bound what runs there, whatever made the request.
+#
+#   catalyx-workspaces (the reconciler): makes, per team workspace, the namespace
+#     __CATALYX_NAMESPACE__-apps-<team> with its quota, default requests, NetworkPolicies and the API's
+#     RoleBinding. Policy catalyx-workspaces-scope (catalyx-workspaces.yaml) keeps it inside the workspace and
+#     apps namespaces.
+#   catalyx-api: manages apps (Deployment, Service, HorizontalPodAutoscaler, Secret) only in an apps
+#     namespace, through the RoleBinding catalyx-api-apps the reconciler makes there (ClusterRole catalyx-apps).
+#   catalyx-apps (policy): in an apps namespace, pods only from the allowed registries the reconciler writes on
+#     the namespace (annotation catalyx.io/registries), non-root, never privileged, no host network, PID, IPC or
+#     host paths, always CPU and memory requests and limits; Services only of type ClusterIP, so the gateway
+#     stays the one way in (D76).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalyx-hosting
+rules:
+  # Apps namespaces are made and removed by the reconciler (not by a profile controller, unlike workspaces).
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [create, delete]
+  - apiGroups: [""]
+    resources: [resourcequotas]
+    verbs: [create, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    verbs: [bind]
+    resourceNames: [catalyx-apps]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: catalyx-hosting
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: catalyx-hosting
+subjects:
+  - { kind: ServiceAccount, name: catalyx-workspaces, namespace: __CATALYX_NAMESPACE__ }
+---
+# The reconciler creates and deletes only apps namespaces (workspace namespaces stay the profile controller's),
+# and an apps namespace always carries the label the policies below select it by: without it, they would not
+# apply there.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalyx-hosting-namespaces
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [namespaces]
+  variables:
+    - name: apps
+      expression: "request.name.startsWith('__CATALYX_NAMESPACE__-apps-')"
+    - name: reconciler
+      expression: request.userInfo.username == 'system:serviceaccount:__CATALYX_NAMESPACE__:catalyx-workspaces'
+  validations:
+    - expression: "!variables.reconciler || request.operation == 'UPDATE' || variables.apps"
+      messageExpression: "'catalyx-workspaces creates and deletes only apps namespaces (__CATALYX_NAMESPACE__-apps-*), not ' + request.name"
+      reason: Forbidden
+    - expression: >-
+        request.operation == 'DELETE' || !variables.apps ||
+        (has(object.metadata.labels) && 'catalyx.io/apps' in object.metadata.labels)
+      message: an apps namespace keeps its label catalyx.io/apps (the hosting policies select it by that label)
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalyx-hosting-namespaces
+spec:
+  policyName: catalyx-hosting-namespaces
+  validationActions: [Deny]
+---
+# The app rights are bound only in apps namespaces: elsewhere the policies below would not hold for what the
+# API makes with them.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalyx-apps-binding
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [rolebindings]
+  validations:
+    - expression: "object.roleRef.name != 'catalyx-apps' || request.namespace.startsWith('__CATALYX_NAMESPACE__-apps-')"
+      messageExpression: "'catalyx-apps is bound only in apps namespaces (__CATALYX_NAMESPACE__-apps-*), not in ' + request.namespace"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalyx-apps-binding
+spec:
+  policyName: catalyx-apps-binding
+  validationActions: [Deny]
+---
+# Bound per apps namespace by the reconciler (RoleBinding catalyx-api-apps), never cluster-wide.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalyx-apps
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [""]
+    resources: [services, secrets]
+    verbs: [get, list, create, patch, update, delete]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, create, patch, update, delete]
+  # The state of an app: its rollout, its pods, their logs and events, the quota.
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods, pods/log, events, resourcequotas]
+    verbs: [get, list]
+---
+# What may run in an apps namespace. Pods are checked as well as Deployments: whatever makes a pod (the
+# ReplicaSet controller, kubectl, a cluster admin) passes the same rules, and a Deployment is refused at once
+# instead of failing later in its ReplicaSet.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalyx-apps
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: catalyx.io/apps, operator: Exists }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [CREATE]
+        resources: [pods]
+      - apiGroups: [apps]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  variables:
+    - name: pod
+      expression: "object.kind == 'Pod' ? object.spec : object.spec.template.spec"
+    - name: containers
+      expression: >-
+        variables.pod.containers +
+        (has(variables.pod.initContainers) ? variables.pod.initContainers : [])
+    - name: ann
+      expression: "has(namespaceObject.metadata.annotations) ? namespaceObject.metadata.annotations : {}"
+    - name: registries
+      expression: >-
+        'catalyx.io/registries' in variables.ann ?
+        variables.ann['catalyx.io/registries'].split(',').filter(r, r != '') : []
+  validations:
+    - expression: size(variables.registries) > 0
+      message: this apps namespace is not ready yet (Catalyx has not written its allowed registries); try again in a minute
+      reason: Forbidden
+    - expression: variables.containers.all(c, variables.registries.exists(r, c.image.startsWith(r)))
+      messageExpression: >-
+        'image not from an allowed registry (' + variables.registries.join(', ') + '): ' +
+        variables.containers.filter(c, !variables.registries.exists(r, c.image.startsWith(r))).map(c, c.image).join(', ')
+      reason: Forbidden
+    - expression: >-
+        !(has(variables.pod.hostNetwork) && variables.pod.hostNetwork) &&
+        !(has(variables.pod.hostPID) && variables.pod.hostPID) &&
+        !(has(variables.pod.hostIPC) && variables.pod.hostIPC)
+      message: host network, PID and IPC are not allowed
+      reason: Forbidden
+    - expression: "!has(variables.pod.volumes) || variables.pod.volumes.all(v, !has(v.hostPath))"
+      message: host path volumes are not allowed
+      reason: Forbidden
+    - expression: >-
+        has(variables.pod.securityContext) && has(variables.pod.securityContext.runAsNonRoot) &&
+        variables.pod.securityContext.runAsNonRoot
+      message: pods must set securityContext.runAsNonRoot to true
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c, has(c.securityContext) &&
+          has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation &&
+          !(has(c.securityContext.privileged) && c.securityContext.privileged))
+      message: every container must set allowPrivilegeEscalation to false and must not be privileged
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c, has(c.resources) &&
+          has(c.resources.requests) && 'cpu' in c.resources.requests && 'memory' in c.resources.requests &&
+          has(c.resources.limits) && 'cpu' in c.resources.limits && 'memory' in c.resources.limits)
+      message: every container needs CPU and memory requests and limits
+      reason: Invalid
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalyx-apps
+spec:
+  policyName: catalyx-apps
+  validationActions: [Deny]
+---
+# An app is reached only through the gateway (D76): no NodePort, LoadBalancer or ExternalName Service.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalyx-apps-services
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: catalyx.io/apps, operator: Exists }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [services]
+  validations:
+    - expression: "!has(object.spec.type) || object.spec.type == 'ClusterIP'"
+      messageExpression: "'only ClusterIP Services in an apps namespace, not ' + object.spec.type"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalyx-apps-services
+spec:
+  policyName: catalyx-apps-services
+  validationActions: [Deny]

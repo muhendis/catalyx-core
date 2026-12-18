@@ -252,7 +252,7 @@ for n, needs in want.items():
     for w in needs:
         if w not in t: bad.append(f"{n}: no {w}")
 # No file the installs use names the namespace (docs, tests and the Rust tests may).
-files = ["addons/kubeflow/overlay/catalyx-workspaces.yaml", "addons/kubeflow/overlay/istio-auth.yaml",
+files = ["addons/kubeflow/overlay/catalyx-workspaces.yaml", "addons/kubeflow/overlay/catalyx-hosting.yaml", "addons/kubeflow/overlay/istio-auth.yaml",
          "addons/kubeflow/overlay/oauth2_proxy.cfg", "addons/kubeflow/models-namespace.yaml",
          "core/web/src/console-workspaces.tsx", "core/chart/templates/config.yaml", "core/chart/templates/web.yaml"]
 files += [os.path.relpath(f, root) for f in glob.glob(f"{root}/addons/*/chart/templates/*.yaml")]

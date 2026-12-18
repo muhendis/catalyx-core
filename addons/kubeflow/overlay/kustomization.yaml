@@ -42,6 +42,7 @@ resources:
   - openshift-scc.yaml
   - limitranges.yaml
   - catalyx-workspaces.yaml   # Catalyx workspaces: rights and admission policies (D57)
+  - catalyx-hosting.yaml      # Catalyx app hosting: rights and admission policies (D78)
 
 configMapGenerator:
   # Keycloak instead of Dex (the upstream file is written for Dex).
