@@ -221,6 +221,32 @@ sequenceDiagram
 Stop and start set and clear Kubeflow's `kubeflow-resource-stopped` annotation. The pod goes away and
 the volumes stay. Delete removes only the Notebook; the person's home and the team's volume stay.
 
+### Why notebooks open on their own address (D73)
+
+*Open* goes to `https://notebooks-<namespace>.<apps-domain>/notebook/<ns>/<name>/`, not to an address
+under Catalyx (`catalyx-…`) or Kubeflow (`kubeflow-…`).
+
+In short: a notebook runs code its users write. If it opened on the Catalyx address, a person's code
+could take over the Catalyx session of a teammate who opens that notebook, and act with the teammate's
+rights. On its own address the browser keeps the two apart, so it cannot. A proxy would not change this:
+the browser judges a page only by the address in its address bar.
+
+| Option | Why not, or why |
+| --- | --- |
+| Under the Catalyx address, through a proxy | Unsafe for the reason above. It would also need a proxy of our own: an Ingress cannot point to another namespace, and the OpenShift router gives a host to one namespace only, unless a router-wide setting changes |
+| Inside a Catalyx page (iframe) | Safe, but JupyterLab and VS Code refuse to be framed by another site; every notebook image would need a setting. Fragile |
+| Under the Kubeflow address (before D73) | Notebooks share an origin with the Kubeflow dashboard: the same risk, for the Kubeflow session |
+| **An address of their own (chosen)** | Notebook code is kept apart from Catalyx and from the Kubeflow dashboard |
+
+How it works: Kubeflow's oauth2-proxy, which already signs Kubeflow in, has a second Ingress,
+`catalyx-notebooks`, that serves only `/notebook/` and `/oauth2/` on the notebooks address (anything else
+answers 503). Its redirect URL is a path, so it signs in on whichever address the request came to, and
+the Keycloak client `kubeflow` allows both. Nothing on the router, the mesh or the cluster's settings
+changed, and no new component was added.
+
+The cost: the address differs from Catalyx's, and the first visit in a session takes one click on
+*Sign in with Catalyx*, with no password while the Keycloak session lasts.
+
 ### An admin creates a team and adds members
 
 1. Console → Workspaces → *New team*: name, plan, first lead.
