@@ -108,11 +108,9 @@ a.nav-item { text-decoration: none; }
   border-radius: var(--radius-sm);
 }
 .console-badge svg { width: 14px; height: 14px; flex: none; }
-.shell.in-console .crumb-root:first-child { color: var(--accent-text); font-weight: var(--weight-medium); }
+.shell.in-console .crumb-root:first-child { font-weight: var(--weight-medium); }
 .console-toggle { color: var(--text); background: var(--surface); border-color: var(--border); box-shadow: var(--shadow-xs); }
 .console-toggle:hover { border-color: var(--border-strong); background: var(--surface-2); }
-.console-toggle.on { color: var(--accent-text); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: none; }
-.console-toggle.on:hover { border-color: var(--accent); }
 
 /* ------------------------------------------------------------------ user menu (account.tsx) */
 .user-menu { position: relative; }

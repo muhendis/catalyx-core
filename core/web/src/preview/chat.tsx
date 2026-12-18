@@ -273,8 +273,9 @@ function ResultCardView({ card, onApprovals }: { card: ResultCard; onApprovals: 
             {card.actions[0]} <ArrowRightIcon width={14} height={14} />
           </button>
         ) : (
-          card.actions.map((a, i) => (
-            <PreviewButton key={a} primary={i === 0}>
+          // One primary action in a conversation: the approval. A finished result's actions are secondary.
+          card.actions.map((a) => (
+            <PreviewButton key={a}>
               {a}
             </PreviewButton>
           ))

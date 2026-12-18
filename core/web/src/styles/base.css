@@ -24,7 +24,6 @@ b, strong { font-weight: var(--weight-semibold); }
 code, pre, .mono { font-family: var(--font-mono); font-size: 0.88em; }
 :not(pre) > code {
   background: var(--surface-2);
-  border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   padding: 0 0.3em;
   white-space: nowrap;
@@ -252,6 +251,21 @@ a { color: var(--accent-text); text-underline-offset: 2px; }
 .row-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .res { display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .repo { font-size: var(--text-xs); white-space: nowrap; }
+
+/* Calm rows. A list repeats its row many times, so whatever sits in every row must be quiet; only what
+   differs (a problem, the main action) stands out. Identifiers are plain muted text, not boxes. */
+.tbl :not(pre) > code, small > code { background: none; padding: 0; color: var(--muted); }
+/* With a mouse, a row's secondary buttons and in-row choices show their frame when the row is pointed at or
+   focused; they are always there as words. Touch screens (no hover) keep the frames. */
+@media (hover: hover) {
+  .tbl tbody tr:not(.detail) td:not(.tbl-empty) .btn-ghost:not(.btn-open) { background: transparent; border-color: transparent; box-shadow: none; }
+  .tbl tbody tr:not(.detail):is(:hover, :focus-within) td:not(.tbl-empty) .btn-ghost:not(.btn-open) { background: var(--surface); border-color: var(--border); }
+  .tbl tbody tr:not(.detail) .cell-select { background-color: transparent; border-color: transparent; }
+  .tbl tbody tr:not(.detail):is(:hover, :focus-within) .cell-select, .tbl .cell-select:focus-visible { background-color: var(--surface); border-color: var(--border); }
+  /* Delete, revoke, remove: one word in grey in every row, red when the row is pointed at (a confirmation follows). */
+  .tbl tbody tr:not(.detail) td .btn-quiet.danger { color: var(--muted); }
+  .tbl tbody tr:not(.detail):is(:hover, :focus-within) td .btn-quiet.danger { color: var(--bad); }
+}
 
 @media (max-width: 1100px) {
   .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); }

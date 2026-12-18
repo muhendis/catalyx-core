@@ -113,6 +113,9 @@ simply shown (no "show 3 more"). Below these a short list stays a plain table.
 - Forms: `label.field` (label above, 32px control, `small` = hint), `.form-grid` (3 columns; `.span-2`,
   `.span-all`), `.form-actions`, `fieldset.choices` > `.choice-list` > `label.choice`, `.cell-select`;
   outside a field: `.input`, `.select`, `.textarea`.
+- Calm rows (base.css): in a `.tbl`, inline `code` is plain muted text; with a mouse, `.btn-ghost`
+  (not `.btn-open`), `.cell-select` and `.btn-quiet.danger` show their frame or red only on the row's
+  hover or focus. `StatePill` ok and idle are a dot and a word; busy and bad stay filled.
 - Tables: `.tbl-wrap` > `table.tbl` (36px rows, sentence-case heads); `.cell-main`, `.cell-action`,
   `.row-actions`, `.tbl-empty`, `tr.detail`, `.tbl-select` + `tr.selected`, `.tbl-inner`; `.tbl-scroll`,
   `.tbl-cards`, `.clip`, `.th-sort`, `.list-bar`, `.list-title`, `.list-foot`, `.no-matches`, `.soon`.
