@@ -129,6 +129,9 @@ fn service(ns: &str, name: &str) -> String {
 fn hpa(ns: &str, name: &str) -> String {
     format!("/apis/autoscaling/v2/namespaces/{ns}/horizontalpodautoscalers/{name}")
 }
+fn egress(ns: &str, name: &str) -> String {
+    format!("/apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies/{}", objects::egress_name(name))
+}
 fn secrets(ns: &str) -> String {
     format!("/api/v1/namespaces/{ns}/secrets")
 }
@@ -142,7 +145,8 @@ fn events(ns: &str) -> String {
     format!("/api/v1/namespaces/{ns}/events")
 }
 
-/// Writes one revision of an app: its Secret if missing, then Deployment, Service and autoscaler.
+/// Writes one revision of an app: its Secret if missing, its outgoing connections, then Deployment,
+/// Service and autoscaler.
 async fn apply(w: &Workspaces, app: &str, ns: &str, protocol: Protocol, revision: i32, spec: &Spec) -> anyhow::Result<()> {
     if w.kube.get(&secret(ns, app)).await?.is_none() {
         match w.kube.create(&secrets(ns), &objects::secret(ns, app)).await {
@@ -150,6 +154,9 @@ async fn apply(w: &Workspaces, app: &str, ns: &str, protocol: Protocol, revision
             _ => {}
         }
     }
+    // Outgoing connections before the pods that use them (D84).
+    let eg = objects::egress_policy(&w.cfg, ns, app, spec);
+    w.kube.apply(&egress(ns, app), &eg, MANAGER).await?;
     for o in objects::app_objects(ns, app, protocol, revision, spec) {
         let path = paths::of(&o).ok_or_else(|| anyhow::anyhow!("no path for {}", o["kind"]))?;
         w.kube.apply(&path, &o, MANAGER).await?;
@@ -162,7 +169,7 @@ async fn apply(w: &Workspaces, app: &str, ns: &str, protocol: Protocol, revision
 
 /// Takes every object of an app away; what is gone already is fine.
 async fn delete_objects(w: &Workspaces, app: &str, ns: &str) -> anyhow::Result<()> {
-    for p in [hpa(ns, app), deployment(ns, app), service(ns, app), secret(ns, app)] {
+    for p in [hpa(ns, app), deployment(ns, app), service(ns, app), secret(ns, app), egress(ns, app)] {
         w.kube.delete(&p).await?;
     }
     Ok(())
@@ -366,7 +373,7 @@ async fn create(State(state): State<AppState>, user: AuthUser, b: Result<Json<Ne
         name: req.name.clone(),
         url: format!("http://{}.{ns}.svc.cluster.local", req.name),
         description: Some(description.map(String::from).unwrap_or_else(|| format!("App of team {}", ws.name))),
-        requests_per_minute: None,
+        requests_per_minute: Some(req.spec.requests_per_minute),
         timeout_seconds: Some(req.protocol.timeout_seconds()),
     };
     state.gateway.publish(publish, &user).await?;
@@ -429,6 +436,11 @@ async fn roll_out(state: &AppState, w: &Workspaces, h: &HostingConfig, user: &Au
     };
     // Written also when nothing changed, so a Deployment removed by hand comes back.
     apply(w, &a.name, &a.namespace, a.protocol, revision, &spec).await.map_err(kerr)?;
+    // The gateway's limit follows the version (D85); an app whose service is gone keeps running unpublished.
+    match state.gateway.set_limit(&a.name, spec.requests_per_minute).await {
+        Ok(()) | Err(ApiError::NotFound(_)) => {}
+        Err(e) => return Err(e),
+    }
     if revision != a.revision {
         w.db.audit(
             &actor(user),

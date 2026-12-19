@@ -11,6 +11,7 @@ import {
   errorText,
   quantity,
   sendApi,
+  type AppConnection,
   type AppDetail,
   type AppProtocol,
   type AppSpec,
@@ -20,7 +21,7 @@ import {
 } from "./api";
 import { CopyButton } from "./credentials";
 import { AlertIcon, ArrowRightIcon, BotIcon, CodeIcon, PlugIcon, PlusIcon, RefreshIcon, RoutesIcon, WindowIcon } from "./icons";
-import { Banner, EmptyState, FormPanel, ListBar, ListFoot, NoMatches, PageHead, Section, SortTh, StateDot, StatePill, Tag, by, rowToggle, useList, type ListFilter, type Tone } from "./ui";
+import { Banner, EmptyState, FormPanel, ListBar, ListFoot, NoMatches, PageHead, Section, Segmented, SortTh, StateDot, StatePill, Tag, by, rowToggle, useList, type ListFilter, type Tone } from "./ui";
 import { when } from "./workspaces";
 
 // ------------------------------------------------------------------ words and marks
@@ -31,6 +32,19 @@ export const PROTOCOLS: Record<AppProtocol, { label: string; noun: string; icon:
   a2a: { label: "A2A agent", noun: "A2A agent", icon: <BotIcon />, hint: "An agent other agents call (Agent2Agent)" },
   grpc: { label: "gRPC", noun: "gRPC service", icon: <RoutesIcon />, hint: "Not offered yet: its gateway route comes next" },
 };
+
+/** The platform services an app may connect to (D84), and their address inside the cluster. Everything
+ *  else is closed: no internet, no other namespace; DNS only. */
+export const CONNECTIONS: Record<AppConnection, { label: string; hint: string; address: (catalyxNs: string) => string }> = {
+  litellm: { label: "LiteLLM", hint: "Models, through the model gateway (with a LiteLLM key)", address: (ns) => `http://catalyx-litellm.${ns}-litellm.svc:4000` },
+  keycloak: { label: "Keycloak", hint: "Sign-in: check callers' tokens against its keys", address: (ns) => `http://catalyx-keycloak.${ns}.svc:8080` },
+};
+
+/** The Catalyx namespace, from an apps namespace (<ns>-apps-<team>, D69). */
+export function catalyxNamespace(appsNamespace: string): string {
+  const i = appsNamespace.lastIndexOf("-apps-");
+  return i > 0 ? appsNamespace.slice(0, i) : appsNamespace;
+}
 
 const STATE: Record<AppStateName, [Tone, string]> = {
   running: ["ok", "Running"],
@@ -85,9 +99,14 @@ function sizeText(s: AppSpec): string {
   if (s.gpu > 0) parts.push(`${s.gpu} GPU`);
   return parts.join(", ");
 }
+/** What an app scales on, in words: "CPU 70%, memory 80%". */
+function targetsText(s: Pick<AppSpec, "targetCpu" | "targetMemory">): string {
+  const t = [s.targetCpu != null ? `CPU ${s.targetCpu}%` : "", s.targetMemory != null ? `memory ${s.targetMemory}%` : ""].filter(Boolean);
+  return t.join(", ") || "nothing";
+}
 function replicasText(s: AppSpec): string {
   if (s.minReplicas === 0) return "Stopped (0)";
-  if (s.maxReplicas > s.minReplicas) return `${s.minReplicas} to ${s.maxReplicas}, by CPU at ${s.targetCpu}%`;
+  if (s.maxReplicas > s.minReplicas) return `${s.minReplicas} to ${s.maxReplicas}, on ${targetsText(s)}`;
   return `${s.minReplicas}`;
 }
 
@@ -554,6 +573,19 @@ function AppView(props: { user: User; name: string; teams: AppTeam[]; onBack: ()
               </p>
             </div>
           )}
+          <div className="ws-use-row app-call" data-testid="app-connections">
+            <h4>Connects to</h4>
+            <p className="muted small min0">
+              {(spec.connections ?? []).length === 0
+                ? "Nothing outside its own pods: no internet, no other namespace (names still resolve)."
+                : (spec.connections ?? []).map((c, i) => (
+                    <span key={c}>
+                      {i > 0 && " · "}
+                      <b>{CONNECTIONS[c].label}</b> <code>{CONNECTIONS[c].address(catalyxNamespace(app.namespace))}</code>
+                    </span>
+                  ))}
+            </p>
+          </div>
         </div>
       )}
 
@@ -810,7 +842,13 @@ function Events({ app }: { app: AppDetail }) {
 const CPU = ["100m", "250m", "500m", "1", "2", "4", "8", "16"];
 const MEMORY = ["128Mi", "256Mi", "512Mi", "1Gi", "2Gi", "4Gi", "8Gi", "16Gi", "32Gi", "64Gi"];
 const MAX_REPLICAS = 20;
-type Field = "team" | "name" | "image" | "port" | "cpu" | "replicas" | "env" | "secrets" | "description";
+type Field = "team" | "name" | "image" | "port" | "rpm" | "health" | "metrics" | "cpu" | "replicas" | "env" | "secrets" | "description";
+type Mode = "fixed" | "auto" | "stopped";
+/** How long the autoscaler waits before it removes replicas (D85). */
+const WAITS = [60, 120, 300, 600, 900, 1800];
+const waitText = (sec: number) => (sec < 60 ? `${sec} s` : `${sec / 60} min`);
+const URL_PATH = /^\/[A-Za-z0-9/._~-]{0,199}$/;
+const whole = (v: string) => (/^\d+$/.test(v) ? Number(v) : NaN);
 
 /** What is wrong with an app's name, in the API's rules (hosting/mod.rs check_app_name), or null. */
 export function appNameProblem(n: string): string | null {
@@ -874,6 +912,12 @@ function fieldOf(message: string): Field | null {
     minReplicas: "replicas",
     maxReplicas: "replicas",
     targetCpu: "replicas",
+    targetMemory: "replicas",
+    scaleDownSeconds: "replicas",
+    requestsPerMinute: "rpm",
+    healthPath: "health",
+    metricsPath: "metrics",
+    metricsPort: "metrics",
     env: "env",
     "env, secretEnv": "env",
     secretEnv: "secrets",
@@ -884,9 +928,23 @@ function fieldOf(message: string): Field | null {
   return map[head] ?? null;
 }
 
+/** A section of the app form: a heading, an optional line under it, its fields. */
+function FormSection(props: { id: string; title: string; text?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="app-sec" aria-labelledby={`app-sec-${props.id}`} data-testid={`app-sec-${props.id}`}>
+      <div className="app-sec-head">
+        <h4 id={`app-sec-${props.id}`}>{props.title}</h4>
+        {props.text && <p className="muted small">{props.text}</p>}
+      </div>
+      <div className="form-grid">{props.children}</div>
+    </section>
+  );
+}
+
 function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone: (name: string) => void; onCancel: () => void }) {
   const edit = props.app;
   const s = edit?.spec;
+  const initialMode: Mode = !s ? "fixed" : s.minReplicas === 0 ? "stopped" : s.maxReplicas > s.minReplicas ? "auto" : "fixed";
   const [form, setForm] = useState(() => ({
     team: edit?.team ?? props.teams[0]?.name ?? "",
     name: edit?.name ?? "",
@@ -894,22 +952,42 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     description: edit?.description ?? "",
     image: s?.image ?? "",
     port: String(s?.port ?? 8080),
+    rpm: String(s?.requestsPerMinute ?? 600),
+    health: s?.healthPath ?? "",
+    metricsPath: s?.metricsPath ?? "",
+    metricsPort: s?.metricsPort ? String(s.metricsPort) : "",
     cpu: s?.cpu ?? "250m",
     memory: s?.memory ?? "256Mi",
     gpu: String(s?.gpu ?? 0),
-    min: String(s?.minReplicas ?? 1),
-    max: String(s?.maxReplicas ?? 1),
+    mode: initialMode,
+    count: String(s && s.minReplicas > 0 && initialMode === "fixed" ? s.minReplicas : 1),
+    min: String(initialMode === "auto" ? s!.minReplicas : 1),
+    max: String(initialMode === "auto" ? s!.maxReplicas : 3),
+    onCpu: s ? s.targetCpu != null : true,
+    cpuTarget: String(s?.targetCpu ?? 70),
+    onMemory: s?.targetMemory != null,
+    memoryTarget: String(s?.targetMemory ?? 80),
+    wait: String(s?.scaleDownSeconds ?? 300),
     env: s ? Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join("\n") : "",
     secrets: s?.secretEnv.join(" ") ?? "",
     note: "",
   }));
+  type F = typeof form;
+  const [connections, setConnections] = useState<AppConnection[]>(() => s?.connections ?? []);
   const [tried, setTried] = useState(false);
   const [server, setServer] = useState<{ field: Field | null; text: string } | null>(null);
   const [sending, setSending] = useState(false);
   const refs = useRef<Partial<Record<Field, HTMLElement | null>>>({});
+  const reg = (f: Field) => (el: HTMLElement | null) => {
+    refs.current[f] = el;
+  };
   const team = props.teams.find((t) => t.name === form.team) ?? props.teams[0];
-  const set = (k: keyof typeof form, v: string) => {
+  const set = <K extends keyof F>(k: K, v: F[K]) => {
     setForm((f) => ({ ...f, [k]: v }));
+    setServer(null);
+  };
+  const toggle = (c: AppConnection) => {
+    setConnections((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c].sort()));
     setServer(null);
   };
 
@@ -924,6 +1002,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     return list.includes(form.memory) ? list : [...list, form.memory];
   }, [team, form.memory]);
 
+  // ---- checks, in the API's words (hosting/mod.rs Spec::validate)
   const parsed = parseEnv(form.env);
   const secretNames = form.secrets.split(/[\s,]+/).filter(Boolean);
   const problems: Partial<Record<Field, string>> = {};
@@ -937,13 +1016,32 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
   else if (/\s/.test(img)) problems.image = "An image name has no spaces.";
   else if (team && !team.registries.some((r) => img.startsWith(r) && img.length > r.length)) problems.image = `It must come from ${team.registries.join(" or ")}`;
   else if (imageVersionProblem(img)) problems.image = imageVersionProblem(img) ?? undefined;
-  const port = Number(form.port);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) problems.port = "A port from 1 to 65535.";
-  const min = Number(form.min);
-  const max = Number(form.max);
-  if (!Number.isInteger(min) || min < 0 || min > MAX_REPLICAS) problems.replicas = `Minimum: 0 to ${MAX_REPLICAS}.`;
-  else if (!Number.isInteger(max) || max < 1 || max > MAX_REPLICAS) problems.replicas = `Maximum: 1 to ${MAX_REPLICAS}.`;
-  else if (max < min) problems.replicas = "The maximum is below the minimum.";
+  const port = whole(form.port);
+  if (!(port >= 1 && port <= 65535)) problems.port = "A port from 1 to 65535.";
+  const rpm = whole(form.rpm);
+  if (!(rpm >= 1 && rpm <= 100000)) problems.rpm = "1 to 100000 a minute.";
+  const health = form.health.trim();
+  if (health && !URL_PATH.test(health)) problems.health = "A path such as /healthz: starts with /, no spaces or ?.";
+  const metricsPath = form.metricsPath.trim();
+  const metricsPort = form.metricsPort ? whole(form.metricsPort) : NaN;
+  if (metricsPath && !URL_PATH.test(metricsPath)) problems.metrics = "A path such as /metrics: starts with /, no spaces or ?.";
+  else if (metricsPath && !(metricsPort >= 1 && metricsPort <= 65535)) problems.metrics = "Give the port the metrics are on.";
+  else if (!metricsPath && form.metricsPort) problems.metrics = "Give the path the metrics are on.";
+  else if (metricsPath && metricsPort === port) problems.metrics = "A port of its own, not the app's port, so the metrics are never public.";
+  const count = whole(form.count);
+  const min = whole(form.min);
+  const max = whole(form.max);
+  const cpuTarget = whole(form.cpuTarget);
+  const memoryTarget = whole(form.memoryTarget);
+  if (form.mode === "fixed" && !(count >= 1 && count <= MAX_REPLICAS)) problems.replicas = `Replicas: 1 to ${MAX_REPLICAS}.`;
+  if (form.mode === "auto") {
+    if (!(min >= 1 && min <= MAX_REPLICAS)) problems.replicas = `Minimum: 1 to ${MAX_REPLICAS}.`;
+    else if (!(max >= 1 && max <= MAX_REPLICAS)) problems.replicas = `Maximum: up to ${MAX_REPLICAS}.`;
+    else if (max <= min) problems.replicas = "The maximum must be above the minimum, or choose Fixed.";
+    else if (!form.onCpu && !form.onMemory) problems.replicas = "Scale on CPU, memory or both.";
+    else if (form.onCpu && !(cpuTarget >= 10 && cpuTarget <= 95)) problems.replicas = "CPU target: 10 to 95%.";
+    else if (form.onMemory && !(memoryTarget >= 10 && memoryTarget <= 95)) problems.replicas = "Memory target: 10 to 95%.";
+  }
   if (parsed.problem) problems.env = parsed.problem;
   const badSecret = secretNames.find((k) => !ENV_NAME.test(k));
   if (badSecret) problems.secrets = `${badSecret} is not a variable name (letters, digits, _).`;
@@ -959,8 +1057,31 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     const typed = f === "name" ? form.name : f === "image" ? form.image : "x";
     return tried || (typed !== "" && f !== "team") ? p : undefined;
   };
-  const order: Field[] = ["team", "name", "image", "port", "cpu", "replicas", "env", "secrets", "description"];
-  const envOpen = !!(shown("env") || shown("secrets") || shown("port")) || !!edit;
+  const order: Field[] = ["team", "name", "description", "image", "port", "rpm", "health", "metrics", "cpu", "replicas", "env", "secrets"];
+  const envOpen = !!(shown("env") || shown("secrets")) || !!edit;
+
+  // ---- what the form would roll out
+  const [minR, maxR] =
+    form.mode === "fixed" ? [count, count] : form.mode === "auto" ? [min, max] : [0, Math.max(1, s?.maxReplicas ?? 1)];
+  const spec = (): AppSpec => ({
+    image: img,
+    port,
+    cpu: form.cpu,
+    memory: form.memory,
+    gpu: Number(form.gpu),
+    minReplicas: minR,
+    maxReplicas: maxR,
+    targetCpu: form.onCpu ? cpuTarget : null,
+    ...(form.onMemory ? { targetMemory: memoryTarget } : {}),
+    scaleDownSeconds: Number(form.wait),
+    requestsPerMinute: rpm,
+    ...(health ? { healthPath: health } : {}),
+    ...(metricsPath ? { metricsPath, metricsPort } : {}),
+    env: parsed.env,
+    secretEnv: secretNames,
+    ...(connections.length ? { connections } : {}),
+    ...(s?.cpuLimit ? { cpuLimit: s.cpuLimit } : {}),
+  });
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -971,29 +1092,16 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
       refs.current[first]?.focus();
       return;
     }
-    const spec: AppSpec = {
-      image: img,
-      port,
-      cpu: form.cpu,
-      memory: form.memory,
-      gpu: Number(form.gpu),
-      minReplicas: min,
-      maxReplicas: max,
-      targetCpu: s?.targetCpu ?? 70,
-      env: parsed.env,
-      secretEnv: secretNames,
-      ...(s?.cpuLimit ? { cpuLimit: s.cpuLimit } : {}),
-    };
     setSending(true);
     try {
       const r = edit
-        ? await sendApi("PUT", `/api/v1/apps/${encodeURIComponent(edit.name)}`, props.user.access_token, { spec, note: form.note.trim() || undefined })
+        ? await sendApi("PUT", `/api/v1/apps/${encodeURIComponent(edit.name)}`, props.user.access_token, { spec: spec(), note: form.note.trim() || undefined })
         : await sendApi("POST", "/api/v1/apps", props.user.access_token, {
             team: team!.name,
             name: form.name.trim(),
             protocol: form.protocol,
             description: form.description.trim() || undefined,
-            spec,
+            spec: spec(),
           });
       if (r.status === 200 || r.status === 201) {
         props.onDone(edit?.name ?? form.name.trim());
@@ -1019,240 +1127,383 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     );
   };
   const inv = (f: Field) => (shown(f) ? true : undefined);
-  const name = form.name.trim();
+  const name = form.name.trim() || edit?.name || "";
+
+  // ---- the summary: what it will use and who has to act
+  const most = form.mode === "stopped" ? 0 : Number.isFinite(maxR) ? maxR : 0;
+  const useCpu = most * quantity(form.cpu);
+  const useMemory = most * quantity(form.memory);
+  const useGpu = most * Number(form.gpu);
+  const overPlan = !!team && (useCpu > quantity(team.plan.cpu) || useMemory > quantity(team.plan.memory) || useGpu > team.plan.gpu);
+  const replicasLine =
+    form.mode === "stopped"
+      ? "Stopped: none run"
+      : form.mode === "fixed"
+        ? Number.isFinite(count)
+          ? `${count}, always`
+          : "–"
+        : Number.isFinite(min) && Number.isFinite(max)
+          ? `${min} to ${max}, on ${targetsText({ targetCpu: form.onCpu ? cpuTarget : null, targetMemory: form.onMemory ? memoryTarget : undefined })}`
+          : "–";
 
   return (
-    <form className="form-grid app-form" onSubmit={submit} noValidate data-testid="app-form">
-      {!edit && (
-        <>
-          <label className="field">
-            Team
-            <select
-              ref={(el) => {
-                refs.current.team = el;
-              }}
-              data-testid="app-team"
-              value={form.team}
-              onChange={(e) => set("team", e.target.value)}
-              aria-describedby="app-team-help"
-            >
-              {props.teams.map((t) => (
-                <option key={t.name} value={t.name}>
-                  {t.displayName}
-                </option>
-              ))}
-            </select>
-            {help("team", team ? `Runs in ${team.namespace}, within the plan's ${cpuText(quantity(team.plan.cpu))} and ${bytesText(quantity(team.plan.memory))}.` : "")}
-          </label>
-          <label className="field">
-            Name
+    <form className="app-form" onSubmit={submit} noValidate data-testid="app-form">
+      <div className="app-form-main">
+        {!edit && (
+          <FormSection id="app" title="App" text="Who it belongs to and what it is; the name becomes its address.">
+            <label className="field">
+              Team
+              <select ref={reg("team")} data-testid="app-team" value={form.team} onChange={(e) => set("team", e.target.value)} aria-describedby="app-team-help">
+                {props.teams.map((t) => (
+                  <option key={t.name} value={t.name}>
+                    {t.displayName}
+                  </option>
+                ))}
+              </select>
+              {help("team", team ? `Runs in ${team.namespace}.` : "")}
+            </label>
+            <label className="field">
+              Name
+              <input
+                ref={reg("name")}
+                data-testid="app-name"
+                value={form.name}
+                onChange={(e) => set("name", e.target.value)}
+                placeholder="churn-api"
+                maxLength={30}
+                autoComplete="off"
+                spellCheck={false}
+                autoFocus
+                aria-invalid={inv("name")}
+                aria-describedby="app-name-help"
+              />
+              {help("name", form.name.trim() && !problems.name ? <>Its address: <code>/gateway/{form.name.trim()}/</code></> : "Lowercase letters, digits and -.")}
+            </label>
+            <label className="field">
+              What it is for (optional)
+              <input
+                ref={reg("description")}
+                data-testid="app-description"
+                value={form.description}
+                maxLength={200}
+                onChange={(e) => set("description", e.target.value)}
+                placeholder="Churn score of a subscriber"
+                aria-invalid={inv("description")}
+              />
+            </label>
+            <fieldset className="field span-all choices" data-testid="app-protocol">
+              <legend>What it is</legend>
+              <div className="choice-list app-choices">
+                {(["http", "mcp", "a2a", "grpc"] as AppProtocol[]).map((k) => (
+                  <label key={k} className={`choice app-choice${k === "grpc" ? " is-off" : ""}`}>
+                    <input type="radio" name="app-protocol" value={k} checked={form.protocol === k} disabled={k === "grpc"} onChange={() => set("protocol", k)} data-testid={`app-protocol-${k}`} />
+                    <span className="min0">
+                      <b>{PROTOCOLS[k].label}</b>
+                      <small>{PROTOCOLS[k].hint}</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </FormSection>
+        )}
+
+        <FormSection id="image" title="Image" text="Built by your CI and pushed to the team's registry project.">
+          <label className="field span-all">
+            <span className="sr-only">Image</span>
             <input
-              ref={(el) => {
-                refs.current.name = el;
-              }}
-              data-testid="app-name"
-              value={form.name}
-              onChange={(e) => set("name", e.target.value)}
-              placeholder="churn-api"
-              maxLength={30}
+              ref={reg("image")}
+              data-testid="app-image"
+              value={form.image}
+              onChange={(e) => set("image", e.target.value)}
+              placeholder={team ? `${team.registries[0]}${name || "my-app"}:v1` : ""}
               autoComplete="off"
               spellCheck={false}
-              autoFocus
-              aria-invalid={inv("name")}
-              aria-describedby="app-name-help"
+              autoFocus={!!edit}
+              aria-invalid={inv("image")}
+              aria-describedby="app-image-help"
             />
-            {help("name", name && !problems.name ? <>Its address: <code>/gateway/{name}/</code></> : "Lowercase letters, digits and -; it becomes the address.")}
+            {help(
+              "image",
+              team ? (
+                <>
+                  From <code>{team.registries.join(" or ")}</code>, with a version tag (v3) or a digest; not latest. It runs as any non-root user with a read-only file system; <code>/tmp</code> is writable.
+                </>
+              ) : (
+                ""
+              ),
+            )}
+          </label>
+        </FormSection>
+
+        <FormSection id="access" title="Access" text="How callers reach it through the gateway, and how Kubernetes knows it is healthy.">
+          <label className="field">
+            Port
+            <input ref={reg("port")} data-testid="app-port" inputMode="numeric" value={form.port} onChange={(e) => set("port", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("port")} aria-describedby="app-port-help" />
+            {help("port", "The port the container listens on.")}
           </label>
           <label className="field">
-            What it is for (optional)
-            <input
-              ref={(el) => {
-                refs.current.description = el;
-              }}
-              data-testid="app-description"
-              value={form.description}
-              maxLength={200}
-              onChange={(e) => set("description", e.target.value)}
-              placeholder="Churn score of a subscriber"
-              aria-invalid={inv("description")}
-            />
+            Requests a minute
+            <input ref={reg("rpm")} data-testid="app-rpm" inputMode="numeric" value={form.rpm} onChange={(e) => set("rpm", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("rpm")} aria-describedby="app-rpm-help" />
+            {help("rpm", "All callers together; above it the gateway answers 429.")}
           </label>
-          <fieldset className="field span-all choices" data-testid="app-protocol">
-            <legend>What it is</legend>
-            <div className="choice-list app-choices">
-              {(["http", "mcp", "a2a", "grpc"] as AppProtocol[]).map((k) => (
-                <label key={k} className={`choice app-choice${k === "grpc" ? " is-off" : ""}`}>
-                  <input type="radio" name="app-protocol" value={k} checked={form.protocol === k} disabled={k === "grpc"} onChange={() => set("protocol", k)} data-testid={`app-protocol-${k}`} />
+          <label className="field">
+            Health path (optional)
+            <input
+              ref={reg("health")}
+              data-testid="app-health"
+              value={form.health}
+              onChange={(e) => set("health", e.target.value)}
+              placeholder="/healthz"
+              spellCheck={false}
+              autoComplete="off"
+              aria-invalid={inv("health")}
+              aria-describedby="app-health-help"
+            />
+            {help("health", "Answers 200 when ready. Without it, ready means the port accepts connections.")}
+          </label>
+          <div className="field span-2">
+            <span id="app-metrics-label">Metrics (optional)</span>
+            <div className="app-size-row" role="group" aria-labelledby="app-metrics-label">
+              <input
+                ref={reg("metrics")}
+                aria-label="Metrics path"
+                data-testid="app-metrics-path"
+                value={form.metricsPath}
+                onChange={(e) => set("metricsPath", e.target.value)}
+                placeholder="/metrics"
+                spellCheck={false}
+                autoComplete="off"
+                aria-invalid={inv("metrics")}
+              />
+              <span className="muted small">on port</span>
+              <input
+                aria-label="Metrics port"
+                data-testid="app-metrics-port"
+                inputMode="numeric"
+                value={form.metricsPort}
+                onChange={(e) => set("metricsPort", e.target.value.replace(/\D/g, ""))}
+                placeholder="9090"
+                aria-invalid={inv("metrics")}
+              />
+            </div>
+            {help("metrics", "Prometheus reads them. On a port of their own, so they are never public.")}
+          </div>
+        </FormSection>
+
+        <FormSection id="connections" title="Connects to" text="Everything else is closed: no internet, no other namespace. Only names resolve.">
+          <fieldset className="field span-all choices" data-testid="app-connections-choice">
+            <legend className="sr-only">Platform services it may connect to</legend>
+            <div className="choice-list app-choices app-links">
+              {(Object.keys(CONNECTIONS) as AppConnection[]).map((c) => (
+                <label key={c} className="choice app-choice">
+                  <input type="checkbox" checked={connections.includes(c)} onChange={() => toggle(c)} data-testid={`app-connect-${c}`} />
                   <span className="min0">
-                    <b>{PROTOCOLS[k].label}</b>
-                    <small>{PROTOCOLS[k].hint}</small>
+                    <b>{CONNECTIONS[c].label}</b>
+                    <small>{CONNECTIONS[c].hint}</small>
                   </span>
                 </label>
               ))}
             </div>
           </fieldset>
-        </>
-      )}
-      <label className="field span-2">
-        Image
-        <input
-          ref={(el) => {
-            refs.current.image = el;
-          }}
-          data-testid="app-image"
-          value={form.image}
-          onChange={(e) => set("image", e.target.value)}
-          placeholder={team ? `${team.registries[0]}${name || "my-app"}:v1` : ""}
-          autoComplete="off"
-          spellCheck={false}
-          autoFocus={!!edit}
-          aria-invalid={inv("image")}
-          aria-describedby="app-image-help"
-        />
-        {help(
-          "image",
-          team ? (
+        </FormSection>
+
+        <FormSection id="size" title="Size and scaling" text={team ? `Each replica fits the team's plan: ${cpuText(quantity(team.plan.cpu))}, ${bytesText(quantity(team.plan.memory))}${team.plan.gpu ? `, ${team.plan.gpu} GPU` : ""} in all.` : undefined}>
+          <div className="field span-all app-size">
+            <span id="app-size-label">Each replica</span>
+            <div className="app-size-row" role="group" aria-labelledby="app-size-label">
+              <select ref={reg("cpu")} aria-label="CPU" data-testid="app-cpu" value={form.cpu} onChange={(e) => set("cpu", e.target.value)} aria-invalid={inv("cpu")}>
+                {cpus.map((c) => (
+                  <option key={c} value={c}>
+                    {cpuText(quantity(c))}
+                  </option>
+                ))}
+              </select>
+              <select aria-label="Memory" data-testid="app-memory" value={form.memory} onChange={(e) => set("memory", e.target.value)}>
+                {mems.map((m) => (
+                  <option key={m} value={m}>
+                    {bytesText(quantity(m))}
+                  </option>
+                ))}
+              </select>
+              <select aria-label="GPU" data-testid="app-gpu" value={form.gpu} onChange={(e) => set("gpu", e.target.value)} disabled={(team?.plan.gpu ?? 0) === 0}>
+                {Array.from({ length: (team?.plan.gpu ?? 0) + 1 }, (_, i) => (
+                  <option key={i} value={i}>
+                    {i === 0 ? "No GPU" : `${i} GPU`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {help("cpu", (team?.plan.gpu ?? 0) === 0 ? "CPU and memory; the team's plan has no GPU." : "CPU, memory and GPUs.")}
+          </div>
+          <div className="field span-all">
+            <span id="app-mode-label">Replicas</span>
+            <Segmented<Mode>
+              label="How many replicas run"
+              value={form.mode}
+              onChange={(m) => set("mode", m)}
+              options={[
+                { value: "fixed", label: "Fixed", testId: "app-mode-fixed" },
+                { value: "auto", label: "Automatic", testId: "app-mode-auto" },
+                { value: "stopped", label: "Stopped", testId: "app-mode-stopped" },
+              ]}
+            />
+          </div>
+          {form.mode === "fixed" && (
+            <label className="field">
+              How many
+              <input ref={reg("replicas")} data-testid="app-count" inputMode="numeric" value={form.count} onChange={(e) => set("count", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("replicas")} aria-describedby="app-replicas-help" />
+              {help("replicas", "Always this many; two or more keep it up while one restarts.")}
+            </label>
+          )}
+          {form.mode === "auto" && (
             <>
-              From <code>{team.registries.join(" or ")}</code>, with a version tag (v3) or a digest; not latest.
+              <div className="field">
+                <span id="app-range-label">From – to</span>
+                <div className="app-size-row" role="group" aria-labelledby="app-range-label">
+                  <input ref={reg("replicas")} aria-label="Minimum" data-testid="app-min" inputMode="numeric" value={form.min} onChange={(e) => set("min", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("replicas")} />
+                  <span className="muted small">to</span>
+                  <input aria-label="Maximum" data-testid="app-max" inputMode="numeric" value={form.max} onChange={(e) => set("max", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("replicas")} />
+                </div>
+                {help("replicas", "Replicas are added when use passes a target.")}
+              </div>
+              <fieldset className="field span-2 app-targets" data-testid="app-targets">
+                <legend>Scale on</legend>
+                <label className="app-target">
+                  <input type="checkbox" checked={form.onCpu} onChange={(e) => set("onCpu", e.target.checked)} data-testid="app-scale-cpu" />
+                  <span>CPU above</span>
+                  <input aria-label="CPU target, percent" data-testid="app-target-cpu" inputMode="numeric" value={form.cpuTarget} disabled={!form.onCpu} onChange={(e) => set("cpuTarget", e.target.value.replace(/\D/g, ""))} />
+                  <span>% of its request</span>
+                </label>
+                <label className="app-target">
+                  <input type="checkbox" checked={form.onMemory} onChange={(e) => set("onMemory", e.target.checked)} data-testid="app-scale-memory" />
+                  <span>Memory above</span>
+                  <input aria-label="Memory target, percent" data-testid="app-target-memory" inputMode="numeric" value={form.memoryTarget} disabled={!form.onMemory} onChange={(e) => set("memoryTarget", e.target.value.replace(/\D/g, ""))} />
+                  <span>%</span>
+                </label>
+                {form.onMemory && !form.onCpu && <small className="warn-text">Most apps do not give memory back, so on memory alone it may never scale down.</small>}
+              </fieldset>
+              <label className="field">
+                Scale down after
+                <select data-testid="app-wait" value={form.wait} onChange={(e) => set("wait", e.target.value)}>
+                  {(WAITS.includes(Number(form.wait)) ? WAITS : [...WAITS, Number(form.wait)]).map((w) => (
+                    <option key={w} value={w}>
+                      {waitText(w)}
+                    </option>
+                  ))}
+                </select>
+                <small>Low use for this long before a replica goes; up is at once.</small>
+              </label>
             </>
-          ) : (
-            ""
-          ),
-        )}
-      </label>
-      <label className="field">
-        Port
-        <input
-          ref={(el) => {
-            refs.current.port = el;
-          }}
-          data-testid="app-port"
-          inputMode="numeric"
-          value={form.port}
-          onChange={(e) => set("port", e.target.value.replace(/\D/g, ""))}
-          aria-invalid={inv("port")}
-          aria-describedby="app-port-help"
-        />
-        {help("port", "The port the container listens on.")}
-      </label>
-      <div className="field app-size">
-        <span id="app-size-label">Each replica</span>
-        <div className="app-size-row" role="group" aria-labelledby="app-size-label">
-          <select
-            ref={(el) => {
-              refs.current.cpu = el;
-            }}
-            aria-label="CPU"
-            data-testid="app-cpu"
-            value={form.cpu}
-            onChange={(e) => set("cpu", e.target.value)}
-            aria-invalid={inv("cpu")}
-          >
-            {cpus.map((c) => (
-              <option key={c} value={c}>
-                {cpuText(quantity(c))}
-              </option>
-            ))}
-          </select>
-          <select aria-label="Memory" data-testid="app-memory" value={form.memory} onChange={(e) => set("memory", e.target.value)}>
-            {mems.map((m) => (
-              <option key={m} value={m}>
-                {bytesText(quantity(m))}
-              </option>
-            ))}
-          </select>
-          <select aria-label="GPU" data-testid="app-gpu" value={form.gpu} onChange={(e) => set("gpu", e.target.value)} disabled={(team?.plan.gpu ?? 0) === 0}>
-            {Array.from({ length: (team?.plan.gpu ?? 0) + 1 }, (_, i) => (
-              <option key={i} value={i}>
-                {i === 0 ? "No GPU" : `${i} GPU`}
-              </option>
-            ))}
-          </select>
-        </div>
-        {help("cpu", (team?.plan.gpu ?? 0) === 0 ? "CPU, memory; the team's plan has no GPU." : "CPU, memory and GPUs.")}
-      </div>
-      <div className="field">
-        <span id="app-replicas-label">Replicas</span>
-        <div className="app-size-row" role="group" aria-labelledby="app-replicas-label">
-          <input
-            ref={(el) => {
-              refs.current.replicas = el;
-            }}
-            aria-label="Minimum"
-            data-testid="app-min"
-            inputMode="numeric"
-            value={form.min}
-            onChange={(e) => set("min", e.target.value.replace(/\D/g, ""))}
-            aria-invalid={inv("replicas")}
-          />
-          <span className="muted small">to</span>
-          <input aria-label="Maximum" data-testid="app-max" inputMode="numeric" value={form.max} onChange={(e) => set("max", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("replicas")} />
-        </div>
-        {help("replicas", max > min && min >= 1 ? "Adds replicas when CPU use passes 70%." : "A maximum above the minimum scales on CPU; 0 stops it.")}
-      </div>
-      <details className="span-all app-more" open={envOpen}>
-        <summary>Environment</summary>
-        <div className="form-grid">
-          <label className="field span-2">
-            Variables
-            <textarea
-              ref={(el) => {
-                refs.current.env = el;
-              }}
-              data-testid="app-env"
-              rows={4}
-              value={form.env}
-              onChange={(e) => set("env", e.target.value)}
-              placeholder={"LOG_LEVEL=info\nMODEL_URL=http://..."}
-              spellCheck={false}
-              aria-invalid={inv("env")}
-              aria-describedby="app-env-help"
-            />
-            {help("env", "One NAME=value per line. Not for passwords: those are secret values.")}
-          </label>
+          )}
+          {form.mode === "stopped" && (
+            <p className="span-all muted small" data-testid="app-stopped-note">
+              No replica runs and nothing answers; the settings stay. Choose Fixed or Automatic, or Start on the app's page, to run it again.
+            </p>
+          )}
+        </FormSection>
+
+        <details className="app-more" open={envOpen}>
+          <summary>Environment and secrets</summary>
+          <div className="form-grid">
+            <label className="field span-2">
+              Variables
+              <textarea
+                ref={reg("env")}
+                data-testid="app-env"
+                rows={4}
+                value={form.env}
+                onChange={(e) => set("env", e.target.value)}
+                placeholder={"LOG_LEVEL=info\nMODEL_URL=http://..."}
+                spellCheck={false}
+                aria-invalid={inv("env")}
+                aria-describedby="app-env-help"
+              />
+              {help("env", "One NAME=value per line. Not for passwords: those are secret values.")}
+            </label>
+            <label className="field">
+              Secret values
+              <input
+                ref={reg("secrets")}
+                data-testid="app-secrets"
+                value={form.secrets}
+                onChange={(e) => set("secrets", e.target.value)}
+                placeholder="DB_PASSWORD API_KEY"
+                spellCheck={false}
+                autoComplete="off"
+                aria-invalid={inv("secrets")}
+                aria-describedby="app-secrets-help"
+              />
+              {help("secrets", edit ? "Their names; set the values under Secret values." : "Their names; you set the values once the app is made.")}
+            </label>
+          </div>
+        </details>
+
+        {edit && (
           <label className="field">
-            Secret values
-            <input
-              ref={(el) => {
-                refs.current.secrets = el;
-              }}
-              data-testid="app-secrets"
-              value={form.secrets}
-              onChange={(e) => set("secrets", e.target.value)}
-              placeholder="DB_PASSWORD API_KEY"
-              spellCheck={false}
-              autoComplete="off"
-              aria-invalid={inv("secrets")}
-              aria-describedby="app-secrets-help"
-            />
-            {help("secrets", edit ? "Their names; set the values under Secret values." : "Their names; you set the values once the app is made.")}
+            What changed (optional)
+            <input data-testid="app-note" value={form.note} maxLength={200} onChange={(e) => set("note", e.target.value)} placeholder="New model, more memory" />
           </label>
-        </div>
-      </details>
-      {edit && (
-        <label className="field span-all">
-          What changed (optional)
-          <input data-testid="app-note" value={form.note} maxLength={200} onChange={(e) => set("note", e.target.value)} placeholder="New model, more memory" />
-        </label>
-      )}
-      <div className="form-actions span-all">
-        <button className="btn btn-primary" type="submit" disabled={sending} data-testid="app-submit">
-          {sending ? (edit ? "Saving…" : "Deploying…") : edit ? "Save and roll out" : "Deploy app"}
-        </button>
-        <button className="btn btn-quiet" type="button" onClick={props.onCancel}>
-          Cancel
-        </button>
-        <small className="muted">
-          {edit
-            ? "A rollout replaces the replicas one by one; it waits until each new one is ready."
-            : "It runs in the team's namespace at once and is published on the gateway; an admin approves it before anyone outside the cluster can call it."}
-        </small>
-        {server && !server.field && (
-          <span className="error" role="alert" data-testid="app-form-error">
-            {server.text}
-          </span>
         )}
+        <div className="form-actions">
+          <button className="btn btn-primary" type="submit" disabled={sending} data-testid="app-submit">
+            {sending ? (edit ? "Saving…" : "Deploying…") : edit ? "Save and roll out" : "Deploy app"}
+          </button>
+          <button className="btn btn-quiet" type="button" onClick={props.onCancel}>
+            Cancel
+          </button>
+          {server && !server.field && (
+            <span className="error" role="alert" data-testid="app-form-error">
+              {server.text}
+            </span>
+          )}
+        </div>
       </div>
+
+      <aside className="app-form-sum" aria-label="Summary" data-testid="app-summary">
+        <h4>Summary</h4>
+        <dl>
+          <div>
+            <dt>Address</dt>
+            <dd>{name && !problems.name ? <code>/gateway/{name}/</code> : <span className="muted">Once it has a name</span>}</dd>
+          </div>
+          <div>
+            <dt>Replicas</dt>
+            <dd>{replicasLine}</dd>
+          </div>
+          <div>
+            <dt>At most</dt>
+            <dd>
+              {most > 0 ? (
+                <>
+                  {cpuText(useCpu)}, {bytesText(useMemory)}
+                  {useGpu > 0 && `, ${useGpu} GPU`}
+                </>
+              ) : (
+                "Nothing"
+              )}
+              {team && (
+                <small className={overPlan ? "warn-text" : "muted"} data-testid="app-summary-plan">
+                  {overPlan ? `More than the plan's ${cpuText(quantity(team.plan.cpu))}, ${bytesText(quantity(team.plan.memory))}: replicas beyond it do not start.` : `Of the plan's ${cpuText(quantity(team.plan.cpu))}, ${bytesText(quantity(team.plan.memory))}, shared with the team's other apps.`}
+                </small>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Callers</dt>
+            <dd>{Number.isFinite(rpm) ? `${rpm} requests a minute` : "–"}, with an access token</dd>
+          </div>
+          <div>
+            <dt>Connects to</dt>
+            <dd>{connections.length ? connections.map((c) => CONNECTIONS[c].label).join(", ") : "Nothing (DNS only)"}</dd>
+          </div>
+          <div>
+            <dt>Needs an admin</dt>
+            <dd data-testid="app-summary-admin">{edit ? (edit.gateway.status === "approved" ? "Nothing: the change rolls out at once." : "Its first publication still waits for an admin.") : "Its first publication: callers reach it once an admin approves."}</dd>
+          </div>
+        </dl>
+        <p className="muted small">{edit ? "A rollout replaces the replicas one by one; it waits until each new one is ready." : "It runs at once in the team's namespace; every change is a version you can roll back to."}</p>
+      </aside>
     </form>
   );
 }

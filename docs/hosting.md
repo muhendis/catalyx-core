@@ -16,7 +16,7 @@ The cluster part of step 1 waits for the output of `core/scripts/hosting-preflig
 | 1 | Existing platform analysis | Done; the cluster's answers wait for `core/scripts/hosting-preflight.sh` |
 | 2 | Serving infrastructure | KServe 0.15 for apps and models (D86), Standard mode, no Knative; the apps' rights and policies: `catalyx-hosting.yaml`. Next: apps as `InferenceService`s. From the platform team: Custom Metrics Autoscaler (requests), OpenShift Serverless (scale to zero), model storage, GPU nodes |
 | 3 | Deployment management core (API) | Built and unit-tested (`core/api/src/hosting/`, chart value `hosting`); waits for its first run on the cluster ([turn it on](#turn-it-on)) |
-| 4 | App hosting: REST, gRPC, MCP, A2A | 4.1 the **Apps** screen built ([below](#step-41-the-apps-screen)); safe defaults (D84) in progress: version tags, read-only file system, secret names and outgoing connections done; who may call, digests, the new form and scaling (D85) next; the move to `InferenceService` (D86); Knative as a second runtime (D83) once the platform installs it; 4.2 gRPC, 4.3 MCP and 4.4 A2A after that |
+| 4 | App hosting: REST, gRPC, MCP, A2A | 4.1 the **Apps** screen built ([below](#step-41-the-apps-screen)); safe defaults (D84) in progress: version tags, read-only file system, secret names and outgoing connections done; the form in sections with scaling modes, memory targets, a scale-down wait, health and metrics paths and a request limit (D85) done; who may call and digests next; the move to `InferenceService` (D86); Knative as a second runtime (D83) once the platform installs it; 4.2 gRPC, 4.3 MCP and 4.4 A2A after that |
 | 5 | App hosting lifecycle | After step 4 |
 | 6 | Classical ML hosting (KServe `InferenceService`) | After step 5; published through the gateway (D80) |
 | 7 | LLM infrastructure | vLLM on KServe (D81); `LLMInferenceService` and llm-d blocked on this cluster |
@@ -43,15 +43,15 @@ cluster admin installs. *New Kubernetes*: waits for the cluster's upgrade.
 | Capability | How | State |
 | --- | --- | --- |
 | Deploy an app from the team's own image | Apps screen → an `InferenceService` in the team's apps namespace | Built (as a Deployment today); the move to KServe to build |
-| One address, with a token | `/gateway/<app>/`, access tokens, a request limit | Built |
+| One address, with a token | `/gateway/<app>/`, access tokens, requests a minute set in the form and kept with each version | Built |
 | The admin approves the first publication | The gateway service stays pending until approved | Built |
 | Versions and rollback | Every change is a version; an earlier one rolls out again | Built |
 | Secret values | Set once, never read back | Built |
 | Stop, start, delete | One click; the versions stay in the audit trail | Built |
 | Pods, events, state | On the app's page | Built |
 | Scale on CPU | HPA, minimum to maximum replicas | Built |
-| Scale on memory, a scale-down wait | HPA settings in the new form | To build |
-| Modes: fixed, automatic, stopped | The new form (D85) | To build |
+| Scale on memory, a scale-down wait | HPA settings in the form | Built |
+| Modes: fixed, automatic, stopped | The form, in sections with a summary beside it (D85) | Built |
 | Safe images | A version tag (no `latest`), read-only root file system, non-root | Built |
 | Outgoing connections closed | DNS only; LiteLLM and/or Keycloak when chosen | Built |
 | Company networks | Address range and port, approved by an admin | To build |
@@ -62,7 +62,7 @@ cluster admin installs. *New Kubernetes*: waits for the cluster's upgrade.
 | MCP servers, A2A agents | Long connections and streaming; registered in LiteLLM (4.3, 4.4) | To build |
 | Logs on the screen | The pods' logs | To build |
 | Team archived, restored, deleted | Apps stop, come back, are removed | Partly built (step 5) |
-| Health and metrics paths | In the form; Prometheus collects them | To build |
+| Health and metrics paths | Readiness and liveness on the health path; metrics on a port of their own, read by Prometheus (never public) | Built |
 | Scale on requests | KEDA on the gateway's request counts | Platform: Custom Metrics Autoscaler |
 | Scale to zero when idle | Knative (KServe's Serverless mode) | Platform: OpenShift Serverless |
 | Build the image | CI builds and pushes to the team's registry project | To build ([todo](todo.md)) |
@@ -309,7 +309,10 @@ Every rule below is checked by the API before anything is written and again by t
 - It runs as a non-root user with any UID (OpenShift gives each namespace its own range) and group 0.
 - Its root file system is read-only: it writes only under `/tmp`, 64 MiB in memory, counted in its memory
   limit and gone with the pod. Data belongs in a database.
-- It listens on the port given in the form, on `0.0.0.0`; it is ready once that port accepts connections.
+- It listens on the port given in the form, on `0.0.0.0`; it is ready once that port accepts connections, or,
+  with a health path, once that path answers 200 (the same path keeps it alive).
+- Its metrics, if any, are on a port of their own (Prometheus reads them by annotations); the gateway offers
+  only the app's port, so metrics are never public.
 - It reads its settings from environment variables; passwords and keys only as secret values (a plain
   variable named like `DB_PASSWORD`, `CLIENT_SECRET`, `API_KEY` or `GITHUB_TOKEN` is refused).
 - It logs to stdout.

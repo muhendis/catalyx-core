@@ -843,8 +843,11 @@ function appDetail(a: Hosted, admin: boolean) {
     minReplicas: a.status.state === "stopped" && n === a.revision ? 0 : Math.max(1, a.status.wanted),
     maxReplicas: a.name === "churn-scoring" ? 4 : Math.max(1, a.status.wanted),
     targetCpu: 70,
+    ...(a.name === "churn-scoring" ? { targetMemory: 85, scaleDownSeconds: 600, healthPath: "/healthz", metricsPath: "/metrics", metricsPort: 9090 } : { scaleDownSeconds: 300 }),
+    requestsPerMinute: a.protocol === "http" ? 1200 : 600,
     env: { LOG_LEVEL: "info", MODEL_URL: `http://models.${NAMESPACE}-models.svc/v1/${a.name.split("-")[0]}` },
     secretEnv: a.protocol === "http" ? ["DB_PASSWORD", "PARTNER_API_KEY"] : ["OPENAI_API_KEY"],
+    ...(a.name === "churn-scoring" ? { connections: ["keycloak", "litellm"] } : a.protocol === "http" ? {} : { connections: ["litellm"] }),
   });
   const NOTES = ["First version", "More memory for the bigger model", "Reads the tariff table from the new schema", "Stopped", "Started", "Rolled back to version 2", null];
   const revisions = Array.from({ length: Math.min(a.revision, 8) }, (_, i) => a.revision - i).map((n) => ({

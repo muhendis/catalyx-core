@@ -123,8 +123,29 @@ fn default_memory() -> String {
 fn one() -> u32 {
     1
 }
-fn default_target() -> u32 {
-    70
+fn default_target() -> Option<u32> {
+    Some(70)
+}
+fn default_scale_down() -> u32 {
+    300
+}
+fn default_rpm() -> u32 {
+    600
+}
+/// The longest an autoscaler waits before it removes replicas.
+pub const MAX_SCALE_DOWN: u32 = 3600;
+/// The gateway's ceiling for one service's requests a minute.
+pub const MAX_RPM: u32 = 100_000;
+
+/// A platform service an app may connect to (D84). Outgoing connections are closed otherwise, apart from
+/// the cluster's DNS; company networks come with an admin's approval.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum Connection {
+    /// The model gateway (LiteLLM), port 4000.
+    Litellm,
+    /// Keycloak, port 8080: its keys, to check tokens in the app as well.
+    Keycloak,
 }
 
 /// One version of an app: what its pods run. Kept whole in each revision.
@@ -150,23 +171,49 @@ pub struct Spec {
     /// 0 stops the app (its objects stay).
     #[serde(default = "one")]
     pub min_replicas: u32,
-    /// Above the minimum, an autoscaler adds replicas when CPU use passes the target.
+    /// Above the minimum, an autoscaler adds replicas when CPU or memory use passes its target.
     #[serde(default = "one")]
     pub max_replicas: u32,
-    /// The autoscaler's CPU target, percent of the request.
+    /// The autoscaler's CPU target, percent of the request; null: not on CPU. Always written, since a
+    /// missing value means 70 (the specs stored before memory targets).
     #[serde(default = "default_target")]
-    pub target_cpu: u32,
+    pub target_cpu: Option<u32>,
+    /// The autoscaler's memory target, percent of the request; none: not on memory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_memory: Option<u32>,
+    /// Seconds the autoscaler waits, after the load drops, before it removes replicas.
+    #[serde(default = "default_scale_down")]
+    pub scale_down_seconds: u32,
+    /// A path that answers 200 once the app is ready; without it, ready is the port accepting connections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_path: Option<String>,
+    /// The path of the app's Prometheus metrics, on `metrics_port`: a port of its own, never the public one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metrics_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metrics_port: Option<u16>,
+    /// Requests a minute through the gateway, all callers together.
+    #[serde(default = "default_rpm")]
+    pub requests_per_minute: u32,
     /// Plain environment variables.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     /// Names of secret values (set through the secrets endpoint), offered as environment variables.
     #[serde(default)]
     pub secret_env: Vec<String>,
+    /// Platform services the app may connect to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<Connection>,
 }
 
 impl Spec {
     pub fn cpu_limit(&self) -> &str {
         self.cpu_limit.as_deref().unwrap_or(&self.cpu)
+    }
+
+    /// An autoscaler runs: it may add replicas above a running minimum.
+    pub fn autoscales(&self) -> bool {
+        self.min_replicas >= 1 && self.max_replicas > self.min_replicas
     }
 
     /// Checks the spec against the registries and the team's plan; the admission policies and the
@@ -202,8 +249,35 @@ impl Spec {
         if self.max_replicas < self.min_replicas {
             return Err("maxReplicas: at least minReplicas".into());
         }
-        if !(10..=95).contains(&self.target_cpu) {
+        if self.target_cpu.is_some_and(|t| !(10..=95).contains(&t)) {
             return Err("targetCpu: 10 to 95 percent".into());
+        }
+        if self.target_memory.is_some_and(|t| !(10..=95).contains(&t)) {
+            return Err("targetMemory: 10 to 95 percent".into());
+        }
+        if self.autoscales() && self.target_cpu.is_none() && self.target_memory.is_none() {
+            return Err("targetCpu: an app that scales needs a CPU or a memory target".into());
+        }
+        if self.scale_down_seconds > MAX_SCALE_DOWN {
+            return Err(format!("scaleDownSeconds: 0 to {MAX_SCALE_DOWN}"));
+        }
+        if self.requests_per_minute == 0 || self.requests_per_minute > MAX_RPM {
+            return Err(format!("requestsPerMinute: 1 to {MAX_RPM}"));
+        }
+        for (field, p) in [("healthPath", &self.health_path), ("metricsPath", &self.metrics_path)] {
+            if let Some(p) = p {
+                if !is_url_path(p) {
+                    return Err(format!("{field}: a path such as /healthz (letters, digits and / . _ - ~, at most 200)"));
+                }
+            }
+        }
+        match (&self.metrics_path, self.metrics_port) {
+            (Some(_), None) => return Err("metricsPort: the port the metrics are on".into()),
+            (None, Some(_)) => return Err("metricsPath: the path the metrics are on".into()),
+            (Some(_), Some(p)) if p == 0 || p == self.port => {
+                return Err("metricsPort: a port of its own, not the app's port, so the metrics are never public".into());
+            }
+            _ => {}
         }
         if self.env.len() > MAX_ENV || self.secret_env.len() > MAX_ENV {
             return Err(format!("env, secretEnv: at most {MAX_ENV} each"));
@@ -227,6 +301,12 @@ impl Spec {
             if self.env.contains_key(k) || !seen.insert(k) {
                 return Err(format!("secretEnv: {k} is set twice"));
             }
+        }
+        let mut c = self.connections.clone();
+        c.sort();
+        c.dedup();
+        if c.len() != self.connections.len() {
+            return Err("connections: each service once".into());
         }
         // One replica must fit the team's plan; the namespace quota holds the total.
         let plan_cpu = quantity::cpu_milli(&plan.total_cpu).unwrap_or(0);
@@ -259,6 +339,11 @@ pub fn image_version_problem(image: &str) -> Option<&'static str> {
 
 /// A plain variable's name that says it holds a password or key (D84): PASSWORD, PASSWD, SECRET or
 /// CREDENTIALS anywhere, TOKEN, KEY or APIKEY at the end (`API_KEY`, `GITHUB_TOKEN`, but not `TOKEN_URL`
+/// A URL path for a probe or metrics: starts with `/`, at most 200 characters, no query or spaces.
+pub fn is_url_path(p: &str) -> bool {
+    p.starts_with('/') && p.len() <= 200 && p.chars().all(|c| c.is_ascii_alphanumeric() || "/._-~".contains(c))
+}
+
 /// or `KEYCLOAK_URL`).
 pub fn names_a_secret(name: &str) -> bool {
     let up = name.to_ascii_uppercase();
@@ -333,6 +418,48 @@ mod tests {
     }
 
     #[test]
+    fn connections_are_platform_services() {
+        let s: Spec = serde_json::from_value(serde_json::json!({ "image": format!("{REG}a:v1"), "connections": ["litellm", "keycloak"] })).unwrap();
+        assert!(s.validate(&[REG.to_string()], &defaults::team()).is_ok());
+        assert!(serde_json::from_value::<Spec>(serde_json::json!({ "image": "x", "connections": ["10.0.0.0/8"] })).is_err());
+        let twice: Spec = serde_json::from_value(serde_json::json!({ "image": format!("{REG}a:v1"), "connections": ["litellm", "litellm"] })).unwrap();
+        assert!(twice.validate(&[REG.to_string()], &defaults::team()).is_err());
+        // An older revision without the field still reads, and writes nothing for it.
+        assert!(serde_json::to_value(spec(&format!("{REG}a:v1"))).unwrap().get("connections").is_none());
+    }
+
+    #[test]
+    fn scaling_access_and_metrics() {
+        let regs = [REG.to_string()];
+        let plan = defaults::team();
+        let ok = |v: serde_json::Value| {
+            let mut v = v;
+            v["image"] = format!("{REG}a:v1").into();
+            serde_json::from_value::<Spec>(v).unwrap().validate(&regs, &plan)
+        };
+        // An older revision reads as before: CPU at 70%, 5 minutes, 600 requests a minute.
+        let old: Spec = serde_json::from_value(serde_json::json!({ "image": format!("{REG}a:v1"), "targetCpu": 70 })).unwrap();
+        assert_eq!((old.target_cpu, old.target_memory, old.scale_down_seconds, old.requests_per_minute), (Some(70), None, 300, 600));
+        let s: Spec = serde_json::from_value(serde_json::json!({ "image": "x", "targetCpu": null })).unwrap();
+        assert_eq!(s.target_cpu, None, "null is not on CPU");
+        assert_eq!(serde_json::to_value(&s).unwrap()["targetCpu"], serde_json::Value::Null, "written, so it does not read back as 70");
+        assert!(ok(serde_json::json!({ "minReplicas": 1, "maxReplicas": 4, "targetCpu": null, "targetMemory": 80 })).is_ok());
+        assert!(ok(serde_json::json!({ "minReplicas": 1, "maxReplicas": 4, "targetCpu": null })).is_err(), "scales on nothing");
+        assert!(ok(serde_json::json!({ "minReplicas": 2, "maxReplicas": 2, "targetCpu": null })).is_ok(), "fixed: no target needed");
+        assert!(ok(serde_json::json!({ "scaleDownSeconds": 3601 })).is_err());
+        assert!(ok(serde_json::json!({ "requestsPerMinute": 0 })).is_err());
+        assert!(ok(serde_json::json!({ "requestsPerMinute": 100001 })).is_err());
+        assert!(ok(serde_json::json!({ "healthPath": "/healthz" })).is_ok());
+        for bad in ["healthz", "/a b", "/a?x=1", "/a#b"] {
+            assert!(ok(serde_json::json!({ "healthPath": bad })).is_err(), "{bad}");
+        }
+        assert!(ok(serde_json::json!({ "metricsPath": "/metrics", "metricsPort": 9090 })).is_ok());
+        assert!(ok(serde_json::json!({ "metricsPath": "/metrics", "metricsPort": 8080 })).is_err(), "never on the public port");
+        assert!(ok(serde_json::json!({ "metricsPath": "/metrics" })).is_err());
+        assert!(ok(serde_json::json!({ "metricsPort": 9090 })).is_err());
+    }
+
+    #[test]
     fn images_name_one_version() {
         let plan = defaults::team();
         let regs = [REG.to_string()];
@@ -381,7 +508,8 @@ mod tests {
         assert!(with(&|s| s.max_replicas = 0).is_err());
         assert!(with(&|s| (s.min_replicas, s.max_replicas) = (3, 2)).is_err());
         assert!(with(&|s| s.max_replicas = 21).is_err());
-        assert!(with(&|s| s.target_cpu = 99).is_err());
+        assert!(with(&|s| s.target_cpu = Some(99)).is_err());
+        assert!(with(&|s| s.target_memory = Some(5)).is_err());
         assert!(with(&|s| {
             s.env.insert("1BAD".into(), "x".into());
         })

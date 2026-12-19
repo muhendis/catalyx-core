@@ -339,10 +339,25 @@ export interface AppSpec {
   gpu: number;
   minReplicas: number;
   maxReplicas: number;
-  targetCpu: number;
+  /** Percent of the request; null: not on CPU. */
+  targetCpu: number | null;
+  targetMemory?: number;
+  /** Seconds the autoscaler waits before it removes replicas. */
+  scaleDownSeconds: number;
+  /** Answers 200 once ready; without it, ready is the port accepting connections. */
+  healthPath?: string;
+  /** Prometheus metrics, on a port of their own (never public). */
+  metricsPath?: string;
+  metricsPort?: number;
+  /** Through the gateway, all callers together. */
+  requestsPerMinute: number;
   env: Record<string, string>;
   secretEnv: string[];
+  /** The platform services it may connect to (D84); everything else is closed. */
+  connections?: AppConnection[];
 }
+
+export type AppConnection = "litellm" | "keycloak";
 
 export interface HostedApp {
   name: string;

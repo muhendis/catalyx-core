@@ -499,6 +499,17 @@ for (const role of ROLES) {
           await expect(page.getByTestId("app-name-error")).toHaveText("Use lowercase letters, digits and - only.");
           await page.getByTestId("app-image").fill("docker.io/library/nginx:1.27");
           await expect(page.getByTestId("app-image-error")).toContainText("It must come from");
+          await page.getByTestId("app-connect-litellm").check({ timeout: 4000 });
+          await expect(page.getByTestId("app-connect-keycloak")).not.toBeChecked();
+          await page.getByTestId("app-mode-auto").click({ timeout: 4000 });
+          await page.getByTestId("app-scale-cpu").uncheck({ timeout: 4000 });
+          await expect(page.getByTestId("app-replicas-error")).toHaveText("Scale on CPU, memory or both.");
+          await page.getByTestId("app-scale-memory").check({ timeout: 4000 });
+          await expect(page.getByTestId("app-replicas-error")).toHaveCount(0);
+          await expect(page.getByTestId("app-summary")).toContainText("1 to 3, on memory 80%");
+          await page.getByTestId("app-metrics-path").fill("/metrics");
+          await page.getByTestId("app-metrics-port").fill("8080");
+          await expect(page.getByTestId("app-metrics-error")).toContainText("never public");
           w.screen = "nav-apps--form-errors";
           await settle(page, w);
           await shoot(page, w, "nav-apps--form-errors");

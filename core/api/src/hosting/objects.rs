@@ -5,7 +5,7 @@
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{APP_LABEL, APPS_LABEL, MANAGER, PART_OF, Protocol, REGISTRIES, REVISION, Spec};
+use super::{APP_LABEL, APPS_LABEL, Connection, MANAGER, PART_OF, Protocol, REGISTRIES, REVISION, Spec};
 use crate::workspaces::{self, Limits, WsConfig};
 
 /// At most this many apps (Deployments) per team; the namespace quota holds it.
@@ -82,10 +82,27 @@ pub fn namespace_objects(cfg: &WsConfig, team: &str, namespace: &str, registries
             "roleRef": { "apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "catalyx-apps" },
             "subjects": [ { "kind": "ServiceAccount", "name": api_sa, "namespace": api_ns } ],
         }),
-        // The namespace is ours alone, so the default deny may select every pod in it (D65).
+        // The namespace is ours alone, so the default deny may select every pod in it (D65). Outgoing
+        // connections are closed too (D84): each app's own policy, <app>-egress, opens what it chose.
         json!({
             "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": meta("catalyx-default-deny"),
-            "spec": { "podSelector": {}, "policyTypes": ["Ingress"] },
+            "spec": { "podSelector": {}, "policyTypes": ["Ingress", "Egress"] },
+        }),
+        // Names resolve: DNS on the cluster's own pods only (53, and 5353 where OpenShift's DNS pods listen),
+        // never a DNS server outside the cluster, which would be a way out.
+        json!({
+            "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": meta("catalyx-dns"),
+            "spec": {
+                "podSelector": {},
+                "policyTypes": ["Egress"],
+                "egress": [ {
+                    "to": [ { "namespaceSelector": {} } ],
+                    "ports": [
+                        { "protocol": "UDP", "port": 53 }, { "protocol": "TCP", "port": 53 },
+                        { "protocol": "UDP", "port": 5353 }, { "protocol": "TCP", "port": 5353 },
+                    ],
+                } ],
+            },
         }),
         // The gateway is the one way in (D76).
         json!({
@@ -128,9 +145,9 @@ pub fn secret_name(app: &str) -> String {
     format!("{app}-env")
 }
 
-/// True when the app scales on CPU: a maximum above a minimum of at least one.
+/// True when the app scales: a maximum above a minimum of at least one.
 pub fn autoscaled(spec: &Spec) -> bool {
-    spec.min_replicas >= 1 && spec.max_replicas > spec.min_replicas
+    spec.autoscales()
 }
 
 /// The objects of one revision of an app: Deployment, Service and, when it scales, its
@@ -150,14 +167,30 @@ pub fn app_objects(namespace: &str, app: &str, protocol: Protocol, revision: i32
         resources["limits"]["nvidia.com/gpu"] = json!(spec.gpu.to_string());
     }
     let port_name = if protocol == Protocol::Grpc { "grpc" } else { "http" };
+    // Ready and alive: the app's health path when it has one, else its port accepting connections.
     let probe = |delay: u32, period: u32, failures: u32| {
-        json!({ "tcpSocket": { "port": port_name }, "initialDelaySeconds": delay, "periodSeconds": period, "failureThreshold": failures })
+        let mut p = json!({ "initialDelaySeconds": delay, "periodSeconds": period, "failureThreshold": failures });
+        match &spec.health_path {
+            Some(path) => p["httpGet"] = json!({ "path": path, "port": port_name }),
+            None => p["tcpSocket"] = json!({ "port": port_name }),
+        }
+        p
     };
+    let mut ports = vec![json!({ "name": port_name, "containerPort": spec.port, "protocol": "TCP" })];
+    let mut pod_annotations = json!({ REVISION: revision.to_string() });
+    // Metrics on a port of their own, which the Service never offers (D84); Prometheus finds them by the
+    // annotations (include "catalyx.scrape" in the charts).
+    if let (Some(path), Some(port)) = (&spec.metrics_path, spec.metrics_port) {
+        ports.push(json!({ "name": "metrics", "containerPort": port, "protocol": "TCP" }));
+        pod_annotations["prometheus.io/scrape"] = json!("true");
+        pod_annotations["prometheus.io/port"] = json!(port.to_string());
+        pod_annotations["prometheus.io/path"] = json!(path);
+    }
     let container = json!({
         "name": "app",
         "image": spec.image,
         "imagePullPolicy": "IfNotPresent",
-        "ports": [ { "name": port_name, "containerPort": spec.port, "protocol": "TCP" } ],
+        "ports": ports,
         "env": env,
         "resources": resources,
         "readinessProbe": probe(2, 5, 3),
@@ -189,7 +222,7 @@ pub fn app_objects(namespace: &str, app: &str, protocol: Protocol, revision: i32
             "selector": { "matchLabels": { APP_LABEL: app } },
             "strategy": strategy,
             "template": {
-                "metadata": { "labels": app_labels(app), "annotations": { REVISION: revision.to_string() } },
+                "metadata": { "labels": app_labels(app), "annotations": pod_annotations },
                 "spec": {
                     "automountServiceAccountToken": false,
                     "enableServiceLinks": false,
@@ -218,6 +251,13 @@ pub fn app_objects(namespace: &str, app: &str, protocol: Protocol, revision: i32
     });
     let mut out = vec![deployment, service];
     if autoscaled(spec) {
+        let utilization = |name: &str, target: u32| {
+            json!({ "type": "Resource", "resource": { "name": name, "target": { "type": "Utilization", "averageUtilization": target } } })
+        };
+        let metrics: Vec<Value> = [("cpu", spec.target_cpu), ("memory", spec.target_memory)]
+            .into_iter()
+            .filter_map(|(n, t)| t.map(|t| utilization(n, t)))
+            .collect();
         out.push(json!({
             "apiVersion": "autoscaling/v2",
             "kind": "HorizontalPodAutoscaler",
@@ -226,11 +266,47 @@ pub fn app_objects(namespace: &str, app: &str, protocol: Protocol, revision: i32
                 "scaleTargetRef": { "apiVersion": "apps/v1", "kind": "Deployment", "name": app },
                 "minReplicas": spec.min_replicas,
                 "maxReplicas": spec.max_replicas,
-                "metrics": [ { "type": "Resource", "resource": { "name": "cpu", "target": { "type": "Utilization", "averageUtilization": spec.target_cpu } } } ],
+                "metrics": metrics,
+                // Up at once; down only after the load stayed low for the chosen wait (D85).
+                "behavior": { "scaleDown": { "stabilizationWindowSeconds": spec.scale_down_seconds } },
             },
         }));
     }
     out
+}
+
+/// The name of an app's outgoing-connections policy.
+pub fn egress_name(app: &str) -> String {
+    format!("{app}-egress")
+}
+
+/// What an app may connect to (D84): the platform services it chose, by namespace and pod label, on their
+/// port. Written with every revision, so a service taken out of the list is closed again; with none, the
+/// policy opens nothing and only DNS is left (catalyx-dns).
+pub fn egress_policy(cfg: &WsConfig, namespace: &str, app: &str, spec: &Spec) -> Value {
+    let to = |ns: &str, pod: &str, port: u16| {
+        json!({
+            "to": [ {
+                "namespaceSelector": { "matchLabels": { "kubernetes.io/metadata.name": ns } },
+                "podSelector": { "matchLabels": { "app.kubernetes.io/name": pod } },
+            } ],
+            "ports": [ { "protocol": "TCP", "port": port } ],
+        })
+    };
+    let rules: Vec<Value> = spec
+        .connections
+        .iter()
+        .map(|c| match c {
+            Connection::Litellm => to(&cfg.litellm_namespace, "catalyx-litellm", 4000),
+            Connection::Keycloak => to(&cfg.release_namespace, "catalyx-keycloak", 8080),
+        })
+        .collect();
+    json!({
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": { "name": egress_name(app), "namespace": namespace, "labels": app_labels(app) },
+        "spec": { "podSelector": { "matchLabels": { APP_LABEL: app } }, "policyTypes": ["Egress"], "egress": rules },
+    })
 }
 
 /// The app's Secret, empty: values are set one by one and never read back.
@@ -404,7 +480,11 @@ mod tests {
         assert_eq!(q["spec"]["hard"]["persistentvolumeclaims"], "0");
         assert_eq!(by("catalyx-api-apps")["roleRef"]["name"], "catalyx-apps");
         assert_eq!(by("catalyx-api-apps")["subjects"][0]["namespace"], "ai");
-        assert_eq!(by("catalyx-default-deny")["spec"]["policyTypes"][0], "Ingress");
+        assert_eq!(by("catalyx-default-deny")["spec"]["policyTypes"], json!(["Ingress", "Egress"]));
+        // DNS only to pods of the cluster, never to an address outside it.
+        let dns = by("catalyx-dns");
+        assert_eq!(dns["spec"]["egress"][0]["to"], json!([{ "namespaceSelector": {} }]));
+        assert_eq!(dns["spec"]["egress"][0]["ports"].as_array().unwrap().len(), 4);
         let gw = by("catalyx-from-gateway");
         assert_eq!(gw["spec"]["ingress"][0]["from"][0]["podSelector"]["matchLabels"]["app.kubernetes.io/name"], "catalyx-gateway");
         assert_eq!(gw["spec"]["ingress"][0]["from"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"], "ai");
@@ -414,6 +494,24 @@ mod tests {
         }
         let archived = namespace_objects(&cfg(), "data", "ai-apps-data", &[], &tests_support::team(), true);
         assert_eq!(archived.namespaced[0]["spec"]["hard"]["pods"], "0");
+    }
+
+    #[test]
+    fn an_app_connects_only_to_what_it_chose() {
+        let none = egress_policy(&cfg(), "ai-apps-data", "hello", &spec(json!({})));
+        assert_eq!(none["metadata"]["name"], "hello-egress");
+        assert_eq!(none["spec"]["policyTypes"], json!(["Egress"]));
+        assert_eq!(none["spec"]["egress"], json!([]), "nothing open but DNS");
+        assert_eq!(none["spec"]["podSelector"]["matchLabels"][APP_LABEL], "hello");
+        let both = egress_policy(&cfg(), "ai-apps-data", "hello", &spec(json!({ "connections": ["litellm", "keycloak"] })));
+        let r = &both["spec"]["egress"];
+        assert_eq!(r[0]["to"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"], "ai-litellm");
+        assert_eq!(r[0]["to"][0]["podSelector"]["matchLabels"]["app.kubernetes.io/name"], "catalyx-litellm");
+        assert_eq!(r[0]["ports"][0]["port"], 4000);
+        assert_eq!(r[1]["to"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"], "ai");
+        assert_eq!(r[1]["to"][0]["podSelector"]["matchLabels"]["app.kubernetes.io/name"], "catalyx-keycloak");
+        assert_eq!(r[1]["ports"][0]["port"], 8080);
+        assert!(crate::kube::paths::of(&both).is_some());
     }
 
     #[test]
@@ -441,6 +539,24 @@ mod tests {
         assert_eq!(o[1]["spec"]["type"], "ClusterIP");
         assert_eq!(o[1]["spec"]["ports"][0]["port"], 80);
         assert!(o[1]["spec"]["ports"][0].get("appProtocol").is_none());
+        // Without a health path, ready is the port; no metrics port, no scrape.
+        assert_eq!(c["readinessProbe"]["tcpSocket"]["port"], "http");
+        assert_eq!(c["ports"].as_array().unwrap().len(), 1);
+        assert!(d["spec"]["template"]["metadata"]["annotations"].get("prometheus.io/scrape").is_none());
+    }
+
+    #[test]
+    fn health_and_metrics_stay_inside() {
+        let s = spec(json!({ "healthPath": "/healthz", "metricsPath": "/metrics", "metricsPort": 9090 }));
+        let o = app_objects("n", "a", Protocol::Http, 1, &s);
+        let c = &o[0]["spec"]["template"]["spec"]["containers"][0];
+        assert_eq!(c["readinessProbe"]["httpGet"], json!({ "path": "/healthz", "port": "http" }));
+        assert_eq!(c["livenessProbe"]["httpGet"]["path"], "/healthz");
+        assert_eq!(c["ports"][1], json!({ "name": "metrics", "containerPort": 9090, "protocol": "TCP" }));
+        let a = &o[0]["spec"]["template"]["metadata"]["annotations"];
+        assert_eq!((&a["prometheus.io/scrape"], &a["prometheus.io/port"], &a["prometheus.io/path"]), (&json!("true"), &json!("9090"), &json!("/metrics")));
+        // The Service offers only the app's port: the metrics are never public.
+        assert_eq!(o[1]["spec"]["ports"].as_array().unwrap().len(), 1);
     }
 
     #[test]
@@ -453,6 +569,15 @@ mod tests {
         assert_eq!(o[0]["spec"]["strategy"]["rollingUpdate"]["maxSurge"], 0);
         assert_eq!(o[0]["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["nvidia.com/gpu"], "1");
         assert_eq!(o[1]["spec"]["ports"][0]["appProtocol"], "kubernetes.io/h2c");
+        let h = &o[2]["spec"];
+        assert_eq!(h["metrics"], json!([{ "type": "Resource", "resource": { "name": "cpu", "target": { "type": "Utilization", "averageUtilization": 70 } } }]));
+        assert_eq!(h["behavior"]["scaleDown"]["stabilizationWindowSeconds"], 300);
+        let mem = app_objects("n", "a", Protocol::Http, 1, &spec(json!({ "minReplicas": 1, "maxReplicas": 3, "targetCpu": null, "targetMemory": 80, "scaleDownSeconds": 60 })));
+        let h = &mem[2]["spec"];
+        assert_eq!(h["metrics"].as_array().unwrap().len(), 1);
+        assert_eq!(h["metrics"][0]["resource"]["name"], "memory");
+        assert_eq!(h["metrics"][0]["resource"]["target"]["averageUtilization"], 80);
+        assert_eq!(h["behavior"]["scaleDown"]["stabilizationWindowSeconds"], 60);
         let stopped = app_objects("n", "a", Protocol::Http, 1, &spec(json!({ "minReplicas": 0, "maxReplicas": 3 })));
         assert_eq!(stopped.len(), 2);
         assert_eq!(stopped[0]["spec"]["replicas"], 0);

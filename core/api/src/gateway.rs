@@ -458,6 +458,26 @@ impl Gateway {
         self.find(name).await
     }
 
+    /// A hosted app's requests a minute changed with a new version of it (D85): the route picks it up within
+    /// seconds. The caller (the hosting API) has checked the app's rights; approval is not touched.
+    pub async fn set_limit(&self, name: &str, requests_per_minute: u32) -> Result<(), ApiError> {
+        if requests_per_minute == 0 || requests_per_minute > MAX_LIMIT {
+            return Err(ApiError::BadRequest(format!("requestsPerMinute: 1 to {MAX_LIMIT}")));
+        }
+        let kc = self.keycloak()?;
+        let s = self.find(name).await?;
+        let (Origin::App, Some(uuid)) = (s.origin, s.keycloak_id.as_deref()) else {
+            return Err(ApiError::Conflict(format!("{name} is published from values.yaml")));
+        };
+        if s.requests_per_minute == requests_per_minute {
+            return Ok(());
+        }
+        let set = HashMap::from([(format!("{ATTR}requestsPerMinute"), requests_per_minute.to_string())]);
+        kc.update_attributes(uuid, &set).await.map_err(unavailable)?;
+        tracing::info!(target: "catalyx::audit", service = %name, from = s.requests_per_minute, to = requests_per_minute, "gateway service limit changed");
+        self.fresh().await.map(|_| ())
+    }
+
     /// The owner or an admin removes a service: its route, its Keycloak client and role go.
     pub async fn remove(&self, name: &str, user: &AuthUser) -> Result<(), ApiError> {
         let kc = self.keycloak()?;
