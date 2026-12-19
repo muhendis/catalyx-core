@@ -567,6 +567,17 @@ for (const role of ROLES) {
           await page.getByTestId("app-model-uri").fill("s3://models/churn/v3/");
           // ML: its own size (no GPU), a framework, the API it offers, batching, what KServe gets.
           await expect(page.getByTestId("app-gpu")).toHaveValue("0");
+          // ML scales like an app: CPU, memory and, with KEDA, requests (D89). Without KEDA the LLM step
+          // set Fixed, so choose Automatic again.
+          await page.getByTestId("app-mode-auto").click({ timeout: 4000 });
+          await expect(page.getByTestId("app-scale-cpu")).toBeVisible();
+          await expect(page.getByTestId("app-target-queue")).toHaveCount(0);
+          if (SCENARIO === "few") {
+            await expect(page.getByTestId("app-scale-requests")).toBeEnabled();
+            await expect(page.getByTestId("app-summary")).toContainText("40 requests/s");
+          } else {
+            await expect(page.getByTestId("app-scale-requests")).toBeDisabled();
+          }
           await page.getByTestId("app-framework-onnx").check({ timeout: 4000 });
           await page.getByTestId("app-serving").locator("summary").click({ timeout: 4000 });
           await expect(page.getByTestId("app-ml-protocol-v1")).toBeDisabled();
