@@ -41,6 +41,7 @@ import {
   Send,
   Server,
   Shield,
+  Sparkles,
   SlidersHorizontal,
   SquareTerminal,
   Sun,
@@ -110,6 +111,8 @@ export const SendIcon = icon(Send);
 export const ServerIcon = icon(Server);
 export const SettingsIcon = icon(SlidersHorizontal);
 export const ShieldIcon = icon(Shield);
+/** Deployments: Gen AI (an LLM on vLLM). */
+export const SparklesIcon = icon(Sparkles);
 export const SunIcon = icon(Sun);
 export const TagIcon = icon(Tag);
 export const UserIcon = icon(User);
