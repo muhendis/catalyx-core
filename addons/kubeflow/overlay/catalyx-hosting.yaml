@@ -119,6 +119,10 @@ rules:
   - apiGroups: [autoscaling]
     resources: [horizontalpodautoscalers]
     verbs: [get, list, create, patch, update, delete]
+  # An app's outgoing connections (<app>-egress), bounded by catalyx-apps-egress below (D84).
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, create, patch, update, delete]
   # The state of an app: its rollout, its pods, their logs and events, the quota.
   - apiGroups: [apps]
     resources: [replicasets]
@@ -246,4 +250,56 @@ metadata:
   name: catalyx-apps-services
 spec:
   policyName: catalyx-apps-services
+  validationActions: [Deny]
+---
+# The API writes only an app's outgoing connections there (D84): a policy named <app>-egress that opens
+# connections to the platform's services (Keycloak in the Catalyx namespace, LiteLLM in its own), never an
+# incoming rule and never an address range; it cannot change or delete the namespace's own policies
+# (catalyx-default-deny, catalyx-dns, catalyx-from-gateway, …), which the reconciler keeps.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalyx-apps-egress
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: catalyx.io/apps, operator: Exists }
+    resourceRules:
+      - apiGroups: [networking.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [networkpolicies]
+  matchConditions:
+    - name: api
+      expression: request.userInfo.username == 'system:serviceaccount:__CATALYX_NAMESPACE__:catalyx-api'
+  variables:
+    - name: np
+      expression: "request.operation == 'DELETE' ? oldObject : object"
+  validations:
+    - expression: variables.np.metadata.name.endsWith('-egress')
+      messageExpression: "'the API changes only the outgoing connections of apps (<app>-egress), not ' + variables.np.metadata.name"
+      reason: Forbidden
+    - expression: >-
+        request.operation == 'DELETE' ||
+        (object.spec.policyTypes == ['Egress'] && !has(object.spec.ingress))
+      message: an app's connections policy has policyTypes [Egress] and no incoming rules
+      reason: Forbidden
+    - expression: >-
+        request.operation == 'DELETE' || !has(object.spec.egress) ||
+        object.spec.egress.all(r, has(r.to) && r.to.all(p, !has(p.ipBlock) &&
+          has(p.podSelector) && has(p.namespaceSelector) && has(p.namespaceSelector.matchLabels) &&
+          'kubernetes.io/metadata.name' in p.namespaceSelector.matchLabels &&
+          p.namespaceSelector.matchLabels['kubernetes.io/metadata.name'] in
+            ['__CATALYX_NAMESPACE__', '__CATALYX_NAMESPACE__-litellm']))
+      message: an app connects only to the platform's services (Keycloak, LiteLLM); anything else needs an admin
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalyx-apps-egress
+spec:
+  policyName: catalyx-apps-egress
   validationActions: [Deny]

@@ -230,6 +230,19 @@ expect deny  "no resource limits" "requests and limits" -- kubectl "${API[@]}" a
 expect allow "a ClusterIP Service" "" -- kubectl "${API[@]}" -n $APPS create service clusterip hello --tcp=80:8080
 expect deny  "a NodePort Service (the gateway is the one way in)" "only ClusterIP Services" -- kubectl "${API[@]}" -n $APPS create service nodeport np --tcp=80:8080
 expect allow "a Secret and an autoscaler" "" -- kubectl "${API[@]}" -n $APPS apply -f - <<<"{apiVersion: v1, kind: List, items: [{apiVersion: v1, kind: Secret, metadata: {name: hello-env}, stringData: {TOKEN: x}}, {apiVersion: autoscaling/v2, kind: HorizontalPodAutoscaler, metadata: {name: hello}, spec: {scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: hello}, minReplicas: 1, maxReplicas: 3, metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}}]}}]}"
+np() { # np <name> <policyTypes> <egress rules> [ingress]
+  echo "{apiVersion: networking.k8s.io/v1, kind: NetworkPolicy, metadata: {name: $1, namespace: $APPS}, spec: {podSelector: {matchLabels: {catalyx.io/app: hello}}, policyTypes: $2, egress: $3${4:+, ingress: $4}}}"
+}
+LITELLM="{to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ai-platform-poc-litellm}}, podSelector: {matchLabels: {app.kubernetes.io/name: catalyx-litellm}}}], ports: [{protocol: TCP, port: 4000}]}"
+expect allow "an app's connections to LiteLLM" "" -- kubectl "${API[@]}" apply -f - <<<"$(np hello-egress '[Egress]' "[$LITELLM]")"
+expect allow "an app's connections closed again" "" -- kubectl "${API[@]}" apply -f - <<<"$(np hello-egress '[Egress]' '[]')"
+expect deny  "connections to an address range" "only to the platform's services" -- kubectl "${API[@]}" apply -f - <<<"$(np hello-egress '[Egress]' '[{to: [{ipBlock: {cidr: 0.0.0.0/0}}]}]')"
+expect deny  "connections to another namespace" "only to the platform's services" -- kubectl "${API[@]}" apply -f - <<<"$(np hello-egress '[Egress]' '[{to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}, podSelector: {}}]}]')"
+expect deny  "connections to any pod anywhere" "only to the platform's services" -- kubectl "${API[@]}" apply -f - <<<"$(np hello-egress '[Egress]' '[{to: [{namespaceSelector: {}}]}]')"
+expect deny  "an incoming rule from the API" "no incoming rules" -- kubectl "${API[@]}" apply -f - <<<"$(np hello-egress '[Ingress, Egress]' '[]' '[{}]')"
+expect deny  "the API changing the namespace's default deny" "only the outgoing connections of apps" -- kubectl "${API[@]}" apply -f - <<<"{apiVersion: networking.k8s.io/v1, kind: NetworkPolicy, metadata: {name: catalyx-default-deny, namespace: $APPS}, spec: {podSelector: {}, policyTypes: [Ingress, Egress], egress: [{}]}}"
+expect deny  "the API deleting the namespace's default deny" "only the outgoing connections of apps" -- kubectl "${API[@]}" -n $APPS delete networkpolicy catalyx-default-deny
+expect allow "deleting an app's connections" "" -- kubectl "${API[@]}" -n $APPS delete networkpolicy hello-egress
 expect allow "reading pods and events" "" -- kubectl "${API[@]}" -n $APPS get pods,events
 expect deny  "creating a pod itself (RBAC)" "forbidden" -- kubectl "${API[@]}" -n $APPS run x --image=${REG}x:v1
 expect deny  "a Deployment in a workspace namespace" "forbidden" -- kubectl "${API[@]}" apply -f - <<<"$(dep $WS hello ${REG}x:v1)"

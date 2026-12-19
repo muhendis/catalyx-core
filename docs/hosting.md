@@ -5,8 +5,8 @@ Catalyx, and reach them through the platform's existing entry points. It runs in
 documented before the next. This page holds the analysis of step 1, the dependency list, the blockers and
 the decisions they need, and the progress of every step.
 
-Status 2026-12-18: **step 1 done, decisions accepted (D74 to D82); step 3, the deployment core, built; step 4,
-the Apps screen, built.**
+Status 2026-12-19: **step 1 done, decisions accepted (D74 to D86); step 3, the deployment core, built; step 4,
+the Apps screen, built. Apps and models both run on KServe (D86); [what that gives on this cluster](#what-app-and-model-hosting-offer-on-this-cluster).**
 The cluster part of step 1 waits for the output of `core/scripts/hosting-preflight.sh`.
 
 ## Progress
@@ -14,9 +14,9 @@ The cluster part of step 1 waits for the output of `core/scripts/hosting-preflig
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Existing platform analysis | Done; the cluster's answers wait for `core/scripts/hosting-preflight.sh` |
-| 2 | Serving infrastructure | No Knative (D75); KServe is installed; the apps' rights and policies: `catalyx-hosting.yaml` |
+| 2 | Serving infrastructure | KServe 0.15 for apps and models (D86), Standard mode, no Knative; the apps' rights and policies: `catalyx-hosting.yaml`. Next: apps as `InferenceService`s. From the platform team: Custom Metrics Autoscaler (requests), OpenShift Serverless (scale to zero), model storage, GPU nodes |
 | 3 | Deployment management core (API) | Built and unit-tested (`core/api/src/hosting/`, chart value `hosting`); waits for its first run on the cluster ([turn it on](#turn-it-on)) |
-| 4 | App hosting: REST, gRPC, MCP, A2A | 4.1 the **Apps** screen built ([below](#step-41-the-apps-screen)); safe defaults (D84) in progress: version tags, read-only file system and secret names done; outgoing connections, who may call, digests, the new form and scaling (D85) next; Knative as a second runtime (D83) once the platform installs it; 4.2 gRPC, 4.3 MCP and 4.4 A2A after that |
+| 4 | App hosting: REST, gRPC, MCP, A2A | 4.1 the **Apps** screen built ([below](#step-41-the-apps-screen)); safe defaults (D84) in progress: version tags, read-only file system, secret names and outgoing connections done; who may call, digests, the new form and scaling (D85) next; the move to `InferenceService` (D86); Knative as a second runtime (D83) once the platform installs it; 4.2 gRPC, 4.3 MCP and 4.4 A2A after that |
 | 5 | App hosting lifecycle | After step 4 |
 | 6 | Classical ML hosting (KServe `InferenceService`) | After step 5; published through the gateway (D80) |
 | 7 | LLM infrastructure | vLLM on KServe (D81); `LLMInferenceService` and llm-d blocked on this cluster |
@@ -24,6 +24,75 @@ The cluster part of step 1 waits for the output of `core/scripts/hosting-preflig
 | 9 | Model hosting lifecycle | After steps 6 and 8 |
 | 10 | Monitoring and security | Partly in place (observability add-on, audit log); extended per step |
 | 11 | OpenShift validation | At the end of every step on the test cluster, in full at the end |
+
+## What app and model hosting offer on this cluster
+
+![KServe, the model inference platform: runtimes, GenAI integrations, autoscaling and networking on Kubernetes](images/kserve-platform.png)
+
+*KServe as its project draws it ([kserve.github.io/kserve](https://kserve.github.io/kserve/)). On this
+cluster (KServe 0.15, Standard mode) the runtimes and Kubernetes' own autoscaling are there; KEDA and Knative
+come when the platform installs them, and llm-d, the Envoy AI Gateway, LMCache and the Gateway API
+integration with a newer Kubernetes (D86). The tables below say which.*
+
+What each will do once built on the cluster as it is (Kubernetes 1.31, KServe 0.15, D86). *Built*: written
+and tested here, not yet run on the cluster. *To build*: our code only. *Platform*: waits for a product a
+cluster admin installs. *New Kubernetes*: waits for the cluster's upgrade.
+
+**App hosting (REST, gRPC, MCP, A2A):**
+
+| Capability | How | State |
+| --- | --- | --- |
+| Deploy an app from the team's own image | Apps screen → an `InferenceService` in the team's apps namespace | Built (as a Deployment today); the move to KServe to build |
+| One address, with a token | `/gateway/<app>/`, access tokens, a request limit | Built |
+| The admin approves the first publication | The gateway service stays pending until approved | Built |
+| Versions and rollback | Every change is a version; an earlier one rolls out again | Built |
+| Secret values | Set once, never read back | Built |
+| Stop, start, delete | One click; the versions stay in the audit trail | Built |
+| Pods, events, state | On the app's page | Built |
+| Scale on CPU | HPA, minimum to maximum replicas | Built |
+| Scale on memory, a scale-down wait | HPA settings in the new form | To build |
+| Modes: fixed, automatic, stopped | The new form (D85) | To build |
+| Safe images | A version tag (no `latest`), read-only root file system, non-root | Built |
+| Outgoing connections closed | DNS only; LiteLLM and/or Keycloak when chosen | Built |
+| Company networks | Address range and port, approved by an admin | To build |
+| Who may call | A team adds its own apps to its access tokens; another team needs an admin | To build |
+| The exact image | The digest recorded per version; a rollback runs that digest | To build |
+| Canary (10% to the new version) | A weighted route in our gateway | To build |
+| gRPC | An HTTP/2 route (step 4.2) | To build |
+| MCP servers, A2A agents | Long connections and streaming; registered in LiteLLM (4.3, 4.4) | To build |
+| Logs on the screen | The pods' logs | To build |
+| Team archived, restored, deleted | Apps stop, come back, are removed | Partly built (step 5) |
+| Health and metrics paths | In the form; Prometheus collects them | To build |
+| Scale on requests | KEDA on the gateway's request counts | Platform: Custom Metrics Autoscaler |
+| Scale to zero when idle | Knative (KServe's Serverless mode) | Platform: OpenShift Serverless |
+| Build the image | CI builds and pushes to the team's registry project | To build ([todo](todo.md)) |
+
+**Model hosting (classical ML and LLMs):**
+
+| Capability | How | State |
+| --- | --- | --- |
+| Serving infrastructure | KServe 0.15 with 11 runtimes (scikit-learn, XGBoost, LightGBM, ONNX/Triton, TorchServe, Hugging Face, vLLM, …) | Built (with Kubeflow) |
+| Only LiteLLM reaches the models' namespace | NetworkPolicy and quota of `<ns>-models` | Built |
+| Deploy a classical model from Catalyx | Models screen → a runtime and the model's files (S3, a volume or an image) | To build (step 6) |
+| Publish a classical model | A gateway service: token, limit, the admin's approval (D80) | To build |
+| Deploy an LLM from Catalyx | The vLLM runtime, GPUs, a model from Hugging Face or an internal store | To build (steps 7, 8) |
+| Offer an LLM | Registered in LiteLLM by itself: keys, budgets, limits (D81) | To build |
+| OpenAI-compatible API | vLLM behind LiteLLM | To build (comes with the LLM) |
+| Versions and rollback | The apps' mechanism | To build (step 9) |
+| Stop, start, delete | The same | To build |
+| A test call | From the screen or the Playground | To build |
+| Scale on CPU and memory | KServe's `scaleMetric` (HPA) | To build |
+| GPU quota | From the team's plan | To build (the plan has a GPU field) |
+| Canary | The gateway (classical) or LiteLLM's weights (LLMs) | To build |
+| Model metrics | GPU use, vLLM's queue, tokens per second, in Grafana | To build |
+| Scale an LLM on its queue | KEDA on `vllm:num_requests_waiting` | Platform: Custom Metrics Autoscaler |
+| A model that scales to zero | Knative (KServe's Serverless mode) | Platform: OpenShift Serverless |
+| Where model files live | SeaweedFS or the company's S3 | A decision with the platform team |
+| LLMs across nodes, llm-d, KV cache offload (LMCache), Envoy AI Gateway | Newer KServe releases | New Kubernetes |
+
+App hosting has most of its core; what is left is security, scaling and protocols. Model hosting has its
+infrastructure but nothing usable from Catalyx yet, so most of the work is there. Two capabilities wait for
+the platform: scaling on requests (Custom Metrics Autoscaler) and scaling to zero (OpenShift Serverless).
 
 ## Step 1: what exists, verified in the code
 
@@ -140,7 +209,8 @@ the same objects on both, so app hosting stays Kubernetes-native.
 | KEDA (Red Hat's Custom Metrics Autoscaler) | Yes | Yes | Yes | Yes | Not in practice: first requests fail without a buffer | No | Operator, CRDs, the same aggregated API |
 | Knative (OpenShift Serverless) | | Yes, on concurrent requests | Set by the API | No | Yes, requests wait for the pod | Yes | Operator, CRDs, webhooks, Kourier |
 
-Chosen: HPA now; Knative as the second runtime (D83). The Prometheus Adapter and KEDA both claim
+Chosen: HPA now; Knative as the second runtime (D83). Revised by D86: KServe makes the HPA from an app's
+`InferenceService`, and requests scale through KEDA (Red Hat's operator) once it is installed. The Prometheus Adapter and KEDA both claim
 `external.metrics.k8s.io`, so only one of them could ever be installed. Upstream KEDA by Helm is out: the newest
 release for Kubernetes 1.31 is 2.18 (1.31 to 1.33), which upstream no longer supports. If models need KEDA
 later (vLLM queue length), it is Red Hat's operator.
@@ -217,7 +287,8 @@ repaired every run (`core/api/src/hosting/objects.rs`, `namespace_objects`):
 | Namespace | Label `catalyx.io/apps: <team>` (the admission policies select it), Pod Security `restricted`, annotation `catalyx.io/registries` (the allowed image prefixes) |
 | ResourceQuota `catalyx-apps` | The plan's totals (CPU and memory requests, GPUs), at most 20 apps and 20 Services, no volumes, no LoadBalancer or NodePort Services. Notebooks and apps each have the plan's size, in their own namespace |
 | RoleBinding `catalyx-api-apps` | ClusterRole `catalyx-apps` for the API, here only |
-| NetworkPolicies | `catalyx-default-deny` (nothing comes in), `catalyx-from-gateway` (the gateway's pods), `catalyx-metrics-from-prometheus` |
+| NetworkPolicies | `catalyx-default-deny` (nothing comes in, nothing goes out), `catalyx-dns` (out to the cluster's DNS, 53 and 5353), `catalyx-from-gateway` (the gateway's pods), `catalyx-metrics-from-prometheus` |
+| NetworkPolicy `<app>-egress`, per app (the API) | What the app chose under **Connects to** (D84): LiteLLM (`catalyx-litellm`, 4000) and/or Keycloak (`catalyx-keycloak`, 8080), by namespace and pod label; none opens nothing. Written with each revision, deleted with the app. The admission policy `catalyx-apps-egress` lets the API write only these: outgoing rules only, no address ranges, only the Catalyx and LiteLLM namespaces |
 
 **Archive and delete.** Archiving a team stops its apps (no replicas, no autoscaler; their specs stay) and its
 apps quota then allows no pods; restoring it rolls out each app's current revision again. When an admin
@@ -242,6 +313,10 @@ Every rule below is checked by the API before anything is written and again by t
 - It reads its settings from environment variables; passwords and keys only as secret values (a plain
   variable named like `DB_PASSWORD`, `CLIENT_SECRET`, `API_KEY` or `GITHUB_TOKEN` is refused).
 - It logs to stdout.
+- It reaches nothing but DNS unless it chose a connection: LiteLLM at
+  `http://catalyx-litellm.<ns>-litellm.svc:4000`, Keycloak at `http://catalyx-keycloak.<ns>.svc:8080`. No internet
+  and no company networks yet (those will need an admin's approval, D84). `tests/network-policies.sh` proves it
+  in K3s.
 
 ### Step 4.1: the Apps screen
 

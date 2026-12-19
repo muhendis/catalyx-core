@@ -141,8 +141,9 @@ Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.ap
   exceptions, deletions and the audit. Volumes `home-<user>` / `team-shared` are never deleted with a notebook,
   and nothing is deleted without an admin's approval in Console → Workspaces. Culling stays off (VS Code).
 - **App hosting (D75 to D78, `hosting.enabled`, off by default; `docs/hosting.md`)**: a team's apps run in
-  `<ns>-apps-<team>` (made by the reconciler), as Deployment, Service, autoscaler and Secret written by the
-  API with ClusterRole `catalyx-apps`, bound only there. No Knative, no new public entry: each app is a
+  `<ns>-apps-<team>` (made by the reconciler), as Deployment, Service, autoscaler, Secret and the app's
+  outgoing NetworkPolicy written by the API with ClusterRole `catalyx-apps`, bound only there. Apps reach only
+  DNS and the platform services they chose (LiteLLM, Keycloak; D84). No Knative, no new public entry: each app is a
   gateway service (pending until an admin approves). Every spec is a revision in the database `catalyx`;
   secret values are never stored or read back. What may run there is held by the admission policies in
   `addons/kubeflow/overlay/catalyx-hosting.yaml`, never in the chart.

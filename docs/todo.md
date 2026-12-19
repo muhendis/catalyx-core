@@ -61,7 +61,20 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
 - [ ] App hosting, step 3: after the images of this commit are built, `addons/kubeflow/install.sh apply` (adds `catalyx-hosting.yaml`), then `hosting.enabled: true` and a core upgrade; check `oc get ns -l catalyx.io/apps` ([hosting.md](hosting.md#turn-it-on)).
 - [ ] App hosting, step 4.1: with hosting on, open **Apps**, deploy an app from a team's own image (pushed or `oc tag`ged into `<ns>-apps-<team>`), approve it in the gateway, call `/gateway/<app>/` with an access token; send screenshots of anything odd.
 - [ ] Hosting, getting images in: today only a cluster admin can put an image into a team's registry project (`oc tag` or push); team members have no rights in `<ns>-apps-<team>`. Proposed (needs a decision row): CI builds, Catalyx runs. Per team a push-only account (image builder in its own apps namespace only), its credentials shown once in Apps for the team's GitLab CI, and Apps offers the tags it pushed. Not a build inside Catalyx: BuildConfig is OpenShift-only, and Kaniko/Buildah need root or extra rights.
-- [ ] Hosting, hello as an app: give an app spec an optional start command (hello is a binary in the API image), and allow the apps namespaces to reach Keycloak's keys (a NetworkPolicy contract row) so apps can check tokens themselves, as hello does (step 4).
+- [ ] Hosting, hello as an app: give an app spec an optional start command (hello is a binary in the API image). Reaching Keycloak's keys is done: the app chooses **Connects to → Keycloak** (D84).
+- [ ] Hosting, Knative for apps and models (D83, D86: KServe's Serverless mode): for now on this cluster's Kubernetes (1.31), from the Knative its
+  platform supports (OpenShift Serverless on OpenShift; elsewhere the upstream Knative release for that
+  Kubernetes), not Kubeflow's bundled one. Run `core/scripts/hosting-preflight.sh` and send the output
+  (it lists the Serverless versions in the catalog).
+- [ ] Kubeflow upgrade with the next Kubernetes (owner, 2026-12-18): on a cluster with a newer Kubernetes,
+  move Kubeflow from 1.10.2 to the newest release that Kubernetes supports (1.11 needs 1.32+/1.33+,
+  26.03 needs 1.35+; [hosting.md](hosting.md#runtimes-autoscalers-and-versions-the-options-weighed)),
+  with KServe and Knative as that release pins them. Until then Kubeflow stays on 1.10.2. With it, KServe
+  becomes an add-on of its own (its own namespace, its newest release: llm-d, LMCache, the Envoy AI Gateway, D86).
+- [ ] Hosting, apps as KServe `InferenceService`s (D86): the API writes an `InferenceService` (cluster-local) in
+  place of the Deployment, Service and HPA; `catalyx-apps` gets `inferenceservices`; an admission policy for
+  them; check that KServe carries the app's labels to its pods (the egress policies select them). Then the
+  rest of [hosting.md](hosting.md#what-app-and-model-hosting-offer-on-this-cluster).
 - [ ] Hosting: `addons/kubeflow/uninstall.sh` blocks while apps namespaces (`<ns>-apps-*`) exist, as it does for workspaces (with the hosting lifecycle, step 5).
 
 ## Decisions waiting for the owner
@@ -87,6 +100,11 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
   OADP/Velero for the PVCs `catalyx-postgres-backup` and `catalyx-litellm-postgres-backup` (and the
   workspaces' volumes labelled `catalyx.io/backup=true`), or a copy to object storage.
 - How long must audit records be kept? Loki keeps 30 days; the SIEM is the place for longer.
+- Hosting (D86): can a cluster admin install Red Hat's **Custom Metrics Autoscaler** (KEDA: apps and models
+  scale on requests and vLLM's queue) and **OpenShift Serverless** (scale to zero)? Does anything already
+  serve `external.metrics.k8s.io` (a Prometheus Adapter would clash with KEDA)?
+- Model hosting: where do model files live (SeaweedFS in Kubeflow, or the company's S3), and which GPU nodes
+  are there (how many, which model, is NVIDIA's GPU operator installed)?
 
 ## Code that comes next
 
