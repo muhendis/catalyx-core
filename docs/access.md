@@ -10,7 +10,7 @@ Keycloak puts the user's roles into their token, and the API checks them on ever
 
 | Role | Gives | API endpoint that requires it |
 | --- | --- | --- |
-| `catalyx-developer` | The app: chat, approvals, workspaces, deploys, access tokens and the Playground. **Includes `invoke` of `svc-hello`**, so every developer may call the sample app hello through the gateway | `GET /api/core/status`, `/api/credentials` |
+| `catalyx-developer` | The app: chat, approvals, workspaces, deployments, access tokens and the Playground. **Includes `invoke` of `svc-hello`**, so every developer may call the sample app hello through the gateway | `GET /api/core/status`, `/api/credentials` |
 | `catalyx-admin` | The admin console (platform overview, connected systems, platform screens). **Includes `catalyx-developer`** (a composite role): an admin also works as a developer | `GET /api/admin/status` (and everything `catalyx-developer` allows) |
 | `catalyx-model-host` | Permission to host models (the model features will require it) | `GET /api/models/status` |
 

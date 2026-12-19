@@ -26,7 +26,6 @@ async function expectPreviews(page: Page, screens: [string, string][]) {
 const APP: [string, string][] = [
   ["nav-chat", "chats"],
   ["nav-approvals", "approvals"],
-  ["nav-deploys", "deploys"],
 ];
 
 /** The user menu lists the user's Catalyx roles (from the token). */
@@ -70,7 +69,7 @@ test("admin works like a developer and switches to the admin console and back", 
   await expectPreviews(page, APP);
   await expect(page.getByTestId("nav-admin")).toHaveCount(0);
 
-  await page.getByTestId("nav-deploys").click();
+  await page.getByTestId("nav-approvals").click();
   await page.getByTestId("console-toggle").click();
   await expect(page.getByTestId("console-badge")).toBeVisible();
   await expect(page.getByTestId("console-toggle")).toHaveAttribute("aria-pressed", "true");
@@ -89,7 +88,7 @@ test("admin works like a developer and switches to the admin console and back", 
 
   // Exit returns to where the admin was in the app; Console returns to the last console screen.
   await page.getByTestId("console-toggle").click();
-  await expect(page.getByTestId("deploys")).toBeVisible();
+  await expect(page.getByTestId("approvals")).toBeVisible();
   await expect(page.getByTestId("console-badge")).toHaveCount(0);
   await page.getByTestId("console-toggle").click();
   await expect(page.getByTestId("hardware-layer")).toBeVisible();

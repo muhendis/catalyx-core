@@ -155,7 +155,7 @@ async fn apply(w: &Workspaces, app: &str, ns: &str, protocol: Protocol, revision
         }
     }
     // Outgoing connections before the pods that use them (D84).
-    let eg = objects::egress_policy(&w.cfg, ns, app, spec);
+    let eg = objects::egress_policy(&w.cfg, ns, app);
     w.kube.apply(&egress(ns, app), &eg, MANAGER).await?;
     for o in objects::app_objects(ns, app, protocol, revision, spec) {
         let path = paths::of(&o).ok_or_else(|| anyhow::anyhow!("no path for {}", o["kind"]))?;

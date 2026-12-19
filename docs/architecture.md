@@ -111,8 +111,8 @@ Each connection that crosses a namespace, and the rule that lets it through. Our
 other incoming connection (D65): each chart denies by default and opens only what is listed here.
 NetworkPolicies hold incoming traffic only; outgoing stays open, because the Kubernetes API, the SIEM, the
 mail relay and Teams have addresses that differ per cluster. The one exception is the apps namespaces: hosted
-apps run code the platform did not write, so their outgoing connections are closed too (D84), and only DNS and
-what each app chose are open.
+apps run code the platform did not write, so their outgoing connections are closed too (D84), and only DNS,
+LiteLLM and Keycloak are open.
 
 | From | To | Port | What for | Let through by |
 | --- | --- | --- | --- | --- |
@@ -132,8 +132,8 @@ what each app chose are open.
 | The gateway (`catalyx-gateway`) | Apps in `ai-platform-poc-apps-<team>` | 80 (the app's Service) | Calls to an approved app, `/gateway/<app>/` (D76) | NetworkPolicy `catalyx-from-gateway`, written by the reconciler; `catalyx-default-deny` refuses the rest |
 | Prometheus (`catalyx-prometheus`) | Apps in `ai-platform-poc-apps-<team>` | any | The apps' own metrics | NetworkPolicy `catalyx-metrics-from-prometheus`, written by the reconciler |
 | Apps in `ai-platform-poc-apps-<team>` | The cluster's DNS (any namespace) | 53, 5353 | Names | NetworkPolicy `catalyx-dns` (reconciler); `catalyx-default-deny` closes every other outgoing connection |
-| An app that chose LiteLLM | `catalyx-litellm` (`ai-platform-poc-litellm`) | 4000 | Model calls, with a LiteLLM key (D84) | Out: the app's `<app>-egress` (the API); in: `catalyx-litellm`, its public port |
-| An app that chose Keycloak | `catalyx-keycloak` (`ai-platform-poc`) | 8080 | Keys to check callers' tokens (D84) | Out: the app's `<app>-egress` (the API); in: `catalyx-keycloak` |
+| Apps | `catalyx-litellm` (`ai-platform-poc-litellm`) | 4000 | Model calls, with a LiteLLM key (D84) | Out: the app's `<app>-egress` (the API); in: `catalyx-litellm`, its public port |
+| Apps | `catalyx-keycloak` (`ai-platform-poc`) | 8080 | Keys to check callers' tokens (D84) | Out: the app's `<app>-egress` (the API); in: `catalyx-keycloak` |
 | The API, the reconciler (`ai-platform-poc`) | The Kubernetes API | 443 | Apps namespaces (the reconciler) and the apps' objects (the API) (D78) | RBAC and the admission policies in `catalyx-hosting.yaml` |
 | Fluent Bit (every node) | No pod: it reads `/var/log/containers` on the node; sends to Loki and, if set, the SIEM | 3100, 6514 | Logs | Same namespace (Loki); outgoing (SIEM) |
 | Alertmanager | The mail relay, Teams | the relay's port, 443 | Alerts | Outgoing |

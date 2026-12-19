@@ -10,7 +10,6 @@ const APP: [string, string][] = [
   ["nav-approvals", "approvals"],
   ["nav-workspace", "workspaces"],
   ["nav-apps", "apps"],
-  ["nav-deploys", "deploys"],
   ["nav-tokens", "access-tokens"],
   ["nav-playground", "playground"],
   ["nav-system-status", "system-status"],

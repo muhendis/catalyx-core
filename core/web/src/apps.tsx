@@ -11,7 +11,6 @@ import {
   errorText,
   quantity,
   sendApi,
-  type AppConnection,
   type AppDetail,
   type AppProtocol,
   type AppSpec,
@@ -21,7 +20,7 @@ import {
 } from "./api";
 import { CopyButton } from "./credentials";
 import { AlertIcon, ArrowRightIcon, BotIcon, CodeIcon, PlugIcon, PlusIcon, RefreshIcon, RoutesIcon, WindowIcon } from "./icons";
-import { Banner, EmptyState, FormPanel, ListBar, ListFoot, NoMatches, PageHead, Section, Segmented, SortTh, StateDot, StatePill, Tag, by, rowToggle, useList, type ListFilter, type Tone } from "./ui";
+import { Banner, EmptyState, FormPanel, ListBar, ListFoot, NoMatches, PageHead, PreviewNote, Section, Segmented, SortTh, StateDot, StatePill, Tag, by, rowToggle, useList, type ListFilter, type Tone } from "./ui";
 import { when } from "./workspaces";
 
 // ------------------------------------------------------------------ words and marks
@@ -33,12 +32,12 @@ export const PROTOCOLS: Record<AppProtocol, { label: string; noun: string; icon:
   grpc: { label: "gRPC", noun: "gRPC service", icon: <RoutesIcon />, hint: "Not offered yet: its gateway route comes next" },
 };
 
-/** The platform services an app may connect to (D84), and their address inside the cluster. Everything
- *  else is closed: no internet, no other namespace; DNS only. */
-export const CONNECTIONS: Record<AppConnection, { label: string; hint: string; address: (catalyxNs: string) => string }> = {
-  litellm: { label: "LiteLLM", hint: "Models, through the model gateway (with a LiteLLM key)", address: (ns) => `http://catalyx-litellm.${ns}-litellm.svc:4000` },
-  keycloak: { label: "Keycloak", hint: "Sign-in: check callers' tokens against its keys", address: (ns) => `http://catalyx-keycloak.${ns}.svc:8080` },
-};
+/** The platform services every app reaches (D84), with their address inside the cluster. Everything else
+ *  is closed: no internet, no other namespace; DNS apart. */
+export const PLATFORM: { label: string; address: (catalyxNs: string) => string }[] = [
+  { label: "LiteLLM", address: (ns) => `http://catalyx-litellm.${ns}-litellm.svc:4000` },
+  { label: "Keycloak", address: (ns) => `http://catalyx-keycloak.${ns}.svc:8080` },
+];
 
 /** The Catalyx namespace, from an apps namespace (<ns>-apps-<team>, D69). */
 export function catalyxNamespace(appsNamespace: string): string {
@@ -211,13 +210,13 @@ export function Apps({ user }: { user: User }) {
   return (
     <section className="stack" data-testid="apps">
       <PageHead
-        title="Apps"
-        text="Your teams' APIs, MCP servers and agents, run from your own image. Each is reached through the gateway once an admin approves it."
+        title="Deployments"
+        text="Your teams' apps, models and LLMs: deploy, scale, roll back. Callers reach each through the gateway or LiteLLM once an admin approves it."
         actions={
           apps && makers.length > 0 ? (
             <button className="btn btn-primary btn-sm" data-testid="app-new" aria-expanded={making} aria-controls="app-new-panel" onClick={() => setMaking(!making)}>
               <PlusIcon width={14} height={14} />
-              New app
+              New deployment
             </button>
           ) : undefined
         }
@@ -225,7 +224,7 @@ export function Apps({ user }: { user: User }) {
       {off && (
         <EmptyState
           testId="apps-off"
-          title="Apps are not available"
+          title="Deployments are not available"
           icon={<WindowIcon />}
           actions={
             <button className="btn btn-ghost btn-sm" onClick={load}>
@@ -244,7 +243,7 @@ export function Apps({ user }: { user: User }) {
       )}
 
       {making && makers.length > 0 && (
-        <FormPanel title="New app" id="app-new-panel" closeLabel="Close the new app form" onClose={() => setMaking(false)} testId="app-new-panel">
+        <FormPanel title="New deployment" id="app-new-panel" closeLabel="Close the new deployment form" onClose={() => setMaking(false)} testId="app-new-panel">
           <AppForm
             user={user}
             teams={makers}
@@ -273,7 +272,7 @@ export function Apps({ user }: { user: User }) {
             }
           >
             <div className="list-title">
-              <h2 className="section-title">Apps</h2>
+              <h2 className="section-title">Deployments</h2>
               <span className="count" data-testid="apps-count">
                 {apps.length === 0 ? "none" : `${apps.length}, ${live} running`}
               </span>
@@ -288,7 +287,7 @@ export function Apps({ user }: { user: User }) {
             <table className="tbl tbl-cards tbl-apps" data-testid="apps-table">
               <thead>
                 <tr>
-                  <SortTh list={rows} by="name">App</SortTh>
+                  <SortTh list={rows} by="name">Deployment</SortTh>
                   <SortTh list={rows} by="state">Status</SortTh>
                   <th>Version</th>
                   <th>Gateway</th>
@@ -576,14 +575,13 @@ function AppView(props: { user: User; name: string; teams: AppTeam[]; onBack: ()
           <div className="ws-use-row app-call" data-testid="app-connections">
             <h4>Connects to</h4>
             <p className="muted small min0">
-              {(spec.connections ?? []).length === 0
-                ? "Nothing outside its own pods: no internet, no other namespace (names still resolve)."
-                : (spec.connections ?? []).map((c, i) => (
-                    <span key={c}>
-                      {i > 0 && " · "}
-                      <b>{CONNECTIONS[c].label}</b> <code>{CONNECTIONS[c].address(catalyxNamespace(app.namespace))}</code>
-                    </span>
-                  ))}
+              {PLATFORM.map((p, i) => (
+                <span key={p.label}>
+                  {i > 0 && " · "}
+                  <b>{p.label}</b> <code>{p.address(catalyxNamespace(app.namespace))}</code>
+                </span>
+              ))}
+              {" · nothing else"}
             </p>
           </div>
         </div>
@@ -842,8 +840,20 @@ function Events({ app }: { app: AppDetail }) {
 const CPU = ["100m", "250m", "500m", "1", "2", "4", "8", "16"];
 const MEMORY = ["128Mi", "256Mi", "512Mi", "1Gi", "2Gi", "4Gi", "8Gi", "16Gi", "32Gi", "64Gi"];
 const MAX_REPLICAS = 20;
-type Field = "team" | "name" | "image" | "port" | "rpm" | "health" | "metrics" | "cpu" | "replicas" | "env" | "secrets" | "description";
+type Field = "team" | "name" | "image" | "model" | "port" | "rpm" | "health" | "metrics" | "cpu" | "replicas" | "env" | "secrets" | "description";
 type Mode = "fixed" | "auto" | "stopped";
+/** What a deployment runs (D86): the team's image, a classical model on a KServe runtime, or an LLM on vLLM. */
+type Kind = "app" | "model" | "llm";
+const KINDS: Record<Kind, { label: string; hint: string; live: boolean }> = {
+  app: { label: "App", hint: "Your own image: a REST API, an MCP server or an A2A agent", live: true },
+  model: { label: "Model", hint: "A model file on a ready runtime: scikit-learn, XGBoost, ONNX, …", live: false },
+  llm: { label: "LLM", hint: "A Hugging Face or stored model on vLLM, with GPUs; offered in LiteLLM", live: false },
+};
+/** KServe 0.15's runtimes for classical models (Kubeflow 1.10.2). */
+const RUNTIMES = ["scikit-learn", "XGBoost", "LightGBM", "ONNX (Triton)", "PyTorch (TorchServe)", "TensorFlow", "MLServer"];
+const CONTEXTS = [4096, 8192, 16384, 32768];
+const MODEL_URI = /^(s3|pvc|gs|https?):\/\/\S+$/;
+const HF_ID = /^[A-Za-z0-9][\w.-]*\/[\w.-]+$/;
 /** How long the autoscaler waits before it removes replicas (D85). */
 const WAITS = [60, 120, 300, 600, 900, 1800];
 const waitText = (sec: number) => (sec < 60 ? `${sec} s` : `${sec / 60} min`);
@@ -968,12 +978,18 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     onMemory: s?.targetMemory != null,
     memoryTarget: String(s?.targetMemory ?? 80),
     wait: String(s?.scaleDownSeconds ?? 300),
+    runtime: RUNTIMES[0],
+    modelUri: "",
+    llm: "",
+    context: String(CONTEXTS[1]),
     env: s ? Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join("\n") : "",
     secrets: s?.secretEnv.join(" ") ?? "",
     note: "",
   }));
   type F = typeof form;
-  const [connections, setConnections] = useState<AppConnection[]>(() => s?.connections ?? []);
+  const [kind, setKind] = useState<Kind>("app");
+  const [previewSent, setPreviewSent] = useState(false);
+  const isApp = kind === "app";
   const [tried, setTried] = useState(false);
   const [server, setServer] = useState<{ field: Field | null; text: string } | null>(null);
   const [sending, setSending] = useState(false);
@@ -985,10 +1001,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
   const set = <K extends keyof F>(k: K, v: F[K]) => {
     setForm((f) => ({ ...f, [k]: v }));
     setServer(null);
-  };
-  const toggle = (c: AppConnection) => {
-    setConnections((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c].sort()));
-    setServer(null);
+    setPreviewSent(false);
   };
 
   const cpus = useMemo(() => {
@@ -1012,7 +1025,9 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     if (np) problems.name = np;
   }
   const img = form.image.trim();
-  if (!img) problems.image = "Give the image to run.";
+  if (!isApp) {
+    // Checked here, so the preview shows what the form will ask once models can be deployed.
+  } else if (!img) problems.image = "Give the image to run.";
   else if (/\s/.test(img)) problems.image = "An image name has no spaces.";
   else if (team && !team.registries.some((r) => img.startsWith(r) && img.length > r.length)) problems.image = `It must come from ${team.registries.join(" or ")}`;
   else if (imageVersionProblem(img)) problems.image = imageVersionProblem(img) ?? undefined;
@@ -1020,13 +1035,17 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
   if (!(port >= 1 && port <= 65535)) problems.port = "A port from 1 to 65535.";
   const rpm = whole(form.rpm);
   if (!(rpm >= 1 && rpm <= 100000)) problems.rpm = "1 to 100000 a minute.";
-  const health = form.health.trim();
+  if (kind === "model" && !MODEL_URI.test(form.modelUri.trim())) problems.model = "Where the model's files are: s3://…, pvc://… or https://…";
+  if (kind === "llm" && !(HF_ID.test(form.llm.trim()) || MODEL_URI.test(form.llm.trim()))) problems.model = "A Hugging Face ID (org/name) or where the model is stored (s3://…).";
+  if (kind === "llm" && (team?.plan.gpu ?? 0) === 0) problems.cpu = "An LLM needs GPUs, and the team's plan has none; an admin can give it a plan with GPUs.";
+  else if (kind === "llm" && Number(form.gpu) === 0) problems.cpu = "Choose the GPUs for each replica.";
+  const health = isApp ? form.health.trim() : "";
   if (health && !URL_PATH.test(health)) problems.health = "A path such as /healthz: starts with /, no spaces or ?.";
-  const metricsPath = form.metricsPath.trim();
-  const metricsPort = form.metricsPort ? whole(form.metricsPort) : NaN;
+  const metricsPath = isApp ? form.metricsPath.trim() : "";
+  const metricsPort = isApp && form.metricsPort ? whole(form.metricsPort) : NaN;
   if (metricsPath && !URL_PATH.test(metricsPath)) problems.metrics = "A path such as /metrics: starts with /, no spaces or ?.";
   else if (metricsPath && !(metricsPort >= 1 && metricsPort <= 65535)) problems.metrics = "Give the port the metrics are on.";
-  else if (!metricsPath && form.metricsPort) problems.metrics = "Give the path the metrics are on.";
+  else if (isApp && !metricsPath && form.metricsPort) problems.metrics = "Give the path the metrics are on.";
   else if (metricsPath && metricsPort === port) problems.metrics = "A port of its own, not the app's port, so the metrics are never public.";
   const count = whole(form.count);
   const min = whole(form.min);
@@ -1042,7 +1061,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     else if (form.onCpu && !(cpuTarget >= 10 && cpuTarget <= 95)) problems.replicas = "CPU target: 10 to 95%.";
     else if (form.onMemory && !(memoryTarget >= 10 && memoryTarget <= 95)) problems.replicas = "Memory target: 10 to 95%.";
   }
-  if (parsed.problem) problems.env = parsed.problem;
+  if (isApp && parsed.problem) problems.env = parsed.problem;
   const badSecret = secretNames.find((k) => !ENV_NAME.test(k));
   if (badSecret) problems.secrets = `${badSecret} is not a variable name (letters, digits, _).`;
   else if (secretNames.some((k) => k in parsed.env)) problems.secrets = `${secretNames.find((k) => k in parsed.env)} is also a plain variable; keep it in one place.`;
@@ -1057,7 +1076,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     const typed = f === "name" ? form.name : f === "image" ? form.image : "x";
     return tried || (typed !== "" && f !== "team") ? p : undefined;
   };
-  const order: Field[] = ["team", "name", "description", "image", "port", "rpm", "health", "metrics", "cpu", "replicas", "env", "secrets"];
+  const order: Field[] = ["team", "name", "description", "image", "model", "port", "rpm", "health", "metrics", "cpu", "replicas", "env", "secrets"];
   const envOpen = !!(shown("env") || shown("secrets")) || !!edit;
 
   // ---- what the form would roll out
@@ -1079,7 +1098,6 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     ...(metricsPath ? { metricsPath, metricsPort } : {}),
     env: parsed.env,
     secretEnv: secretNames,
-    ...(connections.length ? { connections } : {}),
     ...(s?.cpuLimit ? { cpuLimit: s.cpuLimit } : {}),
   });
 
@@ -1090,6 +1108,10 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     const first = order.find((f) => problems[f]);
     if (first) {
       refs.current[first]?.focus();
+      return;
+    }
+    if (!isApp) {
+      setPreviewSent(true);
       return;
     }
     setSending(true);
@@ -1150,7 +1172,38 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     <form className="app-form" onSubmit={submit} noValidate data-testid="app-form">
       <div className="app-form-main">
         {!edit && (
-          <FormSection id="app" title="App" text="Who it belongs to and what it is; the name becomes its address.">
+          <FormSection id="kind" title="What to deploy">
+            <fieldset className="field span-all choices" data-testid="app-kind">
+              <legend className="sr-only">What to deploy</legend>
+              <div className="choice-list app-choices app-kinds">
+                {(Object.keys(KINDS) as Kind[]).map((k) => (
+                  <label key={k} className="choice app-choice">
+                    <input type="radio" name="app-kind" value={k} checked={kind === k} onChange={() => {
+                        setKind(k);
+                        setPreviewSent(false);
+                        // An LLM needs a GPU and room for its weights: start from a size that can hold a small one.
+                        if (k === "llm") setForm((f) => ({ ...f, mode: f.mode === "auto" ? "fixed" : f.mode, cpu: "4", memory: "16Gi", gpu: f.gpu === "0" && (team?.plan.gpu ?? 0) > 0 ? "1" : f.gpu }));
+                      }} data-testid={`app-kind-${k}`} />
+                    <span className="min0">
+                      <b>
+                        {KINDS[k].label}
+                        {!KINDS[k].live && <span className="pv-tag">Preview</span>}
+                      </b>
+                      <small>{KINDS[k].hint}</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {!isApp && (
+              <div className="span-all">
+                <PreviewNote>Models and LLMs are not deployable yet (they come next, on KServe): the form shows what they will ask, and Deploy changes nothing.</PreviewNote>
+              </div>
+            )}
+          </FormSection>
+        )}
+        {!edit && (
+          <FormSection id="app" title="Name and team" text="The name becomes its address.">
             <label className="field">
               Team
               <select ref={reg("team")} data-testid="app-team" value={form.team} onChange={(e) => set("team", e.target.value)} aria-describedby="app-team-help">
@@ -1191,7 +1244,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
                 aria-invalid={inv("description")}
               />
             </label>
-            <fieldset className="field span-all choices" data-testid="app-protocol">
+            {isApp && <fieldset className="field span-all choices" data-testid="app-protocol">
               <legend>What it is</legend>
               <div className="choice-list app-choices">
                 {(["http", "mcp", "a2a", "grpc"] as AppProtocol[]).map((k) => (
@@ -1204,11 +1257,51 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
                   </label>
                 ))}
               </div>
-            </fieldset>
+            </fieldset>}
           </FormSection>
         )}
 
-        <FormSection id="image" title="Image" text="Built by your CI and pushed to the team's registry project.">
+        {kind === "model" && (
+          <FormSection id="model" title="Model" text="KServe serves the file with a ready runtime; nothing to build.">
+            <label className="field">
+              Runtime
+              <select data-testid="app-runtime" value={form.runtime} onChange={(e) => set("runtime", e.target.value)}>
+                {RUNTIMES.map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+              <small>Its framework; the version comes with the platform.</small>
+            </label>
+            <label className="field span-2">
+              Model files
+              <input ref={reg("model")} data-testid="app-model-uri" value={form.modelUri} onChange={(e) => set("modelUri", e.target.value)} placeholder="s3://models/churn/v3/" spellCheck={false} autoComplete="off" aria-invalid={inv("model")} aria-describedby="app-model-help" />
+              {help("model", "Where the trained model is: the team's storage (s3:// or pvc://). Which storage is being settled with the platform team.")}
+            </label>
+          </FormSection>
+        )}
+
+        {kind === "llm" && (
+          <FormSection id="model" title="Model" text="vLLM serves it, with an OpenAI-compatible API, offered to callers through LiteLLM.">
+            <label className="field span-2">
+              Model
+              <input ref={reg("model")} data-testid="app-llm" value={form.llm} onChange={(e) => set("llm", e.target.value)} placeholder="meta-llama/Llama-3.1-8B-Instruct" spellCheck={false} autoComplete="off" aria-invalid={inv("model")} aria-describedby="app-model-help" />
+              {help("model", "A Hugging Face ID, or where the model is stored (s3://…).")}
+            </label>
+            <label className="field">
+              Context length
+              <select data-testid="app-context" value={form.context} onChange={(e) => set("context", e.target.value)}>
+                {CONTEXTS.map((c) => (
+                  <option key={c} value={c}>
+                    {c / 1024}k tokens
+                  </option>
+                ))}
+              </select>
+              <small>Longer takes more GPU memory.</small>
+            </label>
+          </FormSection>
+        )}
+
+        {isApp && <FormSection id="image" title="Image" text="Built by your CI and pushed to the team's registry project.">
           <label className="field span-all">
             <span className="sr-only">Image</span>
             <input
@@ -1234,9 +1327,19 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
               ),
             )}
           </label>
-        </FormSection>
+        </FormSection>}
 
-        <FormSection id="access" title="Access" text="How callers reach it through the gateway, and how Kubernetes knows it is healthy.">
+        {kind === "model" && (
+          <FormSection id="access" title="Access" text="Callers reach it through the gateway with an access token, once an admin approves it.">
+            <label className="field">
+              Requests a minute
+              <input ref={reg("rpm")} data-testid="app-rpm" inputMode="numeric" value={form.rpm} onChange={(e) => set("rpm", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("rpm")} aria-describedby="app-rpm-help" />
+              {help("rpm", "All callers together; above it the gateway answers 429.")}
+            </label>
+          </FormSection>
+        )}
+
+        {isApp && <FormSection id="access" title="Access" text="How callers reach it through the gateway, and how Kubernetes knows it is healthy.">
           <label className="field">
             Port
             <input ref={reg("port")} data-testid="app-port" inputMode="numeric" value={form.port} onChange={(e) => set("port", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("port")} aria-describedby="app-port-help" />
@@ -1289,24 +1392,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
             </div>
             {help("metrics", "Prometheus reads them. On a port of their own, so they are never public.")}
           </div>
-        </FormSection>
-
-        <FormSection id="connections" title="Connects to" text="Everything else is closed: no internet, no other namespace. Only names resolve.">
-          <fieldset className="field span-all choices" data-testid="app-connections-choice">
-            <legend className="sr-only">Platform services it may connect to</legend>
-            <div className="choice-list app-choices app-links">
-              {(Object.keys(CONNECTIONS) as AppConnection[]).map((c) => (
-                <label key={c} className="choice app-choice">
-                  <input type="checkbox" checked={connections.includes(c)} onChange={() => toggle(c)} data-testid={`app-connect-${c}`} />
-                  <span className="min0">
-                    <b>{CONNECTIONS[c].label}</b>
-                    <small>{CONNECTIONS[c].hint}</small>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        </FormSection>
+        </FormSection>}
 
         <FormSection id="size" title="Size and scaling" text={team ? `Each replica fits the team's plan: ${cpuText(quantity(team.plan.cpu))}, ${bytesText(quantity(team.plan.memory))}${team.plan.gpu ? `, ${team.plan.gpu} GPU` : ""} in all.` : undefined}>
           <div className="field span-all app-size">
@@ -1344,10 +1430,11 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
               onChange={(m) => set("mode", m)}
               options={[
                 { value: "fixed", label: "Fixed", testId: "app-mode-fixed" },
-                { value: "auto", label: "Automatic", testId: "app-mode-auto" },
+                ...(kind === "llm" ? [] : [{ value: "auto" as Mode, label: "Automatic", testId: "app-mode-auto" }]),
                 { value: "stopped", label: "Stopped", testId: "app-mode-stopped" },
               ]}
             />
+            {kind === "llm" && <small>An LLM scales on its queue of waiting requests; that comes once the platform installs KEDA.</small>}
           </div>
           {form.mode === "fixed" && (
             <label className="field">
@@ -1403,7 +1490,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
           )}
         </FormSection>
 
-        <details className="app-more" open={envOpen}>
+        {isApp && <details className="app-more" open={envOpen}>
           <summary>Environment and secrets</summary>
           <div className="form-grid">
             <label className="field span-2">
@@ -1437,7 +1524,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
               {help("secrets", edit ? "Their names; set the values under Secret values." : "Their names; you set the values once the app is made.")}
             </label>
           </div>
-        </details>
+        </details>}
 
         {edit && (
           <label className="field">
@@ -1447,11 +1534,16 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
         )}
         <div className="form-actions">
           <button className="btn btn-primary" type="submit" disabled={sending} data-testid="app-submit">
-            {sending ? (edit ? "Saving…" : "Deploying…") : edit ? "Save and roll out" : "Deploy app"}
+            {sending ? (edit ? "Saving…" : "Deploying…") : edit ? "Save and roll out" : `Deploy ${KINDS[kind].label === "App" ? "app" : KINDS[kind].label === "Model" ? "model" : "LLM"}`}
           </button>
           <button className="btn btn-quiet" type="button" onClick={props.onCancel}>
             Cancel
           </button>
+          {previewSent && (
+            <span className="muted small" role="status" data-testid="app-preview-sent">
+              Preview: nothing was deployed. Models and LLMs come next.
+            </span>
+          )}
           {server && !server.field && (
             <span className="error" role="alert" data-testid="app-form-error">
               {server.text}
@@ -1465,7 +1557,17 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
         <dl>
           <div>
             <dt>Address</dt>
-            <dd>{name && !problems.name ? <code>/gateway/{name}/</code> : <span className="muted">Once it has a name</span>}</dd>
+            <dd>
+              {!(name && !problems.name) ? (
+                <span className="muted">Once it has a name</span>
+              ) : kind === "llm" ? (
+                <>
+                  Model <code>{name}</code> in LiteLLM
+                </>
+              ) : (
+                <code>/gateway/{name}/</code>
+              )}
+            </dd>
           </div>
           <div>
             <dt>Replicas</dt>
@@ -1491,15 +1593,17 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
           </div>
           <div>
             <dt>Callers</dt>
-            <dd>{Number.isFinite(rpm) ? `${rpm} requests a minute` : "–"}, with an access token</dd>
+            <dd>{kind === "llm" ? "With a LiteLLM key; its budget and limits are set there" : `${Number.isFinite(rpm) ? `${rpm} requests a minute` : "–"}, with an access token`}</dd>
           </div>
-          <div>
-            <dt>Connects to</dt>
-            <dd>{connections.length ? connections.map((c) => CONNECTIONS[c].label).join(", ") : "Nothing (DNS only)"}</dd>
-          </div>
+          {isApp && (
+            <div>
+              <dt>Connects to</dt>
+              <dd>LiteLLM and Keycloak; nothing else</dd>
+            </div>
+          )}
           <div>
             <dt>Needs an admin</dt>
-            <dd data-testid="app-summary-admin">{edit ? (edit.gateway.status === "approved" ? "Nothing: the change rolls out at once." : "Its first publication still waits for an admin.") : "Its first publication: callers reach it once an admin approves."}</dd>
+            <dd data-testid="app-summary-admin">{edit ? (edit.gateway.status === "approved" ? "Nothing: the change rolls out at once." : "Its first publication still waits for an admin.") : kind === "llm" ? "Offering it in LiteLLM: an admin approves." : "Its first publication: callers reach it once an admin approves."}</dd>
           </div>
         </dl>
         <p className="muted small">{edit ? "A rollout replaces the replicas one by one; it waits until each new one is ready." : "It runs at once in the team's namespace; every change is a version you can roll back to."}</p>

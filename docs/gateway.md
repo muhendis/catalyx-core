@@ -8,7 +8,7 @@ https://<app address>/gateway/<service>/...
 ```
 
 and every request is checked there before it reaches the service. Developers ask to publish a service through
-the Catalyx API and a Catalyx admin approves it there (screens come with app deployment, under *Deploys*); a few always-on
+the Catalyx API and a Catalyx admin approves it there (hosted apps are published from **Deployments**); a few always-on
 services are listed in `values.yaml`, among them the sample app **hello** that comes with every install.
 People call services with their sign-in token; programs use an **access token** made in the app
 (*APIs* → *Access tokens*): a client ID and secret for the standard OAuth2 client credentials grant. Every call
@@ -60,7 +60,7 @@ cluster, for example `billing` in namespace `team-a` on port 8080. Then publish 
 ### Through the Catalyx API (the usual way)
 
 The app has no screens for this yet: they come with app deployment, where a deployed app shows under
-*Deploys* (D44 and D46 removed the first ones). The requests go to the API, as in the table below.
+**Deployments**, for hosted apps (D44 and D46 removed the first ones). The requests go to the API, as in the table below.
 
 1. A developer asks to publish: a name (`billing`), the URL inside the cluster
    (`http://billing.team-a.svc.cluster.local:8080/`), a description, requests per minute and a timeout. The

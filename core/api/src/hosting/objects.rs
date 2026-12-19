@@ -5,7 +5,7 @@
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{APP_LABEL, APPS_LABEL, Connection, MANAGER, PART_OF, Protocol, REGISTRIES, REVISION, Spec};
+use super::{APP_LABEL, APPS_LABEL, MANAGER, PART_OF, Protocol, REGISTRIES, REVISION, Spec};
 use crate::workspaces::{self, Limits, WsConfig};
 
 /// At most this many apps (Deployments) per team; the namespace quota holds it.
@@ -83,7 +83,7 @@ pub fn namespace_objects(cfg: &WsConfig, team: &str, namespace: &str, registries
             "subjects": [ { "kind": "ServiceAccount", "name": api_sa, "namespace": api_ns } ],
         }),
         // The namespace is ours alone, so the default deny may select every pod in it (D65). Outgoing
-        // connections are closed too (D84): each app's own policy, <app>-egress, opens what it chose.
+        // connections are closed too (D84): each app's own policy, <app>-egress, opens the platform's services.
         json!({
             "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": meta("catalyx-default-deny"),
             "spec": { "podSelector": {}, "policyTypes": ["Ingress", "Egress"] },
@@ -280,10 +280,11 @@ pub fn egress_name(app: &str) -> String {
     format!("{app}-egress")
 }
 
-/// What an app may connect to (D84): the platform services it chose, by namespace and pod label, on their
-/// port. Written with every revision, so a service taken out of the list is closed again; with none, the
-/// policy opens nothing and only DNS is left (catalyx-dns).
-pub fn egress_policy(cfg: &WsConfig, namespace: &str, app: &str, spec: &Spec) -> Value {
+/// What an app may connect to (D84): the platform's own services, LiteLLM and Keycloak, by namespace and
+/// pod label, on their port; with DNS (catalyx-dns) nothing else. Both are public through the router
+/// already (LiteLLM wants a key), so every app gets both; company networks will be added here per app,
+/// with an admin's approval.
+pub fn egress_policy(cfg: &WsConfig, namespace: &str, app: &str) -> Value {
     let to = |ns: &str, pod: &str, port: u16| {
         json!({
             "to": [ {
@@ -293,14 +294,7 @@ pub fn egress_policy(cfg: &WsConfig, namespace: &str, app: &str, spec: &Spec) ->
             "ports": [ { "protocol": "TCP", "port": port } ],
         })
     };
-    let rules: Vec<Value> = spec
-        .connections
-        .iter()
-        .map(|c| match c {
-            Connection::Litellm => to(&cfg.litellm_namespace, "catalyx-litellm", 4000),
-            Connection::Keycloak => to(&cfg.release_namespace, "catalyx-keycloak", 8080),
-        })
-        .collect();
+    let rules = vec![to(&cfg.litellm_namespace, "catalyx-litellm", 4000), to(&cfg.release_namespace, "catalyx-keycloak", 8080)];
     json!({
         "apiVersion": "networking.k8s.io/v1",
         "kind": "NetworkPolicy",
@@ -497,21 +491,21 @@ mod tests {
     }
 
     #[test]
-    fn an_app_connects_only_to_what_it_chose() {
-        let none = egress_policy(&cfg(), "ai-apps-data", "hello", &spec(json!({})));
-        assert_eq!(none["metadata"]["name"], "hello-egress");
-        assert_eq!(none["spec"]["policyTypes"], json!(["Egress"]));
-        assert_eq!(none["spec"]["egress"], json!([]), "nothing open but DNS");
-        assert_eq!(none["spec"]["podSelector"]["matchLabels"][APP_LABEL], "hello");
-        let both = egress_policy(&cfg(), "ai-apps-data", "hello", &spec(json!({ "connections": ["litellm", "keycloak"] })));
-        let r = &both["spec"]["egress"];
+    fn an_app_connects_to_the_platform_only() {
+        let p = egress_policy(&cfg(), "ai-apps-data", "hello");
+        assert_eq!(p["metadata"]["name"], "hello-egress");
+        assert_eq!(p["spec"]["policyTypes"], json!(["Egress"]));
+        assert_eq!(p["spec"]["podSelector"]["matchLabels"][APP_LABEL], "hello");
+        let r = &p["spec"]["egress"];
+        assert_eq!(r.as_array().unwrap().len(), 2, "LiteLLM and Keycloak, nothing else (DNS apart)");
         assert_eq!(r[0]["to"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"], "ai-litellm");
         assert_eq!(r[0]["to"][0]["podSelector"]["matchLabels"]["app.kubernetes.io/name"], "catalyx-litellm");
         assert_eq!(r[0]["ports"][0]["port"], 4000);
         assert_eq!(r[1]["to"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"], "ai");
         assert_eq!(r[1]["to"][0]["podSelector"]["matchLabels"]["app.kubernetes.io/name"], "catalyx-keycloak");
         assert_eq!(r[1]["ports"][0]["port"], 8080);
-        assert!(crate::kube::paths::of(&both).is_some());
+        assert!(r.as_array().unwrap().iter().all(|x| x["to"][0].get("ipBlock").is_none()));
+        assert!(crate::kube::paths::of(&p).is_some());
     }
 
     #[test]

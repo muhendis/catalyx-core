@@ -1,4 +1,4 @@
-// Sample data for the preview screens (chat, approvals, workspaces, deploys, platform). Not live data: every
+// Sample data for the preview screens (chat, approvals, workspaces, platform). Not live data: every
 // screen that uses it shows a Preview note. The backend that replaces it is planned (docs/overview.md).
 import type { Tone } from "../ui";
 
@@ -271,35 +271,6 @@ export const APPROVAL = {
 export const APPROVALS_DECIDED: { title: string; approved: boolean; by: string; when: string; reason?: string }[] = [
   { title: "fatura-ozet v1.4 to prod", approved: true, by: "mert.aydin", when: "yesterday" },
   { title: "rag-asistan v0.8 to prod", approved: false, by: "zeynep.demir", when: "3 days ago", reason: "Eval below the v0.7 baseline" },
-];
-
-export type DeployKind = "Model" | "App" | "Agent" | "MCP server";
-
-export interface Deploy {
-  name: string;
-  kind: DeployKind;
-  when: string;
-  protocols: string[];
-  repo: string;
-  env: "Staging" | "Prod";
-  version: string;
-  tone: Tone;
-  state: string;
-  action: string;
-  endpoints: [string, string][];
-  tools?: { name: string; text: string; write?: boolean }[];
-  toolsFrom?: string;
-}
-
-export const DEPLOYS: Deploy[] = [
-  { name: "churn-model", kind: "Model", when: "4 min ago", protocols: ["REST", "gRPC"], repo: "vf-ai/churn-model · feature/churn-v3 · a3f9c21", env: "Staging", version: "v3", tone: "busy", state: "Awaiting approval", action: "Approve", endpoints: [["REST", "https://churn-model.catalyx.local/v2/models/churn/infer"], ["gRPC", "churn-model.catalyx.local:8081"]] },
-  { name: "fatura-siniflandirma", kind: "Model", when: "Yesterday", protocols: ["REST", "gRPC"], repo: "vf-ai/fatura-nlp · main · 7c1e0b4", env: "Prod", version: "v7", tone: "ok", state: "Live", action: "Open", endpoints: [["REST", "https://fatura-siniflandirma.catalyx.local/v2/models/fatura/infer"], ["gRPC", "fatura-siniflandirma.catalyx.local:8081"]] },
-  { name: "rag-asistan", kind: "Agent", when: "Yesterday", protocols: ["A2A", "MCP"], repo: "vf-ai/rag-asistan · release/1.5.0 · e42d9aa", env: "Staging", version: "v1.5.0", tone: "idle", state: "Testing", action: "Eval", endpoints: [["A2A", "https://rag-asistan.catalyx.local/a2a"]], toolsFrom: "fatura-mcp", tools: [{ name: "fatura_ara", text: "Gets invoice details by invoice number" }, { name: "musteri_faturalari", text: "Lists the customer's recent invoices" }] },
-  { name: "musteri-ozet-ajani", kind: "Agent", when: "5 days ago", protocols: ["A2A", "MCP"], repo: "vf-ai/crm-ozet · main · 5b8a1f0", env: "Prod", version: "v0.9.2", tone: "ok", state: "Live", action: "Open", endpoints: [["A2A", "https://musteri-ozet.catalyx.local/a2a"]], toolsFrom: "crm-mcp", tools: [{ name: "musteri_bul", text: "Finds a customer by number or name" }, { name: "son_etkilesimler", text: "Lists the customer's recent channel interactions" }] },
-  { name: "crm-mcp", kind: "MCP server", when: "3 days ago", protocols: ["MCP"], repo: "vf-ai/crm-tools · main · 8d3c51e", env: "Prod", version: "v0.4", tone: "ok", state: "Live", action: "Open", endpoints: [["MCP", "https://crm-mcp.catalyx.local/mcp"]], tools: [{ name: "musteri_bul", text: "Finds a customer by number or name" }, { name: "son_etkilesimler", text: "Lists the customer's recent channel interactions" }, { name: "segment_getir", text: "Returns the customer's segment and plan" }, { name: "not_ekle", text: "Adds a note to the customer record; needs human approval", write: true }] },
-  { name: "fatura-mcp", kind: "MCP server", when: "2 days ago", protocols: ["MCP"], repo: "vf-ai/fatura-tools · main · 2e6f0aa", env: "Prod", version: "v1.2", tone: "ok", state: "Live", action: "Open", endpoints: [["MCP", "https://fatura-mcp.catalyx.local/mcp"]], tools: [{ name: "fatura_ara", text: "Gets invoice details by invoice number" }, { name: "musteri_faturalari", text: "Lists the customer's recent invoices" }, { name: "odeme_durumu", text: "Returns the invoice payment status" }, { name: "itiraz_kaydi_olustur", text: "Opens an invoice dispute; needs human approval", write: true }] },
-  { name: "churn-dashboard", kind: "App", when: "3 hours ago", protocols: ["REST"], repo: "vf-ai/churn-model · main · c41d7e2", env: "Staging", version: "v0.3", tone: "ok", state: "Live", action: "Open", endpoints: [["REST", "https://churn-dashboard.catalyx.local"]] },
-  { name: "kampanya-api", kind: "App", when: "1 week ago", protocols: ["REST", "gRPC"], repo: "vf-ai/kampanya-ml · main · 91b2c3d", env: "Prod", version: "v2.1", tone: "ok", state: "Live", action: "Open", endpoints: [["REST", "https://kampanya-api.catalyx.local/v2"], ["gRPC", "kampanya-api.catalyx.local:9090"]] },
 ];
 
 export interface PlatformAgent {

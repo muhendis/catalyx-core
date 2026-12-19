@@ -16,7 +16,7 @@ The cluster part of step 1 waits for the output of `core/scripts/hosting-preflig
 | 1 | Existing platform analysis | Done; the cluster's answers wait for `core/scripts/hosting-preflight.sh` |
 | 2 | Serving infrastructure | KServe 0.15 for apps and models (D86), Standard mode, no Knative; the apps' rights and policies: `catalyx-hosting.yaml`. Next: apps as `InferenceService`s. From the platform team: Custom Metrics Autoscaler (requests), OpenShift Serverless (scale to zero), model storage, GPU nodes |
 | 3 | Deployment management core (API) | Built and unit-tested (`core/api/src/hosting/`, chart value `hosting`); waits for its first run on the cluster ([turn it on](#turn-it-on)) |
-| 4 | App hosting: REST, gRPC, MCP, A2A | 4.1 the **Apps** screen built ([below](#step-41-the-apps-screen)); safe defaults (D84) in progress: version tags, read-only file system, secret names and outgoing connections done; the form in sections with scaling modes, memory targets, a scale-down wait, health and metrics paths and a request limit (D85) done; who may call and digests next; the move to `InferenceService` (D86); Knative as a second runtime (D83) once the platform installs it; 4.2 gRPC, 4.3 MCP and 4.4 A2A after that |
+| 4 | App hosting: REST, gRPC, MCP, A2A | 4.1 the **Deployments** screen built ([below](#step-41-the-deployments-screen)), with models and LLMs as a preview form; safe defaults (D84) in progress: version tags, read-only file system, secret names and outgoing connections done; the form in sections with scaling modes, memory targets, a scale-down wait, health and metrics paths and a request limit (D85) done; who may call and digests next; the move to `InferenceService` (D86); Knative as a second runtime (D83) once the platform installs it; 4.2 gRPC, 4.3 MCP and 4.4 A2A after that |
 | 5 | App hosting lifecycle | After step 4 |
 | 6 | Classical ML hosting (KServe `InferenceService`) | After step 5; published through the gateway (D80) |
 | 7 | LLM infrastructure | vLLM on KServe (D81); `LLMInferenceService` and llm-d blocked on this cluster |
@@ -53,7 +53,7 @@ cluster admin installs. *New Kubernetes*: waits for the cluster's upgrade.
 | Scale on memory, a scale-down wait | HPA settings in the form | Built |
 | Modes: fixed, automatic, stopped | The form, in sections with a summary beside it (D85) | Built |
 | Safe images | A version tag (no `latest`), read-only root file system, non-root | Built |
-| Outgoing connections closed | DNS only; LiteLLM and/or Keycloak when chosen | Built |
+| Outgoing connections closed | DNS, LiteLLM and Keycloak only; nothing to choose | Built |
 | Company networks | Address range and port, approved by an admin | To build |
 | Who may call | A team adds its own apps to its access tokens; another team needs an admin | To build |
 | The exact image | The digest recorded per version; a rollback runs that digest | To build |
@@ -101,7 +101,7 @@ the platform: scaling on requests (Custom Metrics Autoscaler) and scaling to zer
 | Rust API (`core/api`) | Token and role checks (`auth.rs`), published services in Keycloak and Envoy's routes over REST xDS (`gateway.rs`), access tokens (`credentials.rs`), workspaces with a reconciler and the database `catalyx` (`workspaces/`), a generic Kubernetes client (`kube.rs`: get, list, create, server-side apply, merge patch, delete), the systems check (`systems.rs`), JSON logs and the audit log (`logging.rs`) | All of it. The deployment core is a new module beside `workspaces/`, with the same pattern: plans and history in the database, the runtime truth read from Kubernetes, a reconciler that holds a Lease |
 | Envoy gateway (D41, D42) | The one public entry for programs: `https://<app>/gateway/<name>/`, JWT check, the service's audience (`svc-<name>` role `invoke`), limits per service and per access token, routes from the API over xDS. Upstreams are plain HTTP/1.1 to `http://<service>.<namespace>.svc.cluster.local[:port]`, one route timeout per service (1 to 300 s) | Every hosted app and predictive model is published as such a service, so sign-in, access tokens, limits and the Playground work unchanged. Needed: an HTTP/2 upstream option (gRPC), longer stream timeouts (MCP, A2A, streaming), automatic publish and removal by the deployment core |
 | Keycloak (D34, D42, D48) | Roles `catalyx-developer`, `catalyx-admin`; teams as groups `/teams/<team>/{lead,member,viewer}` (D57); one client per published service and per access token | Ownership: an app belongs to a team; who may deploy, change or delete it follows the team roles |
-| Web app (`core/web`) | *Deploys* is a preview with sample data (D38): models, apps, agents, MCP servers, their endpoints and MCP tools; *Approvals* is a preview of prod approval | The hosting screens replace these previews with live data, screen by screen |
+| Web app (`core/web`) | *Deploys* was a preview with sample data (D38): models, apps, agents, MCP servers, their endpoints and MCP tools; *Approvals* is a preview of prod approval | **Deployments** replaced *Deploys* (2026-12-19): apps live, models and LLMs as a preview form until their steps |
 | Kubeflow add-on (D50, D52 to D57) | Kubeflow 1.10.2 on the cluster's Istio 1.19.4, KServe 0.15 in Standard mode (no Knative), 11 model servers (scikit-learn, XGBoost, LightGBM, TensorFlow, TorchServe, Triton, MLServer, Hugging Face with vLLM, …), namespace `<ns>-models` that only LiteLLM may reach | Classical models (step 6) need no new infrastructure. LLMs on one node run today as an `InferenceService` with the vLLM runtime ([kubeflow.md](kubeflow.md), step 12) |
 | LiteLLM add-on (D51) | The OpenAI-compatible gateway for models, with keys, budgets and limits | LLMs, MCP servers and A2A agents are registered there (steps 4.3, 4.4, 8) |
 | Observability add-on (D59) | Prometheus, Loki, Fluent Bit, Grafana, Alertmanager for the watched namespaces | Logs and metrics of hosted apps and models: their namespaces are added to what is watched |
@@ -288,7 +288,7 @@ repaired every run (`core/api/src/hosting/objects.rs`, `namespace_objects`):
 | ResourceQuota `catalyx-apps` | The plan's totals (CPU and memory requests, GPUs), at most 20 apps and 20 Services, no volumes, no LoadBalancer or NodePort Services. Notebooks and apps each have the plan's size, in their own namespace |
 | RoleBinding `catalyx-api-apps` | ClusterRole `catalyx-apps` for the API, here only |
 | NetworkPolicies | `catalyx-default-deny` (nothing comes in, nothing goes out), `catalyx-dns` (out to the cluster's DNS, 53 and 5353), `catalyx-from-gateway` (the gateway's pods), `catalyx-metrics-from-prometheus` |
-| NetworkPolicy `<app>-egress`, per app (the API) | What the app chose under **Connects to** (D84): LiteLLM (`catalyx-litellm`, 4000) and/or Keycloak (`catalyx-keycloak`, 8080), by namespace and pod label; none opens nothing. Written with each revision, deleted with the app. The admission policy `catalyx-apps-egress` lets the API write only these: outgoing rules only, no address ranges, only the Catalyx and LiteLLM namespaces |
+| NetworkPolicy `<app>-egress`, per app (the API) | The platform's services every app reaches (D84): LiteLLM (`catalyx-litellm`, 4000) and Keycloak (`catalyx-keycloak`, 8080), by namespace and pod label; company networks will be added here, with an admin's approval. Written with each revision, deleted with the app. The admission policy `catalyx-apps-egress` lets the API write only these: outgoing rules only, no address ranges, only the Catalyx and LiteLLM namespaces |
 
 **Archive and delete.** Archiving a team stops its apps (no replicas, no autoscaler; their specs stay) and its
 apps quota then allows no pods; restoring it rolls out each app's current revision again. When an admin
@@ -316,15 +316,19 @@ Every rule below is checked by the API before anything is written and again by t
 - It reads its settings from environment variables; passwords and keys only as secret values (a plain
   variable named like `DB_PASSWORD`, `CLIENT_SECRET`, `API_KEY` or `GITHUB_TOKEN` is refused).
 - It logs to stdout.
-- It reaches nothing but DNS unless it chose a connection: LiteLLM at
-  `http://catalyx-litellm.<ns>-litellm.svc:4000`, Keycloak at `http://catalyx-keycloak.<ns>.svc:8080`. No internet
-  and no company networks yet (those will need an admin's approval, D84). `tests/network-policies.sh` proves it
+- It reaches DNS, LiteLLM at `http://catalyx-litellm.<ns>-litellm.svc:4000` and Keycloak at
+  `http://catalyx-keycloak.<ns>.svc:8080`, nothing else. No internet and no company networks yet (those will need an admin's approval, D84). `tests/network-policies.sh` proves it
   in K3s.
 
-### Step 4.1: the Apps screen
+### Step 4.1: the Deployments screen
 
-**Apps** under My work (`core/web/src/apps.tsx`) is what a developer sees of step 3; every action is one of
-its endpoints, and the API checks the role again:
+**Deployments** under My work (`core/web/src/apps.tsx`, first called Apps; it replaced the *Deploys* preview on
+2026-12-19) is what a developer sees of step 3; every action is one of its endpoints, and the API checks the
+role again. **New deployment** asks first what to deploy: an **App** (live), a **Model** or an **LLM** (a preview
+form, marked so, until steps 6 to 8: their own sections, runtime and model files, or a Hugging Face model,
+context length and GPUs; Deploy changes nothing). The form is in sections (name and team, image, access, size
+and scaling, environment and secrets) with a summary beside it: address, replicas, the most it uses against
+the team's plan, callers, what needs an admin.
 
 - **The list** (`GET /api/v1/apps`, which also gives the caller's teams with their role, apps namespace,
   allowed registries and plan): each app's kind (REST/HTTP, MCP server, A2A agent), state from Kubernetes

@@ -10,7 +10,7 @@ actions and active states. `../styles.css` imports these files in cascade order;
 | `components.css` | What `ui.tsx` renders and the shared parts below | all (foundation) |
 | `shell.css` | Sidebar, top bar, content area, admin console marks, user menu | `App.tsx`, the menu of `account.tsx` |
 | `landing.css` | Landing page and manifesto, own fixed dark palette, 15px type | `App.tsx` |
-| `home-chat.css` | Home, Chats, Approvals, Deploys | `preview/chat.tsx`, `preview/work.tsx`, `home-glance.tsx` |
+| `home-chat.css` | Home, Chats, Approvals | `preview/chat.tsx`, `preview/work.tsx`, `home-glance.tsx` |
 | `workspaces.css` | Workspaces | `workspaces.tsx` |
 | `tokens-playground.css` | Access tokens, Playground | `credentials.tsx`, `playground.tsx` |
 | `console.css` | Platform overview, Console → Workspaces, platform previews | `admin.tsx`, `console-workspaces.tsx`, `console/`, `preview/platform.tsx` |

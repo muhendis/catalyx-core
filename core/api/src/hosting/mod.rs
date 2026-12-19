@@ -137,17 +137,6 @@ pub const MAX_SCALE_DOWN: u32 = 3600;
 /// The gateway's ceiling for one service's requests a minute.
 pub const MAX_RPM: u32 = 100_000;
 
-/// A platform service an app may connect to (D84). Outgoing connections are closed otherwise, apart from
-/// the cluster's DNS; company networks come with an admin's approval.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "lowercase")]
-pub enum Connection {
-    /// The model gateway (LiteLLM), port 4000.
-    Litellm,
-    /// Keycloak, port 8080: its keys, to check tokens in the app as well.
-    Keycloak,
-}
-
 /// One version of an app: what its pods run. Kept whole in each revision.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -201,9 +190,6 @@ pub struct Spec {
     /// Names of secret values (set through the secrets endpoint), offered as environment variables.
     #[serde(default)]
     pub secret_env: Vec<String>,
-    /// Platform services the app may connect to.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub connections: Vec<Connection>,
 }
 
 impl Spec {
@@ -301,12 +287,6 @@ impl Spec {
             if self.env.contains_key(k) || !seen.insert(k) {
                 return Err(format!("secretEnv: {k} is set twice"));
             }
-        }
-        let mut c = self.connections.clone();
-        c.sort();
-        c.dedup();
-        if c.len() != self.connections.len() {
-            return Err("connections: each service once".into());
         }
         // One replica must fit the team's plan; the namespace quota holds the total.
         let plan_cpu = quantity::cpu_milli(&plan.total_cpu).unwrap_or(0);
@@ -415,17 +395,6 @@ mod tests {
         assert!(spec("docker.io/library/nginx").validate(&regs, &plan).is_err());
         assert!(spec("quay.io/catalyx/").validate(&regs, &plan).is_err());
         assert!(spec("quay.io/catalyx/a b").validate(&regs, &plan).is_err());
-    }
-
-    #[test]
-    fn connections_are_platform_services() {
-        let s: Spec = serde_json::from_value(serde_json::json!({ "image": format!("{REG}a:v1"), "connections": ["litellm", "keycloak"] })).unwrap();
-        assert!(s.validate(&[REG.to_string()], &defaults::team()).is_ok());
-        assert!(serde_json::from_value::<Spec>(serde_json::json!({ "image": "x", "connections": ["10.0.0.0/8"] })).is_err());
-        let twice: Spec = serde_json::from_value(serde_json::json!({ "image": format!("{REG}a:v1"), "connections": ["litellm", "litellm"] })).unwrap();
-        assert!(twice.validate(&[REG.to_string()], &defaults::team()).is_err());
-        // An older revision without the field still reads, and writes nothing for it.
-        assert!(serde_json::to_value(spec(&format!("{REG}a:v1"))).unwrap().get("connections").is_none());
     }
 
     #[test]

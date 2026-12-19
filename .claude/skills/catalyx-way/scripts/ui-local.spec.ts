@@ -499,8 +499,6 @@ for (const role of ROLES) {
           await expect(page.getByTestId("app-name-error")).toHaveText("Use lowercase letters, digits and - only.");
           await page.getByTestId("app-image").fill("docker.io/library/nginx:1.27");
           await expect(page.getByTestId("app-image-error")).toContainText("It must come from");
-          await page.getByTestId("app-connect-litellm").check({ timeout: 4000 });
-          await expect(page.getByTestId("app-connect-keycloak")).not.toBeChecked();
           await page.getByTestId("app-mode-auto").click({ timeout: 4000 });
           await page.getByTestId("app-scale-cpu").uncheck({ timeout: 4000 });
           await expect(page.getByTestId("app-replicas-error")).toHaveText("Scale on CPU, memory or both.");
@@ -513,6 +511,24 @@ for (const role of ROLES) {
           w.screen = "nav-apps--form-errors";
           await settle(page, w);
           await shoot(page, w, "nav-apps--form-errors");
+          // Models and LLMs: the same form, their own sections, a preview that deploys nothing.
+          await page.getByTestId("app-kind-llm").check({ timeout: 4000 });
+          await expect(page.getByTestId("app-image")).toHaveCount(0);
+          await expect(page.getByTestId("app-mode-auto")).toHaveCount(0);
+          await page.getByTestId("app-llm").fill("meta-llama/Llama-3.1-8B-Instruct");
+          await page.getByTestId("app-gpu").selectOption("1").catch(() => {});
+          await expect(page.getByTestId("app-summary")).toContainText("in LiteLLM");
+          w.screen = "nav-apps--new-llm";
+          await settle(page, w);
+          await shoot(page, w, "nav-apps--new-llm");
+          await page.getByTestId("app-kind-model").check({ timeout: 4000 });
+          await page.getByTestId("app-name").fill("churn-xgb");
+          await page.getByTestId("app-model-uri").fill("s3://models/churn/v3/");
+          await page.getByTestId("app-submit").click({ timeout: 4000 });
+          await expect(page.getByTestId("app-preview-sent")).toBeVisible();
+          w.screen = "nav-apps--new-model";
+          await settle(page, w);
+          await shoot(page, w, "nav-apps--new-model");
           await page.getByTestId("app-new").click({ timeout: 4000 });
           w.screen = "nav-apps";
         });
@@ -573,15 +589,6 @@ for (const role of ROLES) {
         });
       },
       // A click anywhere on a row opens its details, like its chevron does.
-      "nav-deploys": async () => {
-        await must(w, "a click on a deploy's row opens it", async () => {
-          const row = page.locator('[data-testid^="deploy-row-"]').first();
-          await row.locator("td").first().click();
-          await expect(row.locator("[data-row-toggle]")).toHaveAttribute("aria-expanded", "true");
-          await row.locator("td").first().click();
-          await expect(row.locator("[data-row-toggle]")).toHaveAttribute("aria-expanded", "false");
-        });
-      },
       "nav-playground": async () => {
         await attempt(w, "send a request", async () => {
           await page.getByTestId("pg-send").click({ timeout: 4000 });

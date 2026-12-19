@@ -23,7 +23,6 @@ import {
   ActivityIcon,
   ArrowRightIcon,
   BotIcon,
-  BoxIcon,
   ChatIcon,
   CheckIcon,
   CloseIcon,
@@ -55,7 +54,7 @@ import { HomeLive } from "./home-glance";
 import { CommandPalette, PALETTE_KEY, isPaletteKey, type PaletteItem } from "./palette";
 import { CHATS, type Chat } from "./preview/data";
 import { HardwareLayer, PlatformAgents, SoftwareLayer } from "./preview/platform";
-import { Approvals, Deploys } from "./preview/work";
+import { Approvals } from "./preview/work";
 import { Workspaces } from "./workspaces";
 import { Apps } from "./apps";
 import { ConsoleWorkspaces, useAwaitingDeletion, type ConsoleTab } from "./console-workspaces";
@@ -379,7 +378,6 @@ type View =
   | "approvals"
   | "workspaces"
   | "apps"
-  | "deploys"
   | "tokens"
   | "playground"
   | "admin"
@@ -395,8 +393,7 @@ const TITLES: Record<View, string> = {
   chats: "Chats",
   approvals: "Approvals",
   workspaces: "Workspaces",
-  apps: "Apps",
-  deploys: "Deploys",
+  apps: "Deployments",
   tokens: "Access tokens",
   playground: "Playground",
   status: "Systems",
@@ -415,7 +412,6 @@ const ICONS: Record<View, ReactNode> = {
   approvals: <MergeIcon />,
   workspaces: <NotebookIcon />,
   apps: <WindowIcon />,
-  deploys: <BoxIcon />,
   tokens: <KeyIcon />,
   playground: <PlayIcon />,
   status: <NetworkIcon />,
@@ -427,14 +423,14 @@ const ICONS: Record<View, ReactNode> = {
   systems: <NetworkIcon />,
 };
 /** The app's screens in sidebar order (the console's are CONSOLE). */
-const APP: View[] = ["home", "chats", "approvals", "workspaces", "apps", "deploys", "tokens", "playground", "status"];
+const APP: View[] = ["home", "chats", "approvals", "workspaces", "apps", "tokens", "playground", "status"];
 /** More words the command palette finds a screen by. */
 const KEYWORDS: Partial<Record<View, string>> = {
   tokens: "credentials client secret oauth",
   playground: "curl try call api gateway",
   status: "health state down",
   workspaces: "notebooks jupyter vscode kubeflow",
-  apps: "deploy host api rest mcp a2a agent service image container",
+  apps: "deployments deploy host app model llm vllm kserve api rest mcp a2a agent service image container",
   wsadmin: "notebooks plans exceptions deletions images audit",
   admin: "overview",
 };
@@ -449,7 +445,6 @@ const PATHS: Record<View, string> = {
   approvals: "approvals",
   workspaces: "workspaces",
   apps: "apps",
-  deploys: "deploys",
   tokens: "access-tokens",
   playground: "playground",
   status: "systems",
@@ -663,7 +658,6 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
                   <div className="nav-label">My work</div>
                   {nav("workspaces", "nav-workspace", ICONS.workspaces)}
                   {nav("apps", "nav-apps", ICONS.apps)}
-                  {nav("deploys", "nav-deploys", ICONS.deploys)}
                   <div className="nav-label">APIs</div>
                   {nav("tokens", "nav-tokens", ICONS.tokens)}
                   {nav("playground", "nav-playground", ICONS.playground)}
@@ -780,7 +774,6 @@ function Shell({ cfg, mgr, user }: { cfg: RuntimeConfig; mgr: UserManager; user:
           {hasAccess && view === "approvals" && <Approvals canApprove={isAdmin} onChat={() => openChat("churn")} />}
           {hasAccess && view === "workspaces" && <Workspaces user={user} />}
           {hasAccess && view === "apps" && <Apps key={chosen} user={user} />}
-          {hasAccess && view === "deploys" && <Deploys onApprovals={() => go("approvals")} />}
           {hasAccess && view === "tokens" && <AccessTokens user={user} isAdmin={isAdmin} onTry={tryToken} />}
           {hasAccess && view === "playground" && (
             <Playground key={tryKey} user={user} initialClient={tryWith ?? undefined} />

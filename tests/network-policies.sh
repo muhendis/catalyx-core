@@ -47,8 +47,8 @@ k -n $CORE apply -f - < "$W/core.yaml" >/dev/null && k -n $LLM apply -f - < "$W/
   k -n $OBS apply -f - < "$W/obs.yaml" >/dev/null && k -n $MOD apply -f - < "$W/models.yaml" >/dev/null &&
   k -n $KF apply -f - < "$W/kubeflow.yaml" >/dev/null || exit 2
 # A team's apps namespace (D76, D84). The API writes these policies (core/api/src/hosting/objects.rs:
-# namespace_objects and egress_policy); this is the same JSON, for three apps: one that chose LiteLLM, one
-# that chose Keycloak, one that chose nothing. Change both together.
+# namespace_objects and egress_policy); this is the same JSON, for two apps. Every app reaches LiteLLM and
+# Keycloak and nothing else (D84). Change both together.
 APPS=$CORE-apps-data
 k create namespace $APPS >/dev/null
 np() { echo "{\"apiVersion\": \"networking.k8s.io/v1\", \"kind\": \"NetworkPolicy\", \"metadata\": {\"name\": \"$1\"}, \"spec\": $2}"; }
@@ -59,9 +59,8 @@ egress() { np "$1-egress" "{\"podSelector\": {\"matchLabels\": {\"catalyx.io/app
   np catalyx-dns '{"podSelector": {}, "policyTypes": ["Egress"], "egress": [{"to": [{"namespaceSelector": {}}], "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}, {"protocol": "UDP", "port": 5353}, {"protocol": "TCP", "port": 5353}]}]}'
   np catalyx-from-gateway "$(from $CORE catalyx-gateway)"
   np catalyx-metrics-from-prometheus "$(from $OBS catalyx-prometheus)"
-  egress chat "$(to $LLM catalyx-litellm 4000)"
-  egress checker "$(to $CORE catalyx-keycloak 8080)"
-  egress plain ""
+  egress chat "$(to $LLM catalyx-litellm 4000), $(to $CORE catalyx-keycloak 8080)"
+  egress plain "$(to $LLM catalyx-litellm 4000), $(to $CORE catalyx-keycloak 8080)"
 } | while read -r obj; do k -n $APPS apply -f - <<<"$obj" >/dev/null || exit 2; done || exit 2
 echo "policies: $(k get networkpolicy -A --no-headers | wc -l) (core $(grep -c '^kind:' "$W/core.yaml"), litellm $(grep -c '^kind:' "$W/litellm.yaml"), observability $(grep -c '^kind:' "$W/obs.yaml"), models $(grep -c '^kind:' "$W/models.yaml"))"
 
@@ -97,7 +96,6 @@ pod $CORE gitlab     app=gitlab 8080
 pod $CORE gitlab2    app=gitlab
 pod elsewhere outsider app=outsider
 pod $APPS chat       catalyx.io/app=chat    8080
-pod $APPS checker    catalyx.io/app=checker 8080
 pod $APPS plain      catalyx.io/app=plain   8080
 k wait --for=condition=Ready pod --all -A --timeout=180s >/dev/null || { k get pods -A; exit 2; }
 sleep 5   # kube-router writes the rules a moment after the pods start
@@ -185,7 +183,7 @@ expect allow $OBS/prometheus $KF/kfapp 15020
 expect deny  $OBS/prometheus $KF/kfapp 8082
 expect deny  $OBS/grafana $KF/kfapp 15020
 expect deny  $OUT $KF/kfapp 15020
-echo "== apps: in only through the gateway (and Prometheus); out only to what each app chose, and DNS"
+echo "== apps: in only through the gateway (and Prometheus); out only to LiteLLM, Keycloak and DNS"
 expect allow $CORE/gateway $APPS/plain 8080
 expect allow $OBS/prometheus $APPS/plain 8080
 expect deny  $OUT $APPS/plain 8080
@@ -193,11 +191,9 @@ expect deny  $CORE/api $APPS/plain 8080
 expect deny  $CORE/web $APPS/plain 8080
 expect deny  $APPS/chat $APPS/plain 8080
 expect allow $APPS/chat $LLM/litellm 4000
-expect deny  $APPS/chat $CORE/keycloak 8080
-expect allow $APPS/checker $CORE/keycloak 8080
-expect deny  $APPS/checker $LLM/litellm 4000
-expect deny  $APPS/plain $LLM/litellm 4000
-expect deny  $APPS/plain $CORE/keycloak 8080
+expect allow $APPS/chat $CORE/keycloak 8080
+expect allow $APPS/plain $LLM/litellm 4000
+expect deny  $APPS/plain $CORE/keycloak 9000   # open to anyone (metrics), so only the egress rule stops it
 expect deny  $APPS/chat $CORE/api 8080
 expect deny  $APPS/chat $CORE/postgres 5432
 expect deny  $APPS/chat $LLM/litellmdb 5432

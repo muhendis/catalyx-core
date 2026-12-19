@@ -847,7 +847,6 @@ function appDetail(a: Hosted, admin: boolean) {
     requestsPerMinute: a.protocol === "http" ? 1200 : 600,
     env: { LOG_LEVEL: "info", MODEL_URL: `http://models.${NAMESPACE}-models.svc/v1/${a.name.split("-")[0]}` },
     secretEnv: a.protocol === "http" ? ["DB_PASSWORD", "PARTNER_API_KEY"] : ["OPENAI_API_KEY"],
-    ...(a.name === "churn-scoring" ? { connections: ["keycloak", "litellm"] } : a.protocol === "http" ? {} : { connections: ["litellm"] }),
   });
   const NOTES = ["First version", "More memory for the bigger model", "Reads the tariff table from the new schema", "Stopped", "Started", "Rolled back to version 2", null];
   const revisions = Array.from({ length: Math.min(a.revision, 8) }, (_, i) => a.revision - i).map((n) => ({

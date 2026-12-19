@@ -353,11 +353,7 @@ export interface AppSpec {
   requestsPerMinute: number;
   env: Record<string, string>;
   secretEnv: string[];
-  /** The platform services it may connect to (D84); everything else is closed. */
-  connections?: AppConnection[];
 }
-
-export type AppConnection = "litellm" | "keycloak";
 
 export interface HostedApp {
   name: string;

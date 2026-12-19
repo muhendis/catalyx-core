@@ -59,7 +59,8 @@
 .app-choice input { margin-top: 3px; }
 .app-choice .min0 { display: flex; flex-direction: column; gap: 1px; }
 .app-choice small { font-size: var(--text-xs); color: var(--muted); line-height: 1.35; }
-.choice-list.app-links { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 640px; }
+.choice-list.app-kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.app-choice b .pv-tag { margin-left: 6px; vertical-align: 1px; }
 .app-choice.is-off { cursor: not-allowed; opacity: 0.6; }
 .app-choice.is-off:hover { border-color: var(--border); }
 .app-more summary { width: max-content; cursor: pointer; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }

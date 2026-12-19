@@ -168,7 +168,7 @@ sequenceDiagram
 ```
 
 Removing it deletes the client and its role; the address answers 404 within seconds. Screens for this come
-with app deployment, under *Deploys*.
+with app deployment, under **Deployments**.
 
 ## 7. An access token's life
 
