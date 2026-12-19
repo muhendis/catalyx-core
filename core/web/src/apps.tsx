@@ -840,18 +840,83 @@ function Events({ app }: { app: AppDetail }) {
 const CPU = ["100m", "250m", "500m", "1", "2", "4", "8", "16"];
 const MEMORY = ["128Mi", "256Mi", "512Mi", "1Gi", "2Gi", "4Gi", "8Gi", "16Gi", "32Gi", "64Gi"];
 const MAX_REPLICAS = 20;
-type Field = "team" | "name" | "image" | "model" | "port" | "rpm" | "health" | "metrics" | "cpu" | "replicas" | "env" | "secrets" | "description";
+type Field = "team" | "name" | "image" | "model" | "vllm" | "port" | "rpm" | "health" | "metrics" | "cpu" | "replicas" | "env" | "secrets" | "description";
 type Mode = "fixed" | "auto" | "stopped";
-/** What a deployment runs (D86): the team's image, a classical model on a KServe runtime, or an LLM on vLLM. */
+/** What a deployment runs (D86, D87): the team's image, a traditional ML model on a KServe runtime, or a Gen AI model on vLLM. */
 type Kind = "app" | "model" | "llm";
-const KINDS: Record<Kind, { label: string; hint: string; live: boolean }> = {
-  app: { label: "App", hint: "Your own image: a REST API, an MCP server or an A2A agent", live: true },
-  model: { label: "Model", hint: "A model file on a ready runtime: scikit-learn, XGBoost, ONNX, …", live: false },
-  llm: { label: "LLM", hint: "A Hugging Face or stored model on vLLM, with GPUs; offered in LiteLLM", live: false },
+const KINDS: Record<Kind, { label: string; hint: string; live: boolean; deploy: string }> = {
+  app: { label: "App", hint: "Your own image: a REST API, an MCP server or an A2A agent", live: true, deploy: "Deploy app" },
+  model: { label: "Traditional ML", hint: "A trained model on a ready runtime: scikit-learn, XGBoost, ONNX, …", live: false, deploy: "Deploy model" },
+  llm: { label: "Gen AI", hint: "An LLM on vLLM with GPUs, offered to callers in LiteLLM", live: false, deploy: "Deploy LLM" },
 };
 /** KServe 0.15's runtimes for classical models (Kubeflow 1.10.2). */
 const RUNTIMES = ["scikit-learn", "XGBoost", "LightGBM", "ONNX (Triton)", "PyTorch (TorchServe)", "TensorFlow", "MLServer"];
-const CONTEXTS = [4096, 8192, 16384, 32768];
+
+/** What serves a Gen AI model (D81, D87): vLLM on KServe here; llm-d once the cluster has Kubernetes 1.32+. */
+type Engine = "vllm" | "llmd";
+const ENGINES: Record<Engine, { label: string; hint: string; live: boolean }> = {
+  vllm: { label: "vLLM", hint: "One model on the GPUs of one node, with an OpenAI-compatible API", live: true },
+  llmd: { label: "llm-d", hint: "vLLM across nodes, routed by cache. Needs Kubernetes 1.32+ and a newer KServe", live: false },
+};
+/**
+ * The vLLM settings the form offers (D87). Only these: no free-text arguments, so nothing such as
+ * --trust-remote-code (it runs code from the model's repository) reaches the runtime.
+ */
+export type VllmSettings = {
+  maxModelLen: number;
+  gpuMemory: number;
+  maxSeqs: number;
+  batchTokens: number;
+  dtype: "auto" | "bfloat16" | "float16";
+  quantization: "none" | "awq" | "gptq" | "fp8";
+  kvCache: "auto" | "fp8";
+  prefixCaching: boolean;
+  tools: boolean;
+  toolParser: "hermes" | "llama3_json" | "mistral";
+};
+const VLLM_BASE: VllmSettings = {
+  maxModelLen: 8192,
+  gpuMemory: 90,
+  maxSeqs: 256,
+  batchTokens: 8192,
+  dtype: "auto",
+  quantization: "none",
+  kvCache: "auto",
+  prefixCaching: true,
+  tools: false,
+  toolParser: "hermes",
+};
+type Preset = "chat" | "agents" | "long" | "throughput";
+/** Ready profiles from vLLM's tuning guide: each is a starting point that Advanced can change. */
+const PRESETS: Record<Preset, { label: string; hint: string; settings: VllmSettings }> = {
+  chat: { label: "Chat", hint: "Balanced: 8k context, 256 requests at once", settings: VLLM_BASE },
+  agents: { label: "Agents and tools", hint: "Tool calling on, 16k context; shared prompts cached", settings: { ...VLLM_BASE, maxModelLen: 16384, maxSeqs: 128, tools: true } },
+  long: { label: "Long context", hint: "RAG and documents: 32k context, 64 at once", settings: { ...VLLM_BASE, maxModelLen: 32768, maxSeqs: 64, batchTokens: 16384 } },
+  throughput: { label: "High throughput", hint: "Batch jobs, short prompts: 512 at once", settings: { ...VLLM_BASE, maxModelLen: 4096, maxSeqs: 512, batchTokens: 16384 } },
+};
+const MODEL_LENS = [2048, 4096, 8192, 16384, 32768, 65536, 131072];
+const BATCH_TOKENS = [2048, 4096, 8192, 16384, 32768];
+/** Tensor parallelism splits a model's attention heads across GPUs, so it is a power of two (D81). */
+const TP_GPUS = [1, 2, 4, 8];
+const TOOL_PARSERS: Record<VllmSettings["toolParser"], string> = {
+  hermes: "Hermes format (Qwen, Hermes)",
+  llama3_json: "Llama 3.1 and later",
+  mistral: "Mistral",
+};
+const tokensText = (n: number) => `${n / 1024}k`;
+const sameSettings = (a: VllmSettings, b: VllmSettings) => (Object.keys(a) as (keyof VllmSettings)[]).every((k) => a[k] === b[k]);
+
+/** The arguments vLLM gets: its defaults are left out, so the list shows what differs (vLLM V1 engine). */
+export function vllmArgs(v: VllmSettings, gpus: number): string[] {
+  const a = [`--max-model-len=${v.maxModelLen}`, `--gpu-memory-utilization=${(v.gpuMemory / 100).toFixed(2)}`, `--max-num-seqs=${v.maxSeqs}`, `--max-num-batched-tokens=${v.batchTokens}`];
+  if (gpus > 1) a.push(`--tensor-parallel-size=${gpus}`);
+  if (v.dtype !== "auto") a.push(`--dtype=${v.dtype}`);
+  if (v.quantization !== "none") a.push(`--quantization=${v.quantization}`);
+  if (v.kvCache !== "auto") a.push(`--kv-cache-dtype=${v.kvCache}`);
+  if (!v.prefixCaching) a.push("--no-enable-prefix-caching");
+  if (v.tools) a.push("--enable-auto-tool-choice", `--tool-call-parser=${v.toolParser}`);
+  return a;
+}
 const MODEL_URI = /^(s3|pvc|gs|https?):\/\/\S+$/;
 const HF_ID = /^[A-Za-z0-9][\w.-]*\/[\w.-]+$/;
 /** How long the autoscaler waits before it removes replicas (D85). */
@@ -981,7 +1046,6 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     runtime: RUNTIMES[0],
     modelUri: "",
     llm: "",
-    context: String(CONTEXTS[1]),
     env: s ? Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join("\n") : "",
     secrets: s?.secretEnv.join(" ") ?? "",
     note: "",
@@ -989,7 +1053,20 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
   type F = typeof form;
   const [kind, setKind] = useState<Kind>("app");
   const [previewSent, setPreviewSent] = useState(false);
+  const [preset, setPreset] = useState<Preset>("chat");
+  const [vllm, setVllm] = useState<VllmSettings>(PRESETS.chat.settings);
   const isApp = kind === "app";
+  const setV = <K extends keyof VllmSettings>(k: K, v: VllmSettings[K]) => {
+    setVllm((x) => ({ ...x, [k]: v }));
+    setPreviewSent(false);
+  };
+  const choosePreset = (p: Preset) => {
+    setPreset(p);
+    setVllm(PRESETS[p].settings);
+    setPreviewSent(false);
+  };
+  const custom = !sameSettings(vllm, PRESETS[preset].settings);
+  const [vllmOpen, setVllmOpen] = useState(false);
   const [tried, setTried] = useState(false);
   const [server, setServer] = useState<{ field: Field | null; text: string } | null>(null);
   const [sending, setSending] = useState(false);
@@ -1039,6 +1116,11 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
   if (kind === "llm" && !(HF_ID.test(form.llm.trim()) || MODEL_URI.test(form.llm.trim()))) problems.model = "A Hugging Face ID (org/name) or where the model is stored (s3://…).";
   if (kind === "llm" && (team?.plan.gpu ?? 0) === 0) problems.cpu = "An LLM needs GPUs, and the team's plan has none; an admin can give it a plan with GPUs.";
   else if (kind === "llm" && Number(form.gpu) === 0) problems.cpu = "Choose the GPUs for each replica.";
+  else if (kind === "llm" && !TP_GPUS.includes(Number(form.gpu))) problems.cpu = "1, 2, 4 or 8 GPUs: vLLM splits the model's attention heads across them evenly.";
+  if (kind === "llm") {
+    if (!(vllm.gpuMemory >= 50 && vllm.gpuMemory <= 95)) problems.vllm = "GPU memory: 50 to 95%.";
+    else if (!(vllm.maxSeqs >= 1 && vllm.maxSeqs <= 1024)) problems.vllm = "Requests at once: 1 to 1024.";
+  }
   const health = isApp ? form.health.trim() : "";
   if (health && !URL_PATH.test(health)) problems.health = "A path such as /healthz: starts with /, no spaces or ?.";
   const metricsPath = isApp ? form.metricsPath.trim() : "";
@@ -1076,7 +1158,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     const typed = f === "name" ? form.name : f === "image" ? form.image : "x";
     return tried || (typed !== "" && f !== "team") ? p : undefined;
   };
-  const order: Field[] = ["team", "name", "description", "image", "model", "port", "rpm", "health", "metrics", "cpu", "replicas", "env", "secrets"];
+  const order: Field[] = ["team", "name", "description", "image", "model", "vllm", "port", "rpm", "health", "metrics", "cpu", "replicas", "env", "secrets"];
   const envOpen = !!(shown("env") || shown("secrets")) || !!edit;
 
   // ---- what the form would roll out
@@ -1197,7 +1279,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
             </fieldset>
             {!isApp && (
               <div className="span-all">
-                <PreviewNote>Models and LLMs are not deployable yet (they come next, on KServe): the form shows what they will ask, and Deploy changes nothing.</PreviewNote>
+                <PreviewNote>Traditional ML and Gen AI are not deployable yet (they come next, on KServe): the form shows what they will ask, and Deploy changes nothing.</PreviewNote>
               </div>
             )}
           </FormSection>
@@ -1281,23 +1363,152 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
         )}
 
         {kind === "llm" && (
-          <FormSection id="model" title="Model" text="vLLM serves it, with an OpenAI-compatible API, offered to callers through LiteLLM.">
+          <FormSection id="model" title="Model" text="Served with an OpenAI-compatible API and offered to callers through LiteLLM.">
+            <fieldset className="field span-all choices" data-testid="app-engine">
+              <legend>Engine</legend>
+              <div className="choice-list app-choices app-engines">
+                {(Object.keys(ENGINES) as Engine[]).map((k) => (
+                  <label key={k} className={`choice app-choice${ENGINES[k].live ? "" : " is-off"}`}>
+                    <input type="radio" name="app-engine" value={k} checked={k === "vllm"} disabled={!ENGINES[k].live} onChange={() => undefined} data-testid={`app-engine-${k}`} />
+                    <span className="min0">
+                      <b>
+                        {ENGINES[k].label}
+                        {!ENGINES[k].live && <span className="pv-tag">Next cluster</span>}
+                      </b>
+                      <small>{ENGINES[k].hint}</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <label className="field span-2">
               Model
               <input ref={reg("model")} data-testid="app-llm" value={form.llm} onChange={(e) => set("llm", e.target.value)} placeholder="meta-llama/Llama-3.1-8B-Instruct" spellCheck={false} autoComplete="off" aria-invalid={inv("model")} aria-describedby="app-model-help" />
-              {help("model", "A Hugging Face ID, or where the model is stored (s3://…).")}
+              {help("model", "A Hugging Face ID, or where the model is stored (s3://…). Models that need their own code are not run.")}
             </label>
-            <label className="field">
-              Context length
-              <select data-testid="app-context" value={form.context} onChange={(e) => set("context", e.target.value)}>
-                {CONTEXTS.map((c) => (
-                  <option key={c} value={c}>
-                    {c / 1024}k tokens
-                  </option>
+            <fieldset className="field span-all choices" data-testid="app-preset">
+              <legend>Profile</legend>
+              <div className="choice-list app-choices app-presets">
+                {(Object.keys(PRESETS) as Preset[]).map((p) => (
+                  <label key={p} className="choice app-choice">
+                    <input type="radio" name="app-preset" value={p} checked={preset === p} onChange={() => choosePreset(p)} data-testid={`app-preset-${p}`} />
+                    <span className="min0">
+                      <b>{PRESETS[p].label}</b>
+                      <small>{PRESETS[p].hint}</small>
+                    </span>
+                  </label>
                 ))}
-              </select>
-              <small>Longer takes more GPU memory.</small>
-            </label>
+              </div>
+            </fieldset>
+            <details className="app-more app-vllm span-all" open={vllmOpen || !!shown("vllm")} onToggle={(e) => setVllmOpen(e.currentTarget.open)} data-testid="app-vllm">
+              <summary>
+                Advanced: vLLM settings
+                <span className="muted small" data-testid="app-vllm-state">
+                  {custom ? ` · changed from ${PRESETS[preset].label}` : ` · as in ${PRESETS[preset].label}`}
+                </span>
+              </summary>
+              <div className="form-grid">
+                <label className="field">
+                  Context length
+                  <select data-testid="app-context" value={vllm.maxModelLen} onChange={(e) => setV("maxModelLen", Number(e.target.value))}>
+                    {MODEL_LENS.map((c) => (
+                      <option key={c} value={c}>
+                        {tokensText(c)} tokens
+                      </option>
+                    ))}
+                  </select>
+                  <small>Prompt and answer together; longer takes more GPU memory. At most what the model was trained for.</small>
+                </label>
+                <label className="field">
+                  Requests at once
+                  <input ref={reg("vllm")} data-testid="app-max-seqs" inputMode="numeric" value={Number.isFinite(vllm.maxSeqs) ? String(vllm.maxSeqs) : ""} onChange={(e) => setV("maxSeqs", whole(e.target.value.replace(/\D/g, "")))} aria-invalid={inv("vllm")} aria-describedby="app-vllm-help" />
+                  {help("vllm", "More serves more callers; fewer gives each a faster answer.")}
+                </label>
+                <label className="field">
+                  GPU memory for vLLM
+                  <span className="app-size-row">
+                    <input aria-label="GPU memory, percent" data-testid="app-gpu-memory" inputMode="numeric" value={Number.isFinite(vllm.gpuMemory) ? String(vllm.gpuMemory) : ""} onChange={(e) => setV("gpuMemory", whole(e.target.value.replace(/\D/g, "")))} aria-invalid={inv("vllm")} />
+                    <span className="muted small">%</span>
+                  </span>
+                  <small>The weights, then the cache of what it is reading; 90% leaves room for the runtime.</small>
+                </label>
+                <label className="field">
+                  Tokens a step
+                  <select data-testid="app-batch-tokens" value={vllm.batchTokens} onChange={(e) => setV("batchTokens", Number(e.target.value))}>
+                    {BATCH_TOKENS.map((c) => (
+                      <option key={c} value={c}>
+                        {tokensText(c)}
+                      </option>
+                    ))}
+                  </select>
+                  <small>Higher reads long prompts sooner; lower keeps answers streaming evenly.</small>
+                </label>
+                <label className="field">
+                  Precision
+                  <select data-testid="app-dtype" value={vllm.dtype} onChange={(e) => setV("dtype", e.target.value as VllmSettings["dtype"])}>
+                    <option value="auto">As the model is</option>
+                    <option value="bfloat16">bfloat16</option>
+                    <option value="float16">float16</option>
+                  </select>
+                  <small>float16 for GPUs older than Ampere.</small>
+                </label>
+                <label className="field">
+                  Quantization
+                  <select data-testid="app-quantization" value={vllm.quantization} onChange={(e) => setV("quantization", e.target.value as VllmSettings["quantization"])}>
+                    <option value="none">None</option>
+                    <option value="awq">AWQ</option>
+                    <option value="gptq">GPTQ</option>
+                    <option value="fp8">FP8</option>
+                  </select>
+                  <small>{vllm.quantization === "awq" || vllm.quantization === "gptq" ? `The model must be one quantized with ${vllm.quantization.toUpperCase()} (its name usually says so).` : vllm.quantization === "fp8" ? "Quantized as it loads: half the memory, on Ada or Hopper GPUs." : "Smaller weights fit a larger model or more requests."}</small>
+                </label>
+                <label className="field">
+                  Cache precision
+                  <select data-testid="app-kv-cache" value={vllm.kvCache} onChange={(e) => setV("kvCache", e.target.value as VllmSettings["kvCache"])}>
+                    <option value="auto">As the model</option>
+                    <option value="fp8">FP8</option>
+                  </select>
+                  <small>FP8 holds twice the context in the same memory.</small>
+                </label>
+                <div className="field">
+                  <span>GPUs a replica</span>
+                  <p className="app-static">{Number(form.gpu) > 0 ? `${form.gpu}, split by tensor parallelism` : "Set under Size and scaling"}</p>
+                  <small>Chosen under Size and scaling.</small>
+                </div>
+                <fieldset className="field span-all app-targets">
+                  <legend>Features</legend>
+                  <label className="app-target">
+                    <input type="checkbox" checked={vllm.prefixCaching} onChange={(e) => setV("prefixCaching", e.target.checked)} data-testid="app-prefix-caching" />
+                    <span className="app-target-text">Reuse shared prompt beginnings (prefix caching)</span>
+                  </label>
+                  <label className="app-target">
+                    <input type="checkbox" checked={vllm.tools} onChange={(e) => setV("tools", e.target.checked)} data-testid="app-tools" />
+                    <span>Tool calling, in</span>
+                    <select aria-label="Tool call format" data-testid="app-tool-parser" value={vllm.toolParser} disabled={!vllm.tools} onChange={(e) => setV("toolParser", e.target.value as VllmSettings["toolParser"])}>
+                      {(Object.keys(TOOL_PARSERS) as VllmSettings["toolParser"][]).map((t) => (
+                        <option key={t} value={t}>
+                          {TOOL_PARSERS[t]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </fieldset>
+                <div className="field span-all">
+                  <span>What vLLM gets</span>
+                  <code className="app-args" data-testid="app-vllm-args">
+                    {vllmArgs(vllm, Number(form.gpu)).join(" ")}
+                  </code>
+                  <small>Only these settings: no free-form arguments, so nothing runs code from the model's repository.</small>
+                </div>
+                {custom && (
+                  <div className="span-all">
+                    <button type="button" className="btn btn-quiet btn-sm" onClick={() => choosePreset(preset)} data-testid="app-vllm-reset">
+                      Back to {PRESETS[preset].label}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </details>
           </FormSection>
         )}
 
@@ -1413,7 +1624,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
                 ))}
               </select>
               <select aria-label="GPU" data-testid="app-gpu" value={form.gpu} onChange={(e) => set("gpu", e.target.value)} disabled={(team?.plan.gpu ?? 0) === 0}>
-                {Array.from({ length: (team?.plan.gpu ?? 0) + 1 }, (_, i) => (
+                {(kind === "llm" ? [0, ...TP_GPUS.filter((g) => g <= (team?.plan.gpu ?? 0))] : Array.from({ length: (team?.plan.gpu ?? 0) + 1 }, (_, i) => i)).map((i) => (
                   <option key={i} value={i}>
                     {i === 0 ? "No GPU" : `${i} GPU`}
                   </option>
@@ -1534,14 +1745,14 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
         )}
         <div className="form-actions">
           <button className="btn btn-primary" type="submit" disabled={sending} data-testid="app-submit">
-            {sending ? (edit ? "Saving…" : "Deploying…") : edit ? "Save and roll out" : `Deploy ${KINDS[kind].label === "App" ? "app" : KINDS[kind].label === "Model" ? "model" : "LLM"}`}
+            {sending ? (edit ? "Saving…" : "Deploying…") : edit ? "Save and roll out" : KINDS[kind].deploy}
           </button>
           <button className="btn btn-quiet" type="button" onClick={props.onCancel}>
             Cancel
           </button>
           {previewSent && (
             <span className="muted small" role="status" data-testid="app-preview-sent">
-              Preview: nothing was deployed. Models and LLMs come next.
+              Preview: nothing was deployed. Traditional ML and Gen AI come next.
             </span>
           )}
           {server && !server.field && (
@@ -1573,6 +1784,16 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
             <dt>Replicas</dt>
             <dd>{replicasLine}</dd>
           </div>
+          {kind === "llm" && (
+            <div>
+              <dt>Serves</dt>
+              <dd data-testid="app-summary-serves">
+                {PRESETS[preset].label}
+                {custom ? ", changed" : ""}: {Number.isFinite(vllm.maxModelLen) ? `${tokensText(vllm.maxModelLen)} tokens` : "–"}, {Number.isFinite(vllm.maxSeqs) ? `up to ${vllm.maxSeqs} at once` : "–"}
+                {vllm.tools && ", tool calling"}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>At most</dt>
             <dd>

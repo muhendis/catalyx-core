@@ -518,6 +518,18 @@ for (const role of ROLES) {
           await page.getByTestId("app-llm").fill("meta-llama/Llama-3.1-8B-Instruct");
           await page.getByTestId("app-gpu").selectOption("1").catch(() => {});
           await expect(page.getByTestId("app-summary")).toContainText("in LiteLLM");
+          // Gen AI: vLLM chosen, llm-d waits for a newer cluster; a profile fills the vLLM settings.
+          await expect(page.getByTestId("app-engine-vllm")).toBeChecked();
+          await expect(page.getByTestId("app-engine-llmd")).toBeDisabled();
+          await page.getByTestId("app-preset-agents").check({ timeout: 4000 });
+          await expect(page.getByTestId("app-summary-serves")).toContainText("16k tokens, up to 128 at once, tool calling");
+          await page.getByTestId("app-vllm").locator("summary").click({ timeout: 4000 });
+          await expect(page.getByTestId("app-vllm-args")).toContainText("--enable-auto-tool-choice --tool-call-parser=hermes");
+          await page.getByTestId("app-max-seqs").fill("2000");
+          await expect(page.getByTestId("app-vllm-error")).toContainText("1 to 1024");
+          await page.getByTestId("app-max-seqs").fill("96");
+          await expect(page.getByTestId("app-vllm-state")).toContainText("changed from Agents and tools");
+          await expect(page.getByTestId("app-vllm-args")).toContainText("--max-num-seqs=96");
           w.screen = "nav-apps--new-llm";
           await settle(page, w);
           await shoot(page, w, "nav-apps--new-llm");

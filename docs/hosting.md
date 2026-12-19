@@ -324,9 +324,17 @@ Every rule below is checked by the API before anything is written and again by t
 
 **Deployments** under My work (`core/web/src/apps.tsx`, first called Apps; it replaced the *Deploys* preview on
 2026-12-19) is what a developer sees of step 3; every action is one of its endpoints, and the API checks the
-role again. **New deployment** asks first what to deploy: an **App** (live), a **Model** or an **LLM** (a preview
-form, marked so, until steps 6 to 8: their own sections, runtime and model files, or a Hugging Face model,
-context length and GPUs; Deploy changes nothing). The form is in sections (name and team, image, access, size
+role again. **New deployment** asks first what to deploy: an **App** (live), **Traditional ML** or **Gen AI** (a
+preview form, marked so, until steps 6 to 8; Deploy changes nothing). Traditional ML asks for the runtime and
+the model files. Gen AI (D87) asks for the engine (vLLM; llm-d is shown but waits for a cluster with
+Kubernetes 1.32+, D81), the model (a Hugging Face ID or a storage URI) and a ready **profile**: *Chat* (8k
+context, 256 requests at once), *Agents and tools* (16k, 128, tool calling), *Long context* (32k, 64) or *High
+throughput* (4k, 512). **Advanced: vLLM settings** opens the profile's values, prefilled: context length
+(`--max-model-len`), requests at once (`--max-num-seqs`), GPU memory (`--gpu-memory-utilization`, 50 to 95%),
+tokens a step (`--max-num-batched-tokens`), precision (`--dtype`), quantization (AWQ, GPTQ, FP8), cache
+precision (`--kv-cache-dtype`), prefix caching and tool calling with its format; it says when the values differ
+from the profile, goes back to it in one click and shows the arguments vLLM would get. GPUs a replica are 1,
+2, 4 or 8 (tensor parallelism splits the attention heads evenly). There is no free-form argument field. The form is in sections (name and team, image, access, size
 and scaling, environment and secrets) with a summary beside it: address, replicas, the most it uses against
 the team's plan, callers, what needs an admin.
 
