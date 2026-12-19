@@ -90,7 +90,7 @@
 .app-form-sum .app-kind-icon { background: var(--surface); border: 1px solid var(--border); }
 .app-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .app-chips span { font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--text); background: var(--surface-2); border-radius: var(--radius-xs); padding: 1px 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.app-more summary { width: max-content; cursor: pointer; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
+.app-more summary { width: max-content; max-width: 100%; cursor: pointer; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
 .app-more summary:hover { color: var(--text); }
 .app-more[open] summary { margin-bottom: var(--space-3); }
 /* Gen AI (D87): the engine, ready vLLM profiles, and their settings in groups inside one panel. */

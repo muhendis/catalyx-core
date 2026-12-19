@@ -846,11 +846,11 @@ type Mode = "fixed" | "auto" | "stopped";
 type Kind = "app" | "model" | "llm";
 const KINDS: Record<Kind, { label: string; hint: string; live: boolean; deploy: string; icon: typeof BoxIcon }> = {
   app: { label: "App", hint: "Your own image: a REST API, an MCP server or an A2A agent", live: true, deploy: "Deploy app", icon: BoxIcon },
-  model: { label: "Traditional ML", hint: "A trained model on a ready runtime: scikit-learn, XGBoost, ONNX, …", live: false, deploy: "Deploy model", icon: ChartIcon },
+  model: { label: "ML", hint: "A trained model on a ready runtime: scikit-learn, XGBoost, ONNX, …", live: false, deploy: "Deploy model", icon: ChartIcon },
   llm: { label: "Gen AI", hint: "An LLM on vLLM with GPUs, offered to callers in LiteLLM", live: false, deploy: "Deploy LLM", icon: SparklesIcon },
 };
 /**
- * Traditional ML (D86, D88): the model formats KServe 0.15 (Kubeflow 1.10.2) serves with a ready runtime. KServe
+ * ML (D86, D88): the model formats KServe 0.15 (Kubeflow 1.10.2) serves with a ready runtime. KServe
  * picks the runtime from the format and the protocol; `protocols` are the ones a runtime of 0.15 offers for it.
  */
 type Framework = "sklearn" | "xgboost" | "lightgbm" | "onnx" | "pytorch" | "tensorflow" | "mlflow";
@@ -1101,6 +1101,8 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
   const [framework, setFramework] = useState<Framework>("sklearn");
   const [ml, setMl] = useState<MlSettings>(ML_BASE);
   const [mlOpen, setMlOpen] = useState(false);
+  const [advOpen, setAdvOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const setM = <K extends keyof MlSettings>(k: K, v: MlSettings[K]) => {
     setMl((x) => ({ ...x, [k]: v }));
     setPreviewSent(false);
@@ -1205,7 +1207,15 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     return tried || (typed !== "" && f !== "team") ? p : undefined;
   };
   const order: Field[] = ["team", "name", "description", "image", "model", "vllm", "port", "rpm", "health", "metrics", "cpu", "replicas", "env", "secrets"];
-  const envOpen = !!(shown("env") || shown("secrets")) || !!edit;
+  const advProblem = !!(shown("rpm") || shown("health") || shown("metrics") || shown("env") || shown("secrets"));
+  const ruleProblem = !!problems.replicas && tried && /Scale on|target/.test(problems.replicas);
+  const envCount = Object.keys(parsed.env).length + secretNames.length;
+  const advText = [
+    `${form.rpm || "–"} requests a minute`,
+    form.health.trim() ? `health ${form.health.trim()}` : "no health path",
+    ...(form.metricsPath.trim() ? ["metrics"] : []),
+    envCount ? `${envCount} variable${envCount === 1 ? "" : "s"}` : "no variables",
+  ].join(", ");
 
   // ---- what the form would roll out
   const [minR, maxR] =
@@ -1334,7 +1344,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
             </fieldset>
             {!isApp && (
               <div className="span-all">
-                <PreviewNote>Traditional ML and Gen AI are not deployable yet (they come next, on KServe): the form shows what they will ask, and Deploy changes nothing.</PreviewNote>
+                <PreviewNote>ML and Gen AI are not deployable yet (they come next, on KServe): the form shows what they will ask, and Deploy changes nothing.</PreviewNote>
               </div>
             )}
           </FormSection>
@@ -1423,11 +1433,11 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
               <input ref={reg("model")} data-testid="app-model-uri" value={form.modelUri} onChange={(e) => set("modelUri", e.target.value)} placeholder="s3://models/churn/v3/" spellCheck={false} autoComplete="off" aria-invalid={inv("model")} aria-describedby="app-model-help" />
               {help("model", <>The folder with {FRAMEWORKS[framework].files}, in the team's storage (s3:// or pvc://).</>)}
             </label>
-            <details className="app-more app-vllm span-all" open={mlOpen} onToggle={(e) => setMlOpen(e.currentTarget.open)} data-testid="app-serving">
+            <details className="app-more app-vllm span-all" open={mlOpen || !!shown("rpm")} onToggle={(e) => setMlOpen(e.currentTarget.open)} data-testid="app-serving">
               <summary>
                 Advanced: serving settings
                 <span className="muted small" data-testid="app-serving-state">
-                  {` · ${ML_PROTOCOLS[ml.protocol].label}${ml.batching ? `, batches of ${ml.batchSize}` : ""}`}
+                  {` · ${ML_PROTOCOLS[ml.protocol].label}${ml.batching ? `, batches of ${ml.batchSize}` : ""}, ${form.rpm || "–"} requests a minute`}
                 </span>
               </summary>
               <div className="app-vllm-body">
@@ -1485,6 +1495,19 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
                           </option>
                         ))}
                       </select>
+                    </label>
+                  </div>
+                </section>
+                <section className="app-vllm-group" aria-labelledby="app-ml-access">
+                  <h5 id="app-ml-access">
+                    Access
+                    <span className="muted small">Callers come through the gateway with an access token.</span>
+                  </h5>
+                  <div className="form-grid">
+                    <label className="field">
+                      Requests a minute
+                      <input ref={reg("rpm")} data-testid="app-rpm" inputMode="numeric" value={form.rpm} onChange={(e) => set("rpm", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("rpm")} aria-describedby="app-rpm-help" />
+                      {help("rpm", "All callers together; above it the gateway answers 429.")}
                     </label>
                   </div>
                 </section>
@@ -1674,9 +1697,9 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
           </FormSection>
         )}
 
-        {isApp && <FormSection id="image" title="Image" text="Built by your CI and pushed to the team's registry project.">
-          <label className="field span-all">
-            <span className="sr-only">Image</span>
+        {isApp && <FormSection id="image" title="Container" text="The image your CI built and pushed to the team's registry project, and the port it listens on.">
+          <label className="field span-2">
+            Image
             <input
               ref={reg("image")}
               data-testid="app-image"
@@ -1700,72 +1723,13 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
               ),
             )}
           </label>
-        </FormSection>}
-
-        {kind === "model" && (
-          <FormSection id="access" title="Access" text="Callers reach it through the gateway with an access token, once an admin approves it.">
-            <label className="field">
-              Requests a minute
-              <input ref={reg("rpm")} data-testid="app-rpm" inputMode="numeric" value={form.rpm} onChange={(e) => set("rpm", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("rpm")} aria-describedby="app-rpm-help" />
-              {help("rpm", "All callers together; above it the gateway answers 429.")}
-            </label>
-          </FormSection>
-        )}
-
-        {isApp && <FormSection id="access" title="Access" text="How callers reach it through the gateway, and how Kubernetes knows it is healthy.">
           <label className="field">
             Port
             <input ref={reg("port")} data-testid="app-port" inputMode="numeric" value={form.port} onChange={(e) => set("port", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("port")} aria-describedby="app-port-help" />
             {help("port", "The port the container listens on.")}
           </label>
-          <label className="field">
-            Requests a minute
-            <input ref={reg("rpm")} data-testid="app-rpm" inputMode="numeric" value={form.rpm} onChange={(e) => set("rpm", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("rpm")} aria-describedby="app-rpm-help" />
-            {help("rpm", "All callers together; above it the gateway answers 429.")}
-          </label>
-          <label className="field">
-            Health path (optional)
-            <input
-              ref={reg("health")}
-              data-testid="app-health"
-              value={form.health}
-              onChange={(e) => set("health", e.target.value)}
-              placeholder="/healthz"
-              spellCheck={false}
-              autoComplete="off"
-              aria-invalid={inv("health")}
-              aria-describedby="app-health-help"
-            />
-            {help("health", "Answers 200 when ready. Without it, ready means the port accepts connections.")}
-          </label>
-          <div className="field span-2">
-            <span id="app-metrics-label">Metrics (optional)</span>
-            <div className="app-size-row" role="group" aria-labelledby="app-metrics-label">
-              <input
-                ref={reg("metrics")}
-                aria-label="Metrics path"
-                data-testid="app-metrics-path"
-                value={form.metricsPath}
-                onChange={(e) => set("metricsPath", e.target.value)}
-                placeholder="/metrics"
-                spellCheck={false}
-                autoComplete="off"
-                aria-invalid={inv("metrics")}
-              />
-              <span className="muted small">on port</span>
-              <input
-                aria-label="Metrics port"
-                data-testid="app-metrics-port"
-                inputMode="numeric"
-                value={form.metricsPort}
-                onChange={(e) => set("metricsPort", e.target.value.replace(/\D/g, ""))}
-                placeholder="9090"
-                aria-invalid={inv("metrics")}
-              />
-            </div>
-            {help("metrics", "Prometheus reads them. On a port of their own, so they are never public.")}
-          </div>
         </FormSection>}
+
 
         <FormSection id="size" title="Size and scaling" text={team ? `Each replica fits the team's plan: ${cpuText(quantity(team.plan.cpu))}, ${bytesText(quantity(team.plan.memory))}${team.plan.gpu ? `, ${team.plan.gpu} GPU` : ""} in all.` : undefined}>
           <div className="field span-all app-size">
@@ -1827,6 +1791,12 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
                 </div>
                 {help("replicas", "Replicas are added when use passes a target.")}
               </div>
+              <details className="app-more app-rules span-all" open={rulesOpen || ruleProblem} onToggle={(e) => setRulesOpen(e.currentTarget.open)} data-testid="app-scale-rules">
+                <summary>
+                  Scaling rules
+                  <span className="muted small">{` · on ${targetsText({ targetCpu: form.onCpu ? cpuTarget : null, targetMemory: form.onMemory ? memoryTarget : undefined })}, down after ${waitText(Number(form.wait))}`}</span>
+                </summary>
+                <div className="form-grid">
               <fieldset className="field span-2 app-targets" data-testid="app-targets">
                 <legend>Scale on</legend>
                 <label className="app-target">
@@ -1854,6 +1824,8 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
                 </select>
                 <small>Low use for this long before a replica goes; up is at once.</small>
               </label>
+                </div>
+              </details>
             </>
           )}
           {form.mode === "stopped" && (
@@ -1863,41 +1835,119 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
           )}
         </FormSection>
 
-        {isApp && <details className="app-more" open={envOpen}>
-          <summary>Environment and secrets</summary>
-          <div className="form-grid">
-            <label className="field span-2">
-              Variables
-              <textarea
-                ref={reg("env")}
-                data-testid="app-env"
-                rows={4}
-                value={form.env}
-                onChange={(e) => set("env", e.target.value)}
-                placeholder={"LOG_LEVEL=info\nMODEL_URL=http://..."}
-                spellCheck={false}
-                aria-invalid={inv("env")}
-                aria-describedby="app-env-help"
-              />
-              {help("env", "One NAME=value per line. Not for passwords: those are secret values.")}
-            </label>
-            <label className="field">
-              Secret values
-              <input
-                ref={reg("secrets")}
-                data-testid="app-secrets"
-                value={form.secrets}
-                onChange={(e) => set("secrets", e.target.value)}
-                placeholder="DB_PASSWORD API_KEY"
-                spellCheck={false}
-                autoComplete="off"
-                aria-invalid={inv("secrets")}
-                aria-describedby="app-secrets-help"
-              />
-              {help("secrets", edit ? "Their names; set the values under Secret values." : "Their names; you set the values once the app is made.")}
-            </label>
-          </div>
-        </details>}
+        {isApp && (
+          <details className="app-more app-vllm" open={advOpen || advProblem} onToggle={(e) => setAdvOpen(e.currentTarget.open)} data-testid="app-advanced">
+            <summary>
+              Advanced: access, health and environment
+              <span className="muted small" data-testid="app-advanced-state">
+                {` · ${advText}`}
+              </span>
+            </summary>
+            <div className="app-vllm-body">
+              <section className="app-vllm-group" aria-labelledby="app-adv-access">
+                <h5 id="app-adv-access">
+                  Access
+                  <span className="muted small">Callers come through the gateway with an access token.</span>
+                </h5>
+                <div className="form-grid">
+                    <label className="field">
+                      Requests a minute
+                      <input ref={reg("rpm")} data-testid="app-rpm" inputMode="numeric" value={form.rpm} onChange={(e) => set("rpm", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("rpm")} aria-describedby="app-rpm-help" />
+                      {help("rpm", "All callers together; above it the gateway answers 429.")}
+                    </label>
+                </div>
+              </section>
+              <section className="app-vllm-group" aria-labelledby="app-adv-health">
+                <h5 id="app-adv-health">
+                  Health and metrics
+                  <span className="muted small">How Kubernetes knows it is ready, and where Prometheus reads it.</span>
+                </h5>
+                <div className="form-grid">
+                    <label className="field">
+                      Health path (optional)
+                      <input
+                        ref={reg("health")}
+                        data-testid="app-health"
+                        value={form.health}
+                        onChange={(e) => set("health", e.target.value)}
+                        placeholder="/healthz"
+                        spellCheck={false}
+                        autoComplete="off"
+                        aria-invalid={inv("health")}
+                        aria-describedby="app-health-help"
+                      />
+                      {help("health", "Answers 200 when ready. Without it, ready means the port accepts connections.")}
+                    </label>
+                    <div className="field span-2">
+                      <span id="app-metrics-label">Metrics (optional)</span>
+                      <div className="app-size-row" role="group" aria-labelledby="app-metrics-label">
+                        <input
+                          ref={reg("metrics")}
+                          aria-label="Metrics path"
+                          data-testid="app-metrics-path"
+                          value={form.metricsPath}
+                          onChange={(e) => set("metricsPath", e.target.value)}
+                          placeholder="/metrics"
+                          spellCheck={false}
+                          autoComplete="off"
+                          aria-invalid={inv("metrics")}
+                        />
+                        <span className="muted small">on port</span>
+                        <input
+                          aria-label="Metrics port"
+                          data-testid="app-metrics-port"
+                          inputMode="numeric"
+                          value={form.metricsPort}
+                          onChange={(e) => set("metricsPort", e.target.value.replace(/\D/g, ""))}
+                          placeholder="9090"
+                          aria-invalid={inv("metrics")}
+                        />
+                      </div>
+                      {help("metrics", "Prometheus reads them. On a port of their own, so they are never public.")}
+                    </div>
+                </div>
+              </section>
+              <section className="app-vllm-group" aria-labelledby="app-adv-env">
+                <h5 id="app-adv-env">
+                  Environment
+                  <span className="muted small">Settings the app reads at start; passwords and keys only as secret values.</span>
+                </h5>
+                <div className="form-grid">
+                  <label className="field span-2">
+                    Variables
+                    <textarea
+                      ref={reg("env")}
+                      data-testid="app-env"
+                      rows={4}
+                      value={form.env}
+                      onChange={(e) => set("env", e.target.value)}
+                      placeholder={"LOG_LEVEL=info\nMODEL_URL=http://..."}
+                      spellCheck={false}
+                      aria-invalid={inv("env")}
+                      aria-describedby="app-env-help"
+                    />
+                    {help("env", "One NAME=value per line. Not for passwords: those are secret values.")}
+                  </label>
+                  <label className="field">
+                    Secret values
+                    <input
+                      ref={reg("secrets")}
+                      data-testid="app-secrets"
+                      value={form.secrets}
+                      onChange={(e) => set("secrets", e.target.value)}
+                      placeholder="DB_PASSWORD API_KEY"
+                      spellCheck={false}
+                      autoComplete="off"
+                      aria-invalid={inv("secrets")}
+                      aria-describedby="app-secrets-help"
+                    />
+                    {help("secrets", edit ? "Their names; set the values under Secret values." : "Their names; you set the values once the app is made.")}
+                  </label>
+                </div>
+              </section>
+            </div>
+          </details>
+        )}
 
         {edit && (
           <label className="field">
@@ -1914,7 +1964,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
           </button>
           {previewSent && (
             <span className="muted small" role="status" data-testid="app-preview-sent">
-              Preview: nothing was deployed. Traditional ML and Gen AI come next.
+              Preview: nothing was deployed. ML and Gen AI come next.
             </span>
           )}
           {server && !server.field && (
@@ -1935,7 +1985,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
           </span>
           <span className="min0">
             <h4>{name && !problems.name ? name : edit ? edit.name : `New ${isApp ? "app" : kind === "model" ? "model" : "LLM"}`}</h4>
-            <small className="muted">{edit ? "Summary of the change" : kind === "llm" ? `Gen AI · vLLM · ${PRESETS[preset].label}${custom ? ", changed" : ""}` : kind === "model" ? `Traditional ML · ${FRAMEWORKS[framework].label}` : KINDS[kind].label}</small>
+            <small className="muted">{edit ? "Summary of the change" : kind === "llm" ? `Gen AI · vLLM · ${PRESETS[preset].label}${custom ? ", changed" : ""}` : kind === "model" ? `ML · ${FRAMEWORKS[framework].label}` : KINDS[kind].label}</small>
           </span>
         </div>
         <dl>

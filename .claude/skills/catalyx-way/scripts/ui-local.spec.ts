@@ -500,11 +500,15 @@ for (const role of ROLES) {
           await page.getByTestId("app-image").fill("docker.io/library/nginx:1.27");
           await expect(page.getByTestId("app-image-error")).toContainText("It must come from");
           await page.getByTestId("app-mode-auto").click({ timeout: 4000 });
+          // Details wait behind Advanced and Scaling rules; the summary line says what they are.
+          await expect(page.getByTestId("app-advanced-state")).toContainText("600 requests a minute, no health path, no variables");
+          await page.getByTestId("app-scale-rules").locator("summary").click({ timeout: 4000 });
           await page.getByTestId("app-scale-cpu").uncheck({ timeout: 4000 });
           await expect(page.getByTestId("app-replicas-error")).toHaveText("Scale on CPU, memory or both.");
           await page.getByTestId("app-scale-memory").check({ timeout: 4000 });
           await expect(page.getByTestId("app-replicas-error")).toHaveCount(0);
           await expect(page.getByTestId("app-summary")).toContainText("1 to 3, on memory 80%");
+          await page.getByTestId("app-advanced").locator("summary").click({ timeout: 4000 });
           await page.getByTestId("app-metrics-path").fill("/metrics");
           await page.getByTestId("app-metrics-port").fill("8080");
           await expect(page.getByTestId("app-metrics-error")).toContainText("never public");
@@ -536,7 +540,7 @@ for (const role of ROLES) {
           await page.getByTestId("app-kind-model").check({ timeout: 4000 });
           await page.getByTestId("app-name").fill("churn-xgb");
           await page.getByTestId("app-model-uri").fill("s3://models/churn/v3/");
-          // Traditional ML: its own size (no GPU), a framework, the API it offers, batching, what KServe gets.
+          // ML: its own size (no GPU), a framework, the API it offers, batching, what KServe gets.
           await expect(page.getByTestId("app-gpu")).toHaveValue("0");
           await page.getByTestId("app-framework-onnx").check({ timeout: 4000 });
           await page.getByTestId("app-serving").locator("summary").click({ timeout: 4000 });

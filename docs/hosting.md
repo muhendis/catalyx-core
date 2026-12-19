@@ -324,8 +324,8 @@ Every rule below is checked by the API before anything is written and again by t
 
 **Deployments** under My work (`core/web/src/apps.tsx`, first called Apps; it replaced the *Deploys* preview on
 2026-12-19) is what a developer sees of step 3; every action is one of its endpoints, and the API checks the
-role again. **New deployment** asks first what to deploy: an **App** (live), **Traditional ML** or **Gen AI** (a
-preview form, marked so, until steps 6 to 8; Deploy changes nothing). Traditional ML (D88) asks for the
+role again. **New deployment** asks first what to deploy: an **App** (live), **ML** or **Gen AI** (a
+preview form, marked so, until steps 6 to 8; Deploy changes nothing). ML (D88) asks for the
 framework (scikit-learn, XGBoost, LightGBM, ONNX, PyTorch, TensorFlow, MLflow; each card says its files, CPU or
 GPU and the APIs it offers) and the model files; **Advanced: serving settings** holds the API (Open Inference
 Protocol v2, recommended, or KServe v1 where the format has it), request batching (KServe's batcher: up to N
@@ -339,9 +339,14 @@ throughput* (4k, 512). **Advanced: vLLM settings** opens the profile's values, p
 tokens a step (`--max-num-batched-tokens`), precision (`--dtype`), quantization (AWQ, GPTQ, FP8), cache
 precision (`--kv-cache-dtype`), prefix caching and tool calling with its format; it says when the values differ
 from the profile, goes back to it in one click and shows the arguments vLLM would get. GPUs a replica are 1,
-2, 4 or 8 (tensor parallelism splits the attention heads evenly). There is no free-form argument field. The form is in sections (name and team, image, access, size
-and scaling, environment and secrets) with a summary beside it: address, replicas, the most it uses against
-the team's plan, callers, what needs an admin.
+2, 4 or 8 (tensor parallelism splits the attention heads evenly). There is no free-form argument field. The form is in numbered steps
+(what to deploy, name and team, the container or the model, size and scaling) with a summary beside it:
+address, replicas, the most it uses against the team's plan, callers, what needs an admin. The steps ask only
+what every deployment needs; the rest has a safe default and waits under **Advanced**, whose closed line says
+what is set: an app's requests a minute, health and metrics paths, variables and secret names; a model's API,
+batching and requests a minute; an LLM's vLLM settings. Automatic scaling shows the range, and its rules (CPU
+and memory targets, the wait before scaling down) wait under *Scaling rules*. An error in a closed part
+opens it.
 
 - **The list** (`GET /api/v1/apps`, which also gives the caller's teams with their role, apps namespace,
   allowed registries and plan): each app's kind (REST/HTTP, MCP server, A2A agent), state from Kubernetes
