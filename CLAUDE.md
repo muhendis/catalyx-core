@@ -146,7 +146,9 @@ Web: `cd core/web && npm run build`. Chart: `helm lint core/chart --set hosts.ap
   outgoing NetworkPolicy written by the API with ClusterRole `catalyx-apps`, bound only there. Apps reach only
   DNS, LiteLLM and Keycloak (D84). No Knative, no new public entry: each app is a
   gateway service (pending until an admin approves). Every spec is a revision in the database `catalyx`;
-  secret values are never stored or read back. What may run there is held by the admission policies in
+  secret values are never stored or read back. Apps stay these plain objects; KServe runs only models (D90):
+  ML models in the team's apps namespace, LLMs in `<ns>-models` by model hosts, files from the platform's
+  store, never downloaded from the internet at run time (D91, D92; plan: `docs/hosting.md#how-we-go-from-here-2026-12-19`). What may run there is held by the admission policies in
   `addons/kubeflow/overlay/catalyx-hosting.yaml`, never in the chart. With `hosting.keda` (KEDA from
   `addons/keda`, D89) an app may also scale on requests: the API writes a KEDA `ScaledObject` (CPU, memory and
   the gateway's requests from our Prometheus) instead of the HPA; policy `catalyx-apps-scaling` holds it.

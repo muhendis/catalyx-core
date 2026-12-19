@@ -71,10 +71,17 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
   26.03 needs 1.35+; [hosting.md](hosting.md#runtimes-autoscalers-and-versions-the-options-weighed)),
   with KServe and Knative as that release pins them. Until then Kubeflow stays on 1.10.2. With it, KServe
   becomes an add-on of its own (its own namespace, its newest release: llm-d, LMCache, the Envoy AI Gateway, D86).
-- [ ] Hosting, apps as KServe `InferenceService`s (D86): the API writes an `InferenceService` (cluster-local) in
-  place of the Deployment, Service and HPA; `catalyx-apps` gets `inferenceservices`; an admission policy for
-  them; check that KServe carries the app's labels to its pods (the egress policies select them). Then the
-  rest of [hosting.md](hosting.md#what-app-and-model-hosting-offer-on-this-cluster).
+- [ ] Hosting, in the order of [hosting.md](hosting.md#how-we-go-from-here-2026-12-19) (2026-12-19):
+  1. the app path on the cluster first (KEDA, `hosting.enabled`, hello as an app, a load test);
+  2. a 15 s scrape job for the gateway and a 1 min window in the requests query; CPU kept on beside requests;
+     a Grafana dashboard per app linked from its page; logs from Loki;
+  3. ML backend (D91, D92): `InferenceService` in `<ns>-apps-<team>` (`catalyx-apps` gets
+     `inferenceservices`, an admission policy for them), files from SeaweedFS with the team's store
+     credentials, published through the gateway;
+  4. Gen AI (D91, D92): the form for `catalyx-model-host` only, GPUs from a platform pool, `<ns>-models`,
+     an admin-approved Pipelines run that imports a Hugging Face model into the store, LiteLLM registration,
+     KEDA on vLLM's queue;
+  5. images by GitLab CI (below).
 - [ ] Hosting: `addons/kubeflow/uninstall.sh` blocks while apps namespaces (`<ns>-apps-*`) exist, as it does for workspaces (with the hosting lifecycle, step 5).
 
 ## Decisions waiting for the owner
@@ -105,6 +112,9 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
   `addons/kubeflow/install.sh apply` (rights for ScaledObjects) and the observability upgrade
   (`catalyx-prometheus-keda`). Check after: the KEDA operator's pods carry `app=keda-operator`.
 - Hosting (D86): can a cluster admin install **OpenShift Serverless** (scale to zero)?
+- Models (D92): can a pod reach huggingface.co through the company's proxy (for the import run only), and
+  is there a Hugging Face token for gated models (Llama)? Which GPU nodes are there (how many, which model,
+  NVIDIA's GPU operator installed)?
 - Model hosting: where do model files live (SeaweedFS in Kubeflow, or the company's S3), and which GPU nodes
   are there (how many, which model, is NVIDIA's GPU operator installed)?
 

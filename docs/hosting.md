@@ -5,8 +5,9 @@ Catalyx, and reach them through the platform's existing entry points. It runs in
 documented before the next. This page holds the analysis of step 1, the dependency list, the blockers and
 the decisions they need, and the progress of every step.
 
-Status 2026-12-19: **step 1 done, decisions accepted (D74 to D86); step 3, the deployment core, built; step 4,
-the Apps screen, built. Apps and models both run on KServe (D86); [what that gives on this cluster](#what-app-and-model-hosting-offer-on-this-cluster).**
+Status 2026-12-19: **step 1 done, decisions accepted (D74 to D92); step 3, the deployment core, built; step 4,
+the Apps screen, built. Apps run as plain Kubernetes objects and models on KServe (D90, D91);
+[how we go from here](#how-we-go-from-here-2026-12-19), [what that gives on this cluster](#what-app-and-model-hosting-offer-on-this-cluster).**
 The cluster part of step 1 waits for the output of `core/scripts/hosting-preflight.sh`.
 
 ## Progress
@@ -14,7 +15,7 @@ The cluster part of step 1 waits for the output of `core/scripts/hosting-preflig
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Existing platform analysis | Done; the cluster's answers wait for `core/scripts/hosting-preflight.sh` |
-| 2 | Serving infrastructure | KServe 0.15 for apps and models (D86), Standard mode, no Knative; the apps' rights and policies: `catalyx-hosting.yaml`. Next: apps as `InferenceService`s. Scaling on requests: KEDA (Red Hat's Custom Metrics Autoscaler) by `addons/keda/install.sh` (D89). From the platform team: OpenShift Serverless (scale to zero), model storage, GPU nodes |
+| 2 | Serving infrastructure | Apps as Deployments (D90); KServe 0.15 for models only (D91), Standard mode, no Knative; the apps' rights and policies: `catalyx-hosting.yaml`. Scaling on requests: KEDA (Red Hat's Custom Metrics Autoscaler) by `addons/keda/install.sh` (D89). From the platform team: OpenShift Serverless (scale to zero), model storage, GPU nodes |
 | 3 | Deployment management core (API) | Built and unit-tested (`core/api/src/hosting/`, chart value `hosting`); waits for its first run on the cluster ([turn it on](#turn-it-on)) |
 | 4 | App hosting: REST, gRPC, MCP, A2A | 4.1 the **Deployments** screen built ([below](#step-41-the-deployments-screen)), with models and LLMs as a preview form; safe defaults (D84) in progress: version tags, read-only file system, secret names and outgoing connections done; the form in sections with scaling modes, memory targets, a scale-down wait, health and metrics paths and a request limit (D85) done; who may call and digests next; the move to `InferenceService` (D86); Knative as a second runtime (D83) once the platform installs it; 4.2 gRPC, 4.3 MCP and 4.4 A2A after that |
 | 5 | App hosting lifecycle | After step 4 |
@@ -24,6 +25,50 @@ The cluster part of step 1 waits for the output of `core/scripts/hosting-preflig
 | 9 | Model hosting lifecycle | After steps 6 and 8 |
 | 10 | Monitoring and security | Partly in place (observability add-on, audit log); extended per step |
 | 11 | OpenShift validation | At the end of every step on the test cluster, in full at the end |
+
+## How we go from here (2026-12-19)
+
+A review of what was built, agreed with the owner: go carefully, prove each part on the cluster before the
+next, and use what the cluster already has before adding anything.
+
+**The logic.**
+
+- *Prove before adding.* Nothing of hosting has run on the cluster yet. The next step is running the app path
+  end to end there, not another feature.
+- *Each tool where it earns its place.* Apps are plain Kubernetes objects (D90): KServe gives them nothing and
+  would tie them to Kubeflow. Models are KServe `InferenceService`s, because KServe picks the runtime, loads
+  the files and speaks the inference protocols (D88, D91).
+- *Owned by the team, or shared by all.* An app and an ML model belong to one team: its namespace, its plan,
+  its callers through the gateway. An LLM is shared: `<ns>-models`, GPUs from a platform pool, model hosts
+  deploy it, every team calls it through LiteLLM (D91).
+- *Nothing from the internet at run time.* Model files come from the platform's store (SeaweedFS now, the
+  company's S3 later); Hugging Face models come in only through an admin-approved import (D92).
+- *Use what is installed.* SeaweedFS and Pipelines (model files, imports), Loki (logs on screen), Grafana and
+  Prometheus (per-app dashboards, scaling data), KEDA (requests, queues, D89), the Envoy gateway (canary by
+  weight), the cluster's GitLab (CI builds images), the `catalyx-model-host` role.
+
+**What the review found, and the answer.**
+
+| Finding | Answer |
+| --- | --- |
+| Nothing ran on the cluster | Step 11 first, for apps: KEDA `plan`/`apply`, `hosting.enabled`, hello as an app, a load test that scales it |
+| Apps on KServe add a dependency and no feature | D90: apps stay Deployments |
+| The docs disagreed on where models run | D91: ML models in the team's apps namespace, LLMs in `<ns>-models` |
+| No answer for where model files come from | D92: SeaweedFS (S3) now; Hugging Face through an approved Pipelines import |
+| Scaling on requests reacts in 1 to 2 minutes (30 s scrape, 2 min window) | A 15 s scrape job for the gateway and a 1 min window; CPU stays on beside requests, so scaling goes on if Prometheus is down |
+| An LLM's queue metric | vLLM's `/metrics` through Istio's merged metrics on 15020, which Prometheus already reads in `<ns>-models`; KEDA on `vllm:num_requests_waiting` |
+| Scaling targets are guesses | A Grafana dashboard per app (requests, latency, CPU, replicas), linked from its page; later a suggested target from it |
+| Logs from `pods/log` vanish with the pod | Logs on screen from Loki |
+| How teams get images in | GitLab CI pushes to the team's registry project with a push-only account Catalyx gives (todo) |
+| Canary, scale to zero | Canary: weighted routes in our gateway. Scale to zero: none until OpenShift Serverless; KEDA's cron trigger if nights must be off |
+
+**Order.**
+
+1. Prove the app path on the cluster (step 11 for apps).
+2. Scaling speed and visibility: the gateway's scrape job, CPU beside requests, a per-app dashboard, logs from Loki.
+3. ML backend: `InferenceService` in the team's apps namespace, files from SeaweedFS, published through the gateway.
+4. Gen AI: the form for model hosts only, `<ns>-models`, the import run, LiteLLM registration, queue scaling.
+5. Images by GitLab CI.
 
 ## What app and model hosting offer on this cluster
 
@@ -210,8 +255,8 @@ the same objects on both, so app hosting stays Kubernetes-native.
 | KEDA (Red Hat's Custom Metrics Autoscaler) | Yes | Yes | Yes | Yes | Not in practice: first requests fail without a buffer | No | Operator, CRDs, the same aggregated API |
 | Knative (OpenShift Serverless) | | Yes, on concurrent requests | Set by the API | No | Yes, requests wait for the pod | Yes | Operator, CRDs, webhooks, Kourier |
 
-Chosen: HPA now; Knative as the second runtime (D83). Revised by D86: KServe makes the HPA from an app's
-`InferenceService`, and requests scale through KEDA (Red Hat's operator) once it is installed. The Prometheus Adapter and KEDA both claim
+Chosen: HPA now; Knative as the second runtime (D83). Requests scale through KEDA (Red Hat's operator, D89);
+apps keep their own Deployment and autoscaler (D90), models get theirs from KServe. The Prometheus Adapter and KEDA both claim
 `external.metrics.k8s.io`, so only one of them could ever be installed. Upstream KEDA by Helm is out: the newest
 release for Kubernetes 1.31 is 2.18 (1.31 to 1.33), which upstream no longer supports. If models need KEDA
 later (vLLM queue length), it is Red Hat's operator.
