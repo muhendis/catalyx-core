@@ -67,6 +67,8 @@ next, and use what the cluster already has before adding anything.
 
 1. Prove the app path on the cluster (step 11 for apps).
 2. Scaling speed and visibility: the gateway's scrape job, CPU beside requests, a per-app dashboard, logs from Loki.
+   *Done in code (2026-12-19):* the 15 s gateway job and the 1 min window; the form warns when requests are the only
+   target; the app's page shows its traffic and logs (D93). Waits for the cluster.
 3. ML backend: `InferenceService` in the team's apps namespace, files from SeaweedFS, published through the gateway.
 4. Gen AI: the form for model hosts only, `<ns>-models`, the sandbox download, runtime images in the internal registry, LiteLLM registration, queue scaling.
 5. Images by GitLab CI.
@@ -339,6 +341,8 @@ Each change is in the audit log (`catalyx::audit` and the database's audit table
 | `GET /api/v1/apps` | The apps of the caller's teams (an admin: all), with their state and current image, and those teams (role, apps namespace, allowed registries, plan) |
 | `POST /api/v1/apps` | Make an app: its team, name, protocol and the first spec |
 | `GET /api/v1/apps/{name}` | One app: its spec, revisions, state, pods and recent events |
+| `GET /api/v1/apps/{name}/metrics` | The last hour, a point a minute: requests and 5xx a second, 95% latency, CPU, memory, ready replicas, from Prometheus (D93); `state: off` with the reason when Prometheus does not answer |
+| `GET /api/v1/apps/{name}/logs?minutes=&limit=` | The newest log lines from Loki, newest first (5 to 1440 minutes, default 60; at most 1000 lines, default 200); leads, members and admins only (D93) |
 | `PUT /api/v1/apps/{name}` | A new spec: a new revision, rolled out |
 | `POST /api/v1/apps/{name}/rollback` | Roll out an earlier revision's spec as a new revision |
 | `PUT`, `DELETE /api/v1/apps/{name}/secrets/{key}` | Set or remove a secret value (write-only) |
@@ -440,7 +444,9 @@ opens it.
   above the minimum scales on CPU), environment variables and the names of secret values. Each field says
   what is wrong before anything is sent, and the API's own refusals land at their field.
 - **One app** at `#/apps/<name>`: its address (copy it once approved), image, size and replicas; its pods
-  with restarts and why one does not run; recent events; versions with *Roll back*; secret values (*Set
+  *Traffic*, six small charts of the last hour (requests, 5xx, 95% latency, CPU, memory, ready replicas; hover for a
+  minute's value); its pods with restarts and why one does not run; recent events; *Logs*, the newest lines of
+  every replica from Loki, for its team's leads and members (D93); versions with *Roll back*; secret values (*Set
   value* writes the Secret, nothing is shown again); *Change* (a new version), *Stop* (no replicas, the
   settings stay) and *Start*, and *Delete* for leads and admins. Viewers see the same without the actions.
 

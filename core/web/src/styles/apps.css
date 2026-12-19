@@ -129,3 +129,36 @@
   .event-list li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .secret-form, .secret-list .row-actions { margin-left: 0; }
 }
+
+/* Traffic (D93): six small charts, one measure each, a neutral line; red stays for actions. */
+.spark-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+.spark { margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.spark figcaption { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-2); margin-bottom: 6px; }
+.spark-label { font-size: var(--text-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spark-now { grid-row: 2; font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--text); font-variant-numeric: tabular-nums; }
+.spark-meta { grid-row: 2; align-self: end; font-size: var(--text-xs); color: var(--subtle); font-variant-numeric: tabular-nums; }
+.spark svg { display: block; width: 100%; height: 56px; overflow: visible; cursor: crosshair; }
+.spark-base { stroke: var(--border); stroke-width: 1; }
+.spark-area { fill: var(--surface-3); opacity: 0.7; }
+.spark-line { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; opacity: 0.85; }
+.spark-cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
+
+/* Logs: time, the replica's short name, the line; long lines wrap, the list scrolls. */
+.app-log { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); font-family: var(--font-mono); font-size: var(--text-xs); }
+.app-log li { display: grid; grid-template-columns: 17ch 6ch minmax(0, 1fr); gap: var(--space-2); padding: 3px var(--space-3); border-bottom: 1px solid var(--border); }
+.app-log li:last-child { border-bottom: 0; }
+.app-log time, .app-log-pod { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-log code { font: inherit; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; background: none; padding: 0; }
+
+@media (max-width: 900px) {
+  .spark-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .spark-grid { gap: var(--space-2); }
+  .spark { padding: var(--space-2) var(--space-3); }
+  .spark figcaption { grid-template-columns: minmax(0, 1fr); }
+  .spark-meta { grid-row: 3; }
+  .spark svg { height: 40px; }
+  .app-log li { grid-template-columns: minmax(0, 1fr) auto; }
+  .app-log code { grid-column: 1 / -1; }
+}

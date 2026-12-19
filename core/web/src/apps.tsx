@@ -18,6 +18,7 @@ import {
   type AppTeam,
   type HostedApp,
 } from "./api";
+import { AppLogs, Traffic } from "./app-insight";
 import { CopyButton } from "./credentials";
 import { AlertIcon, ArrowRightIcon, BotIcon, BoxIcon, ChartIcon, CodeIcon, PlugIcon, PlusIcon, RefreshIcon, RoutesIcon, SparklesIcon, WindowIcon } from "./icons";
 import { Banner, EmptyState, FormPanel, ListBar, ListFoot, NoMatches, PageHead, PreviewNote, Section, Segmented, SortTh, StateDot, StatePill, Tag, by, rowToggle, useList, type ListFilter, type Tone } from "./ui";
@@ -596,6 +597,7 @@ function AppView(props: { user: User; name: string; teams: AppTeam[]; keda: bool
         </div>
       )}
 
+      <Traffic user={user} app={app.name} />
       <Pods app={app} />
       <Versions app={app} canChange={canChange} onRollback={async (n) => {
         setError(null);
@@ -607,6 +609,7 @@ function AppView(props: { user: User; name: string; teams: AppTeam[]; keda: bool
       }} />
       {spec && <Secrets user={user} app={app} spec={spec} canChange={canChange} />}
       <Events app={app} />
+      <AppLogs user={user} app={app.name} allowed={canChange} />
 
       {mayDelete(app.role) && (
         <Section title="Delete this app" text="Its pods, Service and gateway route go at once; its versions stay in the audit trail. This cannot be undone." testId="app-danger">
@@ -1861,6 +1864,11 @@ function AppForm(props: { user: User; teams: AppTeam[]; keda: boolean; app?: App
                   <small className="muted" data-testid="app-requests-note">Requests need KEDA on the cluster; an admin installs it.</small>
                 )}
                 {form.onMemory && !form.onCpu && !onRequests && <small className="warn-text">Most apps do not give memory back, so on memory alone it may never scale down.</small>}
+                {onRequests && !form.onCpu && !form.onMemory && (
+                  <small className="warn-text" data-testid="app-requests-alone">
+                    On requests alone it stops scaling when the platform's metrics are down; keep CPU on beside it.
+                  </small>
+                )}
               </fieldset>
               )}
               <label className="field">

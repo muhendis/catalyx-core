@@ -170,7 +170,12 @@ expect allow $OBS/grafana $OBS/loki 3100
 expect allow $OBS/fluentbit $OBS/loki 3100
 expect deny  $OUT $OBS/prometheus 9090
 expect deny  $OUT $OBS/loki 3100
-expect deny  $CORE/api $OBS/loki 3100
+expect allow $CORE/api $OBS/loki 3100          # an app's logs on its page (D93)
+expect allow $CORE/api $OBS/prometheus 9090    # an app's traffic on its page (D93)
+expect deny  $CORE/web $OBS/prometheus 9090
+expect deny  $CORE/gateway $OBS/loki 3100
+expect deny  $CORE/api $OBS/ksm 8080
+expect deny  $CORE/intruder $OBS/loki 3100
 expect deny  $OUT $OBS/ksm 8080
 expect deny  $LLM/litellm $OBS/fluentbit 2020
 echo "== KEDA's operator reads Prometheus (apps' requests, D89), nothing else there"

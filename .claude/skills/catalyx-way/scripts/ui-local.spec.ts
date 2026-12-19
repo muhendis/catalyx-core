@@ -600,6 +600,16 @@ for (const role of ROLES) {
             await page.getByTestId(`app-row-${name}`).locator("td").first().click({ timeout: 4000 });
             await expect(page.getByTestId(`app-${name}`)).toBeVisible();
             expect(new URL(page.url()).hash).toBe(`#/apps/${name}`);
+            // Traffic and logs (D93): drawn when the observability add-on answers (few), said when not (many);
+            // logs only for the team's leads, members and admins, a reason for viewers.
+            if (SCENARIO === "few") {
+              await expect(page.getByTestId("app-traffic").locator("figure.spark")).toHaveCount(6);
+              await expect(page.getByTestId("app-traffic-requests")).toContainText("/s");
+              await expect(page.getByTestId("app-log-lines").or(page.getByTestId("app-logs-not-allowed"))).toBeVisible();
+            } else {
+              await expect(page.getByTestId("app-traffic-off")).toContainText("observability add-on");
+              await expect(page.getByTestId("app-logs-off").or(page.getByTestId("app-logs-not-allowed"))).toBeVisible();
+            }
             await screen(page, w, `nav-apps--${name}`);
             if (name === "invoice-ocr") await page.goBack();
             else await page.getByTestId("app-back").click({ timeout: 4000 });

@@ -8,6 +8,7 @@
 //!   made the request; the API checks the same rules first, to answer with a clear message.
 
 pub mod api;
+pub mod insight;
 pub mod objects;
 pub mod reconcile;
 pub mod store;

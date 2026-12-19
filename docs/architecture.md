@@ -133,6 +133,7 @@ LiteLLM and Keycloak are open.
 | The gateway (`catalyx-gateway`) | Apps in `ai-platform-poc-apps-<team>` | 80 (the app's Service) | Calls to an approved app, `/gateway/<app>/` (D76) | NetworkPolicy `catalyx-from-gateway`, written by the reconciler; `catalyx-default-deny` refuses the rest |
 | Prometheus (`catalyx-prometheus`) | Apps in `ai-platform-poc-apps-<team>` | any | The apps' own metrics | NetworkPolicy `catalyx-metrics-from-prometheus`, written by the reconciler |
 | KEDA's operator (`openshift-keda`, `app=keda-operator`) | `catalyx-prometheus` (`ai-platform-poc-observability`) | 9090 | Apps' requests a second, for their `ScaledObject`s (D89) | NetworkPolicy `catalyx-prometheus-keda` (observability chart, `prometheus.kedaNamespace`) |
+| The API (`catalyx-api`) | `catalyx-prometheus`, `catalyx-loki` (`ai-platform-poc-observability`) | 9090, 3100 | An app's traffic and logs on its page, fixed queries for that app only (D93) | NetworkPolicy `catalyx-from-api` (observability chart) |
 | Apps in `ai-platform-poc-apps-<team>` | The cluster's DNS (any namespace) | 53, 5353 | Names | NetworkPolicy `catalyx-dns` (reconciler); `catalyx-default-deny` closes every other outgoing connection |
 | Apps | `catalyx-litellm` (`ai-platform-poc-litellm`) | 4000 | Model calls, with a LiteLLM key (D84) | Out: the app's `<app>-egress` (the API); in: `catalyx-litellm`, its public port |
 | Apps | `catalyx-keycloak` (`ai-platform-poc`) | 8080 | Keys to check callers' tokens (D84) | Out: the app's `<app>-egress` (the API); in: `catalyx-keycloak` |

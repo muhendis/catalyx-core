@@ -831,6 +831,53 @@ function appsMany(): Hosted[] {
 
 const APPS: Hosted[] = SCENARIO === "many" ? appsMany() : APPS_FEW;
 
+/** GET /api/v1/apps/<name>/metrics (D93): the last hour at one point a minute, the API's shape. The few
+ *  scenario has the observability add-on, many does not (the screen says so instead of drawing). */
+function appMetrics(a: Hosted) {
+  if (SCENARIO === "many") return { state: "off", reason: "Prometheus does not answer: connection refused" };
+  const end = Math.floor(NOW.getTime() / 1000 / 60) * 60;
+  const start = end - 3600;
+  const seed = a.name.length;
+  const up = a.status.state === "running";
+  const at = (i: number, f: (i: number) => number): [number, number] => [start + i * 60, up ? Math.max(0, Number(f(i).toFixed(4))) : 0];
+  const series = (f: (i: number) => number) => Array.from({ length: 61 }, (_, i) => at(i, f));
+  const load = (i: number) => 18 + 10 * Math.sin((i + seed) / 7) + (i > 44 && i < 52 ? 22 : 0) + ((i * 37 + seed) % 5);
+  return {
+    state: "ok",
+    start,
+    end,
+    step: 60,
+    series: {
+      requests: series(load),
+      errors: series((i) => (i === 47 || i === 48 ? 0.4 : i % 13 === 0 ? 0.05 : 0)),
+      latencyP95: series((i) => 80 + load(i) * 2.1),
+      cpu: series((i) => 0.08 + load(i) * 0.012),
+      memory: series((i) => 310e6 + i * 0.6e6 + load(i) * 1e6),
+      replicas: series((i) => (i > 46 && i < 56 ? 3 : 2)),
+    },
+  };
+}
+
+/** GET /api/v1/apps/<name>/logs (D93): newest first, as the API answers Loki's lines. */
+function appLogs(a: Hosted, minutes: number) {
+  if (SCENARIO === "many") return { state: "off", reason: "Loki does not answer: connection refused" };
+  const pods = [`${a.name}-7d9f8c6b5-x2kqp`, `${a.name}-7d9f8c6b5-m8hzt`];
+  const msgs = [
+    '{"level":"info","msg":"request","method":"POST","path":"/v1/score","status":200,"ms":41}',
+    '{"level":"info","msg":"request","method":"POST","path":"/v1/score","status":200,"ms":37}',
+    '{"level":"warn","msg":"slow upstream","upstream":"litellm","ms":1840}',
+    '{"level":"info","msg":"request","method":"GET","path":"/healthz","status":200,"ms":1}',
+    '{"level":"error","msg":"request failed","path":"/v1/score","status":502,"error":"upstream timed out after 30s"}',
+    "Started worker 2 of 2 (pid 14)",
+  ];
+  const lines = Array.from({ length: Math.min(40, minutes) }, (_, i) => ({
+    at: String((NOW.getTime() - i * 23_000) * 1_000_000),
+    pod: pods[i % 2],
+    line: msgs[(i * 5 + 1) % msgs.length],
+  }));
+  return { state: "ok", minutes, lines };
+}
+
 /** GET /api/v1/apps/<name>: the list's entry with the caller's role, spec, versions, pods and events. */
 function appDetail(a: Hosted, admin: boolean) {
   const role = appTeams(admin).find((t) => t.name === a.team)?.role ?? "viewer";
@@ -963,6 +1010,14 @@ export function apiMock(method: string, path: string, query: URLSearchParams, ro
           status: 200,
           body: { entries: (D.audit as { id: number }[]).filter((a) => !query.get("before") || a.id < Number(query.get("before"))).slice(0, Number(query.get("limit") ?? 50)) },
         };
+    }
+    if (seg[1] === "v1" && seg[2] === "apps" && seg.length === 5 && (seg[4] === "metrics" || seg[4] === "logs")) {
+      const a = APPS.find((x) => x.name === seg[3]);
+      if (!a) return { status: 404, body: { error: `no app ${seg[3]}`, source: "catalyx-api" } };
+      if (seg[4] === "metrics") return { status: 200, body: appMetrics(a) };
+      const role = appTeams(admin).find((t) => t.name === a.team)?.role ?? "viewer";
+      if (role !== "lead" && role !== "member" && role !== "admin") return { status: 403, body: { error: "an app's logs are for its team's leads and members", source: "catalyx-api" } };
+      return { status: 200, body: appLogs(a, Number(query.get("minutes") ?? 60)) };
     }
     if (seg[1] === "v1" && seg[2] === "apps" && seg.length === 4) {
       const a = APPS.find((x) => x.name === seg[3]);

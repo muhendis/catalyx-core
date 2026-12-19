@@ -10,7 +10,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{Path, State, rejection::JsonRejection},
+    extract::{Path, Query, State, rejection::JsonRejection},
     http::StatusCode,
     routing::{get, post, put},
 };
@@ -40,6 +40,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/apps/{name}", get(one).put(update).delete(remove))
         .route("/api/v1/apps/{name}/rollback", post(rollback))
         .route("/api/v1/apps/{name}/secrets/{key}", put(set_secret).delete(unset_secret))
+        .route("/api/v1/apps/{name}/metrics", get(metrics))
+        .route("/api/v1/apps/{name}/logs", get(logs))
 }
 
 /// A secret value's largest size; a Secret holds at most 1 MiB in all.
@@ -353,6 +355,41 @@ async fn one(State(state): State<AppState>, user: AuthUser, Path(name): Path<Str
     v["pods"] = json!(pod_list.iter().map(objects::pod_view).collect::<Vec<_>>());
     v["events"] = json!(evs);
     Ok(Json(v))
+}
+
+/// The last hour of an app's traffic: requests, server errors and latency at the gateway; CPU, memory and
+/// ready replicas of its pods (D93). Everyone of the team may look, viewers too.
+async fn metrics(State(state): State<AppState>, user: AuthUser, Path(name): Path<String>) -> Res<Json<Value>> {
+    user.require(ROLE_DEVELOPER)?;
+    let (w, _) = enabled(&state)?;
+    let (a, _, _) = find(&w, &name, &user).await?;
+    Ok(Json(super::insight::metrics(&w.cfg, &a.namespace, &a.name, chrono::Utc::now().timestamp()).await))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LogsQuery {
+    /// How far back, 5 to 1440 minutes; 60 when not given.
+    minutes: Option<i64>,
+    /// At most this many lines, 1 to 1000; 200 when not given.
+    limit: Option<usize>,
+}
+
+/// An app's newest log lines, from Loki (D93). Leads and members only: an app's logs can hold what its
+/// callers sent, which a viewer is not meant to read.
+async fn logs(State(state): State<AppState>, user: AuthUser, Path(name): Path<String>, Query(q): Query<LogsQuery>) -> Res<Json<Value>> {
+    user.require(ROLE_DEVELOPER)?;
+    let (w, _) = enabled(&state)?;
+    let (a, _, r) = find(&w, &name, &user).await?;
+    if !may_change(&r) {
+        return Err(ApiError::Denied("an app's logs are for its team's leads and members".into()));
+    }
+    let minutes = q.minutes.unwrap_or(60);
+    let limit = q.limit.unwrap_or(200);
+    if !(5..=1440).contains(&minutes) || !(1..=1000).contains(&limit) {
+        return Err(ApiError::BadRequest("minutes: 5 to 1440; limit: 1 to 1000".into()));
+    }
+    Ok(Json(super::insight::logs(&w.cfg, &a.namespace, &a.name, chrono::Utc::now().timestamp(), minutes, limit).await))
 }
 
 #[derive(Deserialize)]

@@ -46,6 +46,29 @@ spec:
     - from:
         - podSelector:
             matchLabels: { app.kubernetes.io/part-of: catalyx-observability }
+---
+# The Catalyx API reads one app's traffic (Prometheus) and logs (Loki) for the app's page (D93): only the
+# API's pods of the Catalyx namespace, only these two ports. It builds the queries itself from the app's
+# checked name, and shows them only to that app's team.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalyx-from-api
+  labels: {{- include "obs.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [catalyx-prometheus, catalyx-loki] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ include "obs.platform" . }} }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: catalyx-api }
+      ports:
+        - { protocol: TCP, port: 9090 }
+        - { protocol: TCP, port: 3100 }
 {{- with .Values.prometheus.kedaNamespace }}
 ---
 # KEDA's operator asks Prometheus for apps' requests a second (D89): only its pods, only port 9090. A
