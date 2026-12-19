@@ -325,8 +325,13 @@ Every rule below is checked by the API before anything is written and again by t
 **Deployments** under My work (`core/web/src/apps.tsx`, first called Apps; it replaced the *Deploys* preview on
 2026-12-19) is what a developer sees of step 3; every action is one of its endpoints, and the API checks the
 role again. **New deployment** asks first what to deploy: an **App** (live), **Traditional ML** or **Gen AI** (a
-preview form, marked so, until steps 6 to 8; Deploy changes nothing). Traditional ML asks for the runtime and
-the model files. Gen AI (D87) asks for the engine (vLLM; llm-d is shown but waits for a cluster with
+preview form, marked so, until steps 6 to 8; Deploy changes nothing). Traditional ML (D88) asks for the
+framework (scikit-learn, XGBoost, LightGBM, ONNX, PyTorch, TensorFlow, MLflow; each card says its files, CPU or
+GPU and the APIs it offers) and the model files; **Advanced: serving settings** holds the API (Open Inference
+Protocol v2, recommended, or KServe v1 where the format has it), request batching (KServe's batcher: up to N
+requests, waiting at most M ms) and the predictor KServe would get. The summary shows the call
+(`POST /gateway/<name>/v2/models/<name>/infer`). Each kind starts from its own size: an app 0.25 CPU and
+256 MiB, a model 1 CPU and 2 GiB without a GPU (a CPU-only format refuses one), an LLM 4 CPU, 16 GiB and a GPU. Gen AI (D87) asks for the engine (vLLM; llm-d is shown but waits for a cluster with
 Kubernetes 1.32+, D81), the model (a Hugging Face ID or a storage URI) and a ready **profile**: *Chat* (8k
 context, 256 requests at once), *Agents and tools* (16k, 128, tool calling), *Long context* (32k, 64) or *High
 throughput* (4k, 512). **Advanced: vLLM settings** opens the profile's values, prefilled: context length

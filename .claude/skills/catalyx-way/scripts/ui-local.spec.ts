@@ -536,6 +536,17 @@ for (const role of ROLES) {
           await page.getByTestId("app-kind-model").check({ timeout: 4000 });
           await page.getByTestId("app-name").fill("churn-xgb");
           await page.getByTestId("app-model-uri").fill("s3://models/churn/v3/");
+          // Traditional ML: its own size (no GPU), a framework, the API it offers, batching, what KServe gets.
+          await expect(page.getByTestId("app-gpu")).toHaveValue("0");
+          await page.getByTestId("app-framework-onnx").check({ timeout: 4000 });
+          await page.getByTestId("app-serving").locator("summary").click({ timeout: 4000 });
+          await expect(page.getByTestId("app-ml-protocol-v1")).toBeDisabled();
+          await page.getByTestId("app-framework-xgboost").check({ timeout: 4000 });
+          await expect(page.getByTestId("app-ml-protocol-v1")).toBeEnabled();
+          await page.getByTestId("app-batching").check({ timeout: 4000 });
+          await expect(page.getByTestId("app-serving-yaml")).toContainText("modelFormat: { name: xgboost }");
+          await expect(page.getByTestId("app-serving-yaml")).toContainText("batcher: { maxBatchSize: 32, maxLatency: 100 }");
+          await expect(page.getByTestId("app-summary-call")).toContainText("POST /v2/models/churn-xgb/infer");
           await page.getByTestId("app-submit").click({ timeout: 4000 });
           await expect(page.getByTestId("app-preview-sent")).toBeVisible();
           w.screen = "nav-apps--new-model";

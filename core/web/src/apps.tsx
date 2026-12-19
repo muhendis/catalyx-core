@@ -849,8 +849,38 @@ const KINDS: Record<Kind, { label: string; hint: string; live: boolean; deploy: 
   model: { label: "Traditional ML", hint: "A trained model on a ready runtime: scikit-learn, XGBoost, ONNX, …", live: false, deploy: "Deploy model", icon: ChartIcon },
   llm: { label: "Gen AI", hint: "An LLM on vLLM with GPUs, offered to callers in LiteLLM", live: false, deploy: "Deploy LLM", icon: SparklesIcon },
 };
-/** KServe 0.15's runtimes for classical models (Kubeflow 1.10.2). */
-const RUNTIMES = ["scikit-learn", "XGBoost", "LightGBM", "ONNX (Triton)", "PyTorch (TorchServe)", "TensorFlow", "MLServer"];
+/**
+ * Traditional ML (D86, D88): the model formats KServe 0.15 (Kubeflow 1.10.2) serves with a ready runtime. KServe
+ * picks the runtime from the format and the protocol; `protocols` are the ones a runtime of 0.15 offers for it.
+ */
+type Framework = "sklearn" | "xgboost" | "lightgbm" | "onnx" | "pytorch" | "tensorflow" | "mlflow";
+type MlProtocol = "v1" | "v2";
+const FRAMEWORKS: Record<Framework, { label: string; files: string; gpu: boolean; protocols: MlProtocol[] }> = {
+  sklearn: { label: "scikit-learn", files: "model.joblib or .pkl", gpu: false, protocols: ["v2", "v1"] },
+  xgboost: { label: "XGBoost", files: "model.bst or .json", gpu: false, protocols: ["v2", "v1"] },
+  lightgbm: { label: "LightGBM", files: "model.bst", gpu: false, protocols: ["v2", "v1"] },
+  onnx: { label: "ONNX", files: "model.onnx", gpu: true, protocols: ["v2"] },
+  pytorch: { label: "PyTorch", files: "a TorchServe .mar", gpu: true, protocols: ["v2", "v1"] },
+  tensorflow: { label: "TensorFlow", files: "a SavedModel", gpu: true, protocols: ["v1", "v2"] },
+  mlflow: { label: "MLflow", files: "an MLflow model folder", gpu: false, protocols: ["v2"] },
+};
+const ML_PROTOCOLS: Record<MlProtocol, { label: string; hint: string }> = {
+  v2: { label: "Open Inference Protocol (v2)", hint: "Typed tensors; the same API on every runtime" },
+  v1: { label: "KServe v1", hint: "Plain JSON instances in, predictions out" },
+};
+/** KServe's batcher: requests that arrive together are sent to the model as one batch. */
+export type MlSettings = { protocol: MlProtocol; batching: boolean; batchSize: number; batchWait: number };
+const ML_BASE: MlSettings = { protocol: "v2", batching: false, batchSize: 32, batchWait: 100 };
+const BATCH_SIZES = [4, 8, 16, 32, 64, 128];
+const BATCH_WAITS = [10, 50, 100, 250, 500, 1000];
+/** The path a caller posts to, after /gateway/<name>. */
+const mlPath = (p: MlProtocol, name: string) => (p === "v2" ? `/v2/models/${name}/infer` : `/v1/models/${name}:predict`);
+/** What KServe gets: the predictor of the InferenceService (D86). */
+export function kservePredictor(f: Framework, ml: MlSettings, uri: string): string[] {
+  const lines = ["predictor:", "  model:", `    modelFormat: { name: ${f} }`, `    protocolVersion: ${ml.protocol}`, `    storageUri: ${uri || "<model files>"}`];
+  if (ml.batching) lines.push(`  batcher: { maxBatchSize: ${ml.batchSize}, maxLatency: ${ml.batchWait} }`);
+  return lines;
+}
 
 /** What serves a Gen AI model (D81, D87): vLLM on KServe here; llm-d once the cluster has Kubernetes 1.32+. */
 type Engine = "vllm" | "llmd";
@@ -906,6 +936,7 @@ const TOOL_PARSERS: Record<VllmSettings["toolParser"], string> = {
 const tokensText = (n: number) => `${n / 1024}k`;
 /** A profile's figures, shown as chips on its card. */
 const presetFacts = (v: VllmSettings) => [`${tokensText(v.maxModelLen)} context`, `${v.maxSeqs} at once`, ...(v.tools ? ["tools"] : [])];
+const sameMl = (a: MlSettings, b: MlSettings) => (Object.keys(a) as (keyof MlSettings)[]).every((k) => a[k] === b[k]);
 const sameSettings = (a: VllmSettings, b: VllmSettings) => (Object.keys(a) as (keyof VllmSettings)[]).every((k) => a[k] === b[k]);
 
 /** The arguments vLLM gets: its defaults are left out, so the list shows what differs (vLLM V1 engine). */
@@ -1045,7 +1076,6 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     onMemory: s?.targetMemory != null,
     memoryTarget: String(s?.targetMemory ?? 80),
     wait: String(s?.scaleDownSeconds ?? 300),
-    runtime: RUNTIMES[0],
     modelUri: "",
     llm: "",
     env: s ? Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join("\n") : "",
@@ -1068,6 +1098,19 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     setPreviewSent(false);
   };
   const custom = !sameSettings(vllm, PRESETS[preset].settings);
+  const [framework, setFramework] = useState<Framework>("sklearn");
+  const [ml, setMl] = useState<MlSettings>(ML_BASE);
+  const [mlOpen, setMlOpen] = useState(false);
+  const setM = <K extends keyof MlSettings>(k: K, v: MlSettings[K]) => {
+    setMl((x) => ({ ...x, [k]: v }));
+    setPreviewSent(false);
+  };
+  const chooseFramework = (f: Framework) => {
+    setFramework(f);
+    // Keep the protocol if the new format has it, else take the format's first.
+    setMl((x) => ({ ...x, protocol: FRAMEWORKS[f].protocols.includes(x.protocol) ? x.protocol : FRAMEWORKS[f].protocols[0] }));
+    setPreviewSent(false);
+  };
   const [vllmOpen, setVllmOpen] = useState(false);
   const [tried, setTried] = useState(false);
   const [server, setServer] = useState<{ field: Field | null; text: string } | null>(null);
@@ -1115,6 +1158,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
   const rpm = whole(form.rpm);
   if (!(rpm >= 1 && rpm <= 100000)) problems.rpm = "1 to 100000 a minute.";
   if (kind === "model" && !MODEL_URI.test(form.modelUri.trim())) problems.model = "Where the model's files are: s3://…, pvc://… or https://…";
+  if (kind === "model" && !FRAMEWORKS[framework].gpu && Number(form.gpu) > 0) problems.cpu = `${FRAMEWORKS[framework].label} runs on CPU only; choose No GPU.`;
   if (kind === "llm" && !(HF_ID.test(form.llm.trim()) || MODEL_URI.test(form.llm.trim()))) problems.model = "A Hugging Face ID (org/name) or where the model is stored (s3://…).";
   if (kind === "llm" && (team?.plan.gpu ?? 0) === 0) problems.cpu = "An LLM needs GPUs, and the team's plan has none; an admin can give it a plan with GPUs.";
   else if (kind === "llm" && Number(form.gpu) === 0) problems.cpu = "Choose the GPUs for each replica.";
@@ -1265,8 +1309,11 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
                     <input type="radio" name="app-kind" value={k} checked={kind === k} onChange={() => {
                         setKind(k);
                         setPreviewSent(false);
-                        // An LLM needs a GPU and room for its weights: start from a size that can hold a small one.
-                        if (k === "llm") setForm((f) => ({ ...f, mode: f.mode === "auto" ? "fixed" : f.mode, cpu: "4", memory: "16Gi", gpu: f.gpu === "0" && (team?.plan.gpu ?? 0) > 0 ? "1" : f.gpu }));
+                        // Each kind starts from a size that fits it: an LLM needs a GPU and room for its weights,
+                        // a traditional model a little more than an app, and neither of those a GPU.
+                        if (k === "llm") setForm((f) => ({ ...f, mode: f.mode === "auto" ? "fixed" : f.mode, cpu: "4", memory: "16Gi", gpu: (team?.plan.gpu ?? 0) > 0 ? "1" : "0" }));
+                        else if (k === "model") setForm((f) => ({ ...f, cpu: "1", memory: "2Gi", gpu: "0" }));
+                        else setForm((f) => ({ ...f, cpu: "250m", memory: "256Mi", gpu: "0" }));
                       }} data-testid={`app-kind-${k}`} />
                     <span className="app-kind-icon" aria-hidden="true">
                       {(() => {
@@ -1352,21 +1399,106 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
         )}
 
         {kind === "model" && (
-          <FormSection id="model" title="Model" text="KServe serves the file with a ready runtime; nothing to build.">
-            <label className="field">
-              Runtime
-              <select data-testid="app-runtime" value={form.runtime} onChange={(e) => set("runtime", e.target.value)}>
-                {RUNTIMES.map((r) => (
-                  <option key={r}>{r}</option>
+          <FormSection id="model" title="Model" text="KServe serves the trained model with a ready runtime; nothing to build.">
+            <fieldset className="field span-all choices" data-testid="app-runtime">
+              <legend>Framework</legend>
+              <div className="choice-list app-choices">
+                {(Object.keys(FRAMEWORKS) as Framework[]).map((k) => (
+                  <label key={k} className="choice app-choice">
+                    <input type="radio" name="app-framework" value={k} checked={framework === k} onChange={() => chooseFramework(k)} data-testid={`app-framework-${k}`} />
+                    <span className="min0">
+                      <b>{FRAMEWORKS[k].label}</b>
+                      <small>{FRAMEWORKS[k].files}</small>
+                      <span className="app-chips">
+                        <span>{FRAMEWORKS[k].gpu ? "CPU or GPU" : "CPU"}</span>
+                        <span>{FRAMEWORKS[k].protocols.join(", ")}</span>
+                      </span>
+                    </span>
+                  </label>
                 ))}
-              </select>
-              <small>Its framework; the version comes with the platform.</small>
-            </label>
+              </div>
+            </fieldset>
             <label className="field span-2">
               Model files
               <input ref={reg("model")} data-testid="app-model-uri" value={form.modelUri} onChange={(e) => set("modelUri", e.target.value)} placeholder="s3://models/churn/v3/" spellCheck={false} autoComplete="off" aria-invalid={inv("model")} aria-describedby="app-model-help" />
-              {help("model", "Where the trained model is: the team's storage (s3:// or pvc://). Which storage is being settled with the platform team.")}
+              {help("model", <>The folder with {FRAMEWORKS[framework].files}, in the team's storage (s3:// or pvc://).</>)}
             </label>
+            <details className="app-more app-vllm span-all" open={mlOpen} onToggle={(e) => setMlOpen(e.currentTarget.open)} data-testid="app-serving">
+              <summary>
+                Advanced: serving settings
+                <span className="muted small" data-testid="app-serving-state">
+                  {` · ${ML_PROTOCOLS[ml.protocol].label}${ml.batching ? `, batches of ${ml.batchSize}` : ""}`}
+                </span>
+              </summary>
+              <div className="app-vllm-body">
+                {!sameMl(ml, { ...ML_BASE, protocol: FRAMEWORKS[framework].protocols[0] }) && (
+                  <div className="app-vllm-bar">
+                    <button type="button" className="btn btn-quiet btn-sm" onClick={() => setMl({ ...ML_BASE, protocol: FRAMEWORKS[framework].protocols[0] })} data-testid="app-serving-reset">
+                      Back to the recommended values
+                    </button>
+                  </div>
+                )}
+                <section className="app-vllm-group" aria-labelledby="app-ml-protocol">
+                  <h5 id="app-ml-protocol">
+                    API
+                    <span className="muted small">How callers send data; {FRAMEWORKS[framework].label} offers {FRAMEWORKS[framework].protocols.length > 1 ? "both" : "only v2"}.</span>
+                  </h5>
+                  <div className="choice-list app-choices app-engines" role="radiogroup" aria-labelledby="app-ml-protocol">
+                    {(["v2", "v1"] as MlProtocol[]).map((p) => {
+                      const ok = FRAMEWORKS[framework].protocols.includes(p);
+                      return (
+                        <label key={p} className={`choice app-choice${ok ? "" : " is-off"}`}>
+                          <input type="radio" name="app-ml-protocol" value={p} checked={ml.protocol === p} disabled={!ok} onChange={() => setM("protocol", p)} data-testid={`app-ml-protocol-${p}`} />
+                          <span className="min0">
+                            <b>
+                              {ML_PROTOCOLS[p].label}
+                              {p === FRAMEWORKS[framework].protocols[0] && ok && <span className="app-soon">Recommended</span>}
+                            </b>
+                            <small>{ok ? ML_PROTOCOLS[p].hint : `Not offered for ${FRAMEWORKS[framework].label}`}</small>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </section>
+                <section className="app-vllm-group" aria-labelledby="app-ml-batching">
+                  <h5 id="app-ml-batching">
+                    Batching
+                    <span className="muted small">Requests that arrive together go to the model as one batch: more per second, a little later each.</span>
+                  </h5>
+                  <div className="app-targets">
+                    <label className="app-target">
+                      <input type="checkbox" checked={ml.batching} onChange={(e) => setM("batching", e.target.checked)} data-testid="app-batching" />
+                      <span>Batch up to</span>
+                      <select className="select" aria-label="Largest batch" data-testid="app-batch-size" value={ml.batchSize} disabled={!ml.batching} onChange={(e) => setM("batchSize", Number(e.target.value))}>
+                        {BATCH_SIZES.map((b) => (
+                          <option key={b} value={b}>
+                            {b} requests
+                          </option>
+                        ))}
+                      </select>
+                      <span>waiting at most</span>
+                      <select className="select" aria-label="Longest wait" data-testid="app-batch-wait" value={ml.batchWait} disabled={!ml.batching} onChange={(e) => setM("batchWait", Number(e.target.value))}>
+                        {BATCH_WAITS.map((b) => (
+                          <option key={b} value={b}>
+                            {b} ms
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </section>
+                <section className="app-vllm-group" aria-labelledby="app-ml-yaml">
+                  <h5 id="app-ml-yaml">
+                    What KServe gets
+                    <span className="muted small">It picks the runtime from the format and the API; the version comes with the platform.</span>
+                  </h5>
+                  <pre className="app-args app-yaml" data-testid="app-serving-yaml">
+                    {kservePredictor(framework, ml, form.modelUri.trim()).join("\n")}
+                  </pre>
+                </section>
+              </div>
+            </details>
           </FormSection>
         )}
 
@@ -1803,7 +1935,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
           </span>
           <span className="min0">
             <h4>{name && !problems.name ? name : edit ? edit.name : `New ${isApp ? "app" : kind === "model" ? "model" : "LLM"}`}</h4>
-            <small className="muted">{edit ? "Summary of the change" : kind === "llm" ? `Gen AI · vLLM · ${PRESETS[preset].label}${custom ? ", changed" : ""}` : KINDS[kind].label}</small>
+            <small className="muted">{edit ? "Summary of the change" : kind === "llm" ? `Gen AI · vLLM · ${PRESETS[preset].label}${custom ? ", changed" : ""}` : kind === "model" ? `Traditional ML · ${FRAMEWORKS[framework].label}` : KINDS[kind].label}</small>
           </span>
         </div>
         <dl>
@@ -1816,6 +1948,13 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
                 <>
                   Model <code>{name}</code> in LiteLLM
                 </>
+              ) : kind === "model" ? (
+                <>
+                  <code>/gateway/{name}/</code>
+                  <small className="muted" data-testid="app-summary-call">
+                    POST <code>{mlPath(ml.protocol, name)}</code>
+                  </small>
+                </>
               ) : (
                 <code>/gateway/{name}/</code>
               )}
@@ -1825,6 +1964,15 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
             <dt>Replicas</dt>
             <dd>{replicasLine}</dd>
           </div>
+          {kind === "model" && (
+            <div>
+              <dt>Serves</dt>
+              <dd data-testid="app-summary-serves">
+                {FRAMEWORKS[framework].label} with the {ml.protocol} API
+                {ml.batching ? `, in batches of up to ${ml.batchSize} (${ml.batchWait} ms)` : ""}
+              </dd>
+            </div>
+          )}
           {kind === "llm" && (
             <div>
               <dt>Serves</dt>

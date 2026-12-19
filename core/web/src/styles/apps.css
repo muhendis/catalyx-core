@@ -109,6 +109,7 @@
 .app-unit > span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--subtle); font-weight: var(--weight-normal); pointer-events: none; }
 .app-args { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); font-size: var(--text-xs); line-height: 1.5; }
 .app-args span { white-space: nowrap; }
+.app-yaml { display: block; margin: 0; font-family: var(--font-mono); white-space: pre; overflow-x: auto; }
 .app-target select { width: auto; flex: 0 1 auto; min-width: 0; height: var(--control-sm); font-size: var(--text-sm); }
 .app-target-text { flex: 1 1 0; min-width: 8rem; }
 
