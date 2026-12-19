@@ -42,8 +42,9 @@ next, and use what the cluster already has before adding anything.
   its callers through the gateway. An LLM is shared: `<ns>-models`, GPUs from a platform pool, model hosts
   deploy it, every team calls it through LiteLLM (D91).
 - *Nothing from the internet at run time.* Model files come from the platform's store (SeaweedFS now, the
-  company's S3 later); Hugging Face models come in only through an admin-approved import (D92).
-- *Use what is installed.* SeaweedFS and Pipelines (model files, imports), Loki (logs on screen), Grafana and
+  company's S3 later); Hugging Face models come in only through an admin-approved download in a sandbox pod, and
+  every image from OpenShift's internal registry (D92).
+- *Use what is installed.* SeaweedFS (model files), OpenShift's internal registry (every image), Loki (logs on screen), Grafana and
   Prometheus (per-app dashboards, scaling data), KEDA (requests, queues, D89), the Envoy gateway (canary by
   weight), the cluster's GitLab (CI builds images), the `catalyx-model-host` role.
 
@@ -54,7 +55,7 @@ next, and use what the cluster already has before adding anything.
 | Nothing ran on the cluster | Step 11 first, for apps: KEDA `plan`/`apply`, `hosting.enabled`, hello as an app, a load test that scales it |
 | Apps on KServe add a dependency and no feature | D90: apps stay Deployments |
 | The docs disagreed on where models run | D91: ML models in the team's apps namespace, LLMs in `<ns>-models` |
-| No answer for where model files come from | D92: SeaweedFS (S3) now; Hugging Face through an approved Pipelines import |
+| No answer for where model files come from | D92: SeaweedFS (S3) now; Hugging Face through an approved download in a sandbox pod; images, the model runtimes too, from OpenShift's internal registry |
 | Scaling on requests reacts in 1 to 2 minutes (30 s scrape, 2 min window) | A 15 s scrape job for the gateway and a 1 min window; CPU stays on beside requests, so scaling goes on if Prometheus is down |
 | An LLM's queue metric | vLLM's `/metrics` through Istio's merged metrics on 15020, which Prometheus already reads in `<ns>-models`; KEDA on `vllm:num_requests_waiting` |
 | Scaling targets are guesses | A Grafana dashboard per app (requests, latency, CPU, replicas), linked from its page; later a suggested target from it |
@@ -67,7 +68,7 @@ next, and use what the cluster already has before adding anything.
 1. Prove the app path on the cluster (step 11 for apps).
 2. Scaling speed and visibility: the gateway's scrape job, CPU beside requests, a per-app dashboard, logs from Loki.
 3. ML backend: `InferenceService` in the team's apps namespace, files from SeaweedFS, published through the gateway.
-4. Gen AI: the form for model hosts only, `<ns>-models`, the import run, LiteLLM registration, queue scaling.
+4. Gen AI: the form for model hosts only, `<ns>-models`, the sandbox download, runtime images in the internal registry, LiteLLM registration, queue scaling.
 5. Images by GitLab CI.
 
 ## What app and model hosting offer on this cluster
@@ -284,7 +285,7 @@ spec:
       metricType: AverageValue                                               # per replica
       metadata:
         serverAddress: http://catalyx-prometheus.<ns>-observability.svc:9090
-        query: sum(rate(envoy_cluster_upstream_rq_total{namespace="<ns>",envoy_cluster_name="service-<app>"}[2m])) or vector(0)
+        query: sum(rate(envoy_cluster_upstream_rq_total{namespace="<ns>",envoy_cluster_name="service-<app>"}[1m])) or vector(0)
         threshold: "50"
 ```
 

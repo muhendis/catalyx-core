@@ -157,11 +157,12 @@ pub fn prometheus_url(cfg: &WsConfig) -> String {
 }
 
 /// Requests a second to an app through the gateway, all gateway pods together (Envoy names an app's
-/// upstream `service-<app>`, gateway.rs). `or vector(0)`: an app nobody called yet has no series, and
-/// KEDA reads that as 0, not as an error.
+/// upstream `service-<app>`, gateway.rs), over the last minute: Prometheus reads the gateway every 15 s
+/// (job gateway), so four samples. `or vector(0)`: an app nobody called yet has no series, and KEDA
+/// reads that as 0, not as an error.
 pub fn requests_query(cfg: &WsConfig, app: &str) -> String {
     format!(
-        "sum(rate(envoy_cluster_upstream_rq_total{{namespace=\"{}\",envoy_cluster_name=\"service-{app}\"}}[2m])) or vector(0)",
+        "sum(rate(envoy_cluster_upstream_rq_total{{namespace=\"{}\",envoy_cluster_name=\"service-{app}\"}}[1m])) or vector(0)",
         cfg.release_namespace
     )
 }
@@ -651,7 +652,7 @@ mod tests {
         assert_eq!(r["metadata"]["threshold"], "50");
         assert_eq!(
             r["metadata"]["query"],
-            "sum(rate(envoy_cluster_upstream_rq_total{namespace=\"ai\",envoy_cluster_name=\"service-hello\"}[2m])) or vector(0)"
+            "sum(rate(envoy_cluster_upstream_rq_total{namespace=\"ai\",envoy_cluster_name=\"service-hello\"}[1m])) or vector(0)"
         );
         assert!(r.get("authenticationRef").is_none(), "no credentials: the policy refuses them");
         // Without the requests target, or with a fixed count, it is the HPA as before.

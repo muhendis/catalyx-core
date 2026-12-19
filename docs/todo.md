@@ -79,7 +79,8 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
      `inferenceservices`, an admission policy for them), files from SeaweedFS with the team's store
      credentials, published through the gateway;
   4. Gen AI (D91, D92): the form for `catalyx-model-host` only, GPUs from a platform pool, `<ns>-models`,
-     an admin-approved Pipelines run that imports a Hugging Face model into the store, LiteLLM registration,
+     an admin-approved sandbox pod that downloads a Hugging Face model into the store, the vLLM image in the
+     internal registry, LiteLLM registration,
      KEDA on vLLM's queue;
   5. images by GitLab CI (below).
 - [ ] Hosting: `addons/kubeflow/uninstall.sh` blocks while apps namespaces (`<ns>-apps-*`) exist, as it does for workspaces (with the hosting lifecycle, step 5).
@@ -112,7 +113,7 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
   `addons/kubeflow/install.sh apply` (rights for ScaledObjects) and the observability upgrade
   (`catalyx-prometheus-keda`). Check after: the KEDA operator's pods carry `app=keda-operator`.
 - Hosting (D86): can a cluster admin install **OpenShift Serverless** (scale to zero)?
-- Models (D92): can a pod reach huggingface.co through the company's proxy (for the import run only), and
+- Models (D92): can a pod reach huggingface.co through the company's proxy (for the sandbox download pod only), and
   is there a Hugging Face token for gated models (Llama)? Which GPU nodes are there (how many, which model,
   NVIDIA's GPU operator installed)?
 - Model hosting: where do model files live (SeaweedFS in Kubeflow, or the company's S3), and which GPU nodes
