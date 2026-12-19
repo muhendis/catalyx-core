@@ -85,6 +85,12 @@ if grep -q 'CATALYX_HOSTING_ENABLED: "true"' <<<"$hrendered" \
   ok "hosting: enabled and its registries in the config the API and the reconciler read"
 else bad "hosting: settings not rendered"; printf '%s\n' "$hrendered" | tail -3; fi
 if grep -q 'CATALYX_HOSTING' <<<"$wrendered"; then bad "hosting settings rendered while hosting is off"; else ok "no hosting settings when off"; fi
+# Scaling on requests (D89): KEDA only when the value says it is installed.
+krendered="$(helm template catalyx "$CHART" -n ai-platform-poc "${WSET[@]}" --set hosting.enabled=true --set hosting.keda=true 2>&1)"
+if grep -q 'CATALYX_HOSTING_KEDA: "true"' <<<"$krendered" && ! grep -q 'CATALYX_HOSTING_KEDA' <<<"$hrendered"; then
+  ok "hosting.keda: the API is told KEDA is there only when it is on"
+else bad "hosting.keda not rendered as expected"; fi
+expect_fail "hosting.keda not a boolean" "${WSET[@]}" --set hosting.enabled=true --set hosting.keda=maybe
 expect_fail "hosting without workspaces" "${SET[@]}" --set hosting.enabled=true
 expect_fail "hosting without the gateway" "${WSET[@]}" --set hosting.enabled=true --set gateway.enabled=false
 expect_fail "hosting without a registry" "${WSET[@]}" --set hosting.enabled=true --set 'hosting.registries=null'
@@ -227,6 +233,14 @@ if bash "$ROOT/addons/kubeflow/tests/uninstall.sh" >"$CHECK_DIR/uninstall.log" 2
   ok "uninstall.sh: order, blocks, kept objects, rerun ($(tail -1 "$CHECK_DIR/uninstall.log"))"
 else
   bad "uninstall.sh (log: $CHECK_DIR/uninstall.log)"; grep -E "FAIL|passed" "$CHECK_DIR/uninstall.log" | head -10
+fi
+
+echo "== addons/keda (D89: Red Hat's Custom Metrics Autoscaler)"
+if bash -n "$ROOT/addons/keda/install.sh" && bash -n "$ROOT/addons/keda/uninstall.sh" \
+  && bash "$ROOT/addons/keda/tests/scripts.sh" >"$CHECK_DIR/keda.log" 2>&1; then
+  ok "install.sh and uninstall.sh: checks, blocks, pinned version, order ($(tail -1 "$CHECK_DIR/keda.log"))"
+else
+  bad "addons/keda scripts (log: $CHECK_DIR/keda.log)"; grep -E "FAIL|passed" "$CHECK_DIR/keda.log" | head -10
 fi
 
 echo "== namespaces (D64, D65, D69: every name follows the Catalyx namespace; NetworkPolicies as a network plugin enforces them)"

@@ -83,5 +83,9 @@ data:
   # App hosting (D75): the API and the reconciler read the same list.
   CATALYX_HOSTING_ENABLED: "true"
   CATALYX_HOSTING_REGISTRIES: {{ join "," .Values.hosting.registries | quote }}
+  {{- if .Values.hosting.keda }}
+  # KEDA is installed (addons/keda): apps may scale on requests (D89).
+  CATALYX_HOSTING_KEDA: "true"
+  {{- end }}
   {{- end }}
 {{- end }}

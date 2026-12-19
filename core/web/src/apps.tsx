@@ -98,9 +98,13 @@ function sizeText(s: AppSpec): string {
   if (s.gpu > 0) parts.push(`${s.gpu} GPU`);
   return parts.join(", ");
 }
-/** What an app scales on, in words: "CPU 70%, memory 80%". */
-function targetsText(s: Pick<AppSpec, "targetCpu" | "targetMemory">): string {
-  const t = [s.targetCpu != null ? `CPU ${s.targetCpu}%` : "", s.targetMemory != null ? `memory ${s.targetMemory}%` : ""].filter(Boolean);
+/** What an app scales on, in words: "CPU 70%, memory 80%, 50 requests/s". */
+function targetsText(s: Pick<AppSpec, "targetCpu" | "targetMemory" | "targetRequests">): string {
+  const t = [
+    s.targetCpu != null ? `CPU ${s.targetCpu}%` : "",
+    s.targetMemory != null ? `memory ${s.targetMemory}%` : "",
+    s.targetRequests != null ? `${s.targetRequests} requests/s` : "",
+  ].filter(Boolean);
   return t.join(", ") || "nothing";
 }
 function replicasText(s: AppSpec): string {
@@ -140,6 +144,8 @@ const SORTS: Record<AppSort, (a: HostedApp, b: HostedApp) => number> = {
 export function Apps({ user }: { user: User }) {
   const [apps, setApps] = useState<HostedApp[] | null>(null);
   const [teams, setTeams] = useState<AppTeam[]>([]);
+  // KEDA is on the cluster: requests (and an LLM's queue) can be scaling targets (D89).
+  const [keda, setKeda] = useState(false);
   const [off, setOff] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -151,9 +157,10 @@ export function Apps({ user }: { user: User }) {
     try {
       const r = await callApi("/api/v1/apps", user.access_token);
       if (r.status === 200) {
-        const b = r.body as { apps: HostedApp[]; teams: AppTeam[] };
+        const b = r.body as { apps: HostedApp[]; teams: AppTeam[]; scaleOnRequests?: boolean };
         setApps(b.apps);
         setTeams(b.teams);
+        setKeda(b.scaleOnRequests === true);
         setOff(null);
         setError(null);
       } else if (r.status === 404 || r.status === 503) {
@@ -201,7 +208,7 @@ export function Apps({ user }: { user: User }) {
   if (open) {
     return (
       <section className="stack" data-testid="apps">
-        <AppView key={open} user={user} name={open} teams={teams} onBack={() => show(null)} onGone={() => { show(null); load(); }} />
+        <AppView key={open} user={user} name={open} teams={teams} keda={keda} onBack={() => show(null)} onGone={() => { show(null); load(); }} />
       </section>
     );
   }
@@ -247,6 +254,7 @@ export function Apps({ user }: { user: User }) {
           <AppForm
             user={user}
             teams={makers}
+            keda={keda}
             onDone={(name) => {
               setMaking(false);
               load();
@@ -374,7 +382,7 @@ export function Apps({ user }: { user: User }) {
 
 // ------------------------------------------------------------------ one app
 
-function AppView(props: { user: User; name: string; teams: AppTeam[]; onBack: () => void; onGone: () => void }) {
+function AppView(props: { user: User; name: string; teams: AppTeam[]; keda: boolean; onBack: () => void; onGone: () => void }) {
   const { user, name } = props;
   const [app, setApp] = useState<AppDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -515,6 +523,7 @@ function AppView(props: { user: User; name: string; teams: AppTeam[]; onBack: ()
           <AppForm
             user={user}
             teams={[team]}
+            keda={props.keda}
             app={app}
             onDone={() => {
               setChanging(false);
@@ -1049,8 +1058,9 @@ function FormSection(props: { id: string; title: string; text?: ReactNode; child
   );
 }
 
-function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone: (name: string) => void; onCancel: () => void }) {
+function AppForm(props: { user: User; teams: AppTeam[]; keda: boolean; app?: AppDetail; onDone: (name: string) => void; onCancel: () => void }) {
   const edit = props.app;
+  const keda = props.keda;
   const s = edit?.spec;
   const initialMode: Mode = !s ? "fixed" : s.minReplicas === 0 ? "stopped" : s.maxReplicas > s.minReplicas ? "auto" : "fixed";
   const [form, setForm] = useState(() => ({
@@ -1075,6 +1085,9 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     cpuTarget: String(s?.targetCpu ?? 70),
     onMemory: s?.targetMemory != null,
     memoryTarget: String(s?.targetMemory ?? 80),
+    onRequests: s?.targetRequests != null,
+    requestsTarget: String(s?.targetRequests ?? 50),
+    queueTarget: "5",
     wait: String(s?.scaleDownSeconds ?? 300),
     modelUri: "",
     llm: "",
@@ -1182,14 +1195,21 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
   const max = whole(form.max);
   const cpuTarget = whole(form.cpuTarget);
   const memoryTarget = whole(form.memoryTarget);
+  const requestsTarget = whole(form.requestsTarget);
+  const queueTarget = whole(form.queueTarget);
+  // Requests count only where KEDA is (D89); an LLM scales on its queue alone.
+  const onRequests = keda && form.onRequests;
   if (form.mode === "fixed" && !(count >= 1 && count <= MAX_REPLICAS)) problems.replicas = `Replicas: 1 to ${MAX_REPLICAS}.`;
   if (form.mode === "auto") {
     if (!(min >= 1 && min <= MAX_REPLICAS)) problems.replicas = `Minimum: 1 to ${MAX_REPLICAS}.`;
     else if (!(max >= 1 && max <= MAX_REPLICAS)) problems.replicas = `Maximum: up to ${MAX_REPLICAS}.`;
     else if (max <= min) problems.replicas = "The maximum must be above the minimum, or choose Fixed.";
-    else if (!form.onCpu && !form.onMemory) problems.replicas = "Scale on CPU, memory or both.";
+    else if (kind === "llm") {
+      if (!(queueTarget >= 1 && queueTarget <= 100)) problems.replicas = "Waiting requests target: 1 to 100 per replica.";
+    } else if (!form.onCpu && !form.onMemory && !onRequests) problems.replicas = keda ? "Scale on CPU, memory, requests or a mix." : "Scale on CPU, memory or both.";
     else if (form.onCpu && !(cpuTarget >= 10 && cpuTarget <= 95)) problems.replicas = "CPU target: 10 to 95%.";
     else if (form.onMemory && !(memoryTarget >= 10 && memoryTarget <= 95)) problems.replicas = "Memory target: 10 to 95%.";
+    else if (onRequests && !(requestsTarget >= 1 && requestsTarget <= 10000)) problems.replicas = "Requests target: 1 to 10000 a second per replica.";
   }
   if (isApp && parsed.problem) problems.env = parsed.problem;
   const badSecret = secretNames.find((k) => !ENV_NAME.test(k));
@@ -1230,6 +1250,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
     maxReplicas: maxR,
     targetCpu: form.onCpu ? cpuTarget : null,
     ...(form.onMemory ? { targetMemory: memoryTarget } : {}),
+    ...(onRequests ? { targetRequests: requestsTarget } : {}),
     scaleDownSeconds: Number(form.wait),
     requestsPerMinute: rpm,
     ...(health ? { healthPath: health } : {}),
@@ -1289,6 +1310,12 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
   const inv = (f: Field) => (shown(f) ? true : undefined);
   const name = form.name.trim() || edit?.name || "";
 
+  // What it scales on, in words: an LLM on its queue, everything else on its targets.
+  const rulesText =
+    kind === "llm"
+      ? `its queue (${Number.isFinite(queueTarget) ? queueTarget : "–"} waiting per replica)`
+      : targetsText({ targetCpu: form.onCpu ? cpuTarget : null, targetMemory: form.onMemory ? memoryTarget : undefined, targetRequests: onRequests ? requestsTarget : undefined });
+
   // ---- the summary: what it will use and who has to act
   const most = form.mode === "stopped" ? 0 : Number.isFinite(maxR) ? maxR : 0;
   const useCpu = most * quantity(form.cpu);
@@ -1303,7 +1330,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
           ? `${count}, always`
           : "–"
         : Number.isFinite(min) && Number.isFinite(max)
-          ? `${min} to ${max}, on ${targetsText({ targetCpu: form.onCpu ? cpuTarget : null, targetMemory: form.onMemory ? memoryTarget : undefined })}`
+          ? `${min} to ${max}, on ${rulesText}`
           : "–";
 
   return (
@@ -1321,7 +1348,7 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
                         setPreviewSent(false);
                         // Each kind starts from a size that fits it: an LLM needs a GPU and room for its weights,
                         // a traditional model a little more than an app, and neither of those a GPU.
-                        if (k === "llm") setForm((f) => ({ ...f, mode: f.mode === "auto" ? "fixed" : f.mode, cpu: "4", memory: "16Gi", gpu: (team?.plan.gpu ?? 0) > 0 ? "1" : "0" }));
+                        if (k === "llm") setForm((f) => ({ ...f, mode: f.mode === "auto" && !keda ? "fixed" : f.mode, cpu: "4", memory: "16Gi", gpu: (team?.plan.gpu ?? 0) > 0 ? "1" : "0" }));
                         else if (k === "model") setForm((f) => ({ ...f, cpu: "1", memory: "2Gi", gpu: "0" }));
                         else setForm((f) => ({ ...f, cpu: "250m", memory: "256Mi", gpu: "0" }));
                       }} data-testid={`app-kind-${k}`} />
@@ -1767,11 +1794,11 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
               onChange={(m) => set("mode", m)}
               options={[
                 { value: "fixed", label: "Fixed", testId: "app-mode-fixed" },
-                ...(kind === "llm" ? [] : [{ value: "auto" as Mode, label: "Automatic", testId: "app-mode-auto" }]),
+                ...(kind === "llm" && !keda ? [] : [{ value: "auto" as Mode, label: "Automatic", testId: "app-mode-auto" }]),
                 { value: "stopped", label: "Stopped", testId: "app-mode-stopped" },
               ]}
             />
-            {kind === "llm" && <small>An LLM scales on its queue of waiting requests; that comes once the platform installs KEDA.</small>}
+            {kind === "llm" && !keda && <small data-testid="app-llm-scaling-note">An LLM scales on its queue of waiting requests; that needs KEDA, which an admin installs.</small>}
           </div>
           {form.mode === "fixed" && (
             <label className="field">
@@ -1789,14 +1816,25 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
                   <span className="muted small">to</span>
                   <input aria-label="Maximum" data-testid="app-max" inputMode="numeric" value={form.max} onChange={(e) => set("max", e.target.value.replace(/\D/g, ""))} aria-invalid={inv("replicas")} />
                 </div>
-                {help("replicas", "Replicas are added when use passes a target.")}
+                {help("replicas", kind === "llm" ? "Replicas are added when requests wait in vLLM's queue." : "Replicas are added when use passes a target.")}
               </div>
               <details className="app-more app-rules span-all" open={rulesOpen || ruleProblem} onToggle={(e) => setRulesOpen(e.currentTarget.open)} data-testid="app-scale-rules">
                 <summary>
                   Scaling rules
-                  <span className="muted small">{` · on ${targetsText({ targetCpu: form.onCpu ? cpuTarget : null, targetMemory: form.onMemory ? memoryTarget : undefined })}, down after ${waitText(Number(form.wait))}`}</span>
+                  <span className="muted small">{` · on ${rulesText}, down after ${waitText(Number(form.wait))}`}</span>
                 </summary>
                 <div className="form-grid">
+              {kind === "llm" ? (
+              <fieldset className="field span-2 app-targets" data-testid="app-targets">
+                <legend>Scale on</legend>
+                <label className="app-target">
+                  <span>More than</span>
+                  <input aria-label="Waiting requests per replica" data-testid="app-target-queue" inputMode="numeric" value={form.queueTarget} onChange={(e) => set("queueTarget", e.target.value.replace(/\D/g, ""))} />
+                  <span>requests waiting per replica</span>
+                </label>
+                <small>vLLM's queue (num_requests_waiting): GPU use says little, since vLLM holds its GPU memory from the start.</small>
+              </fieldset>
+              ) : (
               <fieldset className="field span-2 app-targets" data-testid="app-targets">
                 <legend>Scale on</legend>
                 <label className="app-target">
@@ -1811,8 +1849,20 @@ function AppForm(props: { user: User; teams: AppTeam[]; app?: AppDetail; onDone:
                   <input aria-label="Memory target, percent" data-testid="app-target-memory" inputMode="numeric" value={form.memoryTarget} disabled={!form.onMemory} onChange={(e) => set("memoryTarget", e.target.value.replace(/\D/g, ""))} />
                   <span>%</span>
                 </label>
-                {form.onMemory && !form.onCpu && <small className="warn-text">Most apps do not give memory back, so on memory alone it may never scale down.</small>}
+                <label className="app-target">
+                  <input type="checkbox" checked={onRequests} disabled={!keda} onChange={(e) => set("onRequests", e.target.checked)} data-testid="app-scale-requests" />
+                  <span>Requests above</span>
+                  <input aria-label="Requests a second per replica" data-testid="app-target-requests" inputMode="numeric" value={form.requestsTarget} disabled={!onRequests} onChange={(e) => set("requestsTarget", e.target.value.replace(/\D/g, ""))} />
+                  <span>a second per replica</span>
+                </label>
+                {keda ? (
+                  onRequests && <small>Counted by the gateway; checked every 15 s.</small>
+                ) : (
+                  <small className="muted" data-testid="app-requests-note">Requests need KEDA on the cluster; an admin installs it.</small>
+                )}
+                {form.onMemory && !form.onCpu && !onRequests && <small className="warn-text">Most apps do not give memory back, so on memory alone it may never scale down.</small>}
               </fieldset>
+              )}
               <label className="field">
                 Scale down after
                 <select data-testid="app-wait" value={form.wait} onChange={(e) => set("wait", e.target.value)}>

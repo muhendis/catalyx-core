@@ -46,4 +46,26 @@ spec:
     - from:
         - podSelector:
             matchLabels: { app.kubernetes.io/part-of: catalyx-observability }
+{{- with .Values.prometheus.kedaNamespace }}
+---
+# KEDA's operator asks Prometheus for apps' requests a second (D89): only its pods, only port 9090. A
+# ScaledObject can name no other Prometheus and no credentials (policy catalyx-apps-scaling).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalyx-prometheus-keda
+  labels: {{- include "obs.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "obs.select" "catalyx-prometheus" | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ . }} }
+          podSelector:
+            matchLabels: { app: keda-operator }
+      ports:
+        - { protocol: TCP, port: 9090 }
+{{- end }}
 {{- end }}

@@ -39,6 +39,9 @@ pub struct HostingConfig {
     /// Image name prefixes apps may use; `{namespace}` stands for the apps namespace, e.g.
     /// `image-registry.openshift-image-registry.svc:5000/{namespace}/` (each team only its own images).
     pub registries: Vec<String>,
+    /// KEDA (Red Hat's Custom Metrics Autoscaler, addons/keda) is on the cluster: apps may scale on
+    /// requests (chart value `hosting.keda`, D89).
+    pub keda: bool,
 }
 
 impl HostingConfig {
@@ -48,7 +51,8 @@ impl HostingConfig {
             return Ok(None);
         }
         let registries = parse_registries(&std::env::var("CATALYX_HOSTING_REGISTRIES").unwrap_or_default())?;
-        Ok(Some(Self { registries }))
+        let keda = std::env::var("CATALYX_HOSTING_KEDA").ok().as_deref() == Some("true");
+        Ok(Some(Self { registries, keda }))
     }
 
     /// The registry prefixes of one apps namespace.
@@ -134,6 +138,8 @@ fn default_rpm() -> u32 {
 }
 /// The longest an autoscaler waits before it removes replicas.
 pub const MAX_SCALE_DOWN: u32 = 3600;
+/// The highest requests-a-second target per replica.
+pub const MAX_TARGET_REQUESTS: u32 = 10_000;
 /// The gateway's ceiling for one service's requests a minute.
 pub const MAX_RPM: u32 = 100_000;
 
@@ -170,6 +176,10 @@ pub struct Spec {
     /// The autoscaler's memory target, percent of the request; none: not on memory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_memory: Option<u32>,
+    /// Requests a second per replica through the gateway, the autoscaler's third target (D89); none:
+    /// not on requests. Needs KEDA (`HostingConfig::keda`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_requests: Option<u32>,
     /// Seconds the autoscaler waits, after the load drops, before it removes replicas.
     #[serde(default = "default_scale_down")]
     pub scale_down_seconds: u32,
@@ -200,6 +210,11 @@ impl Spec {
     /// An autoscaler runs: it may add replicas above a running minimum.
     pub fn autoscales(&self) -> bool {
         self.min_replicas >= 1 && self.max_replicas > self.min_replicas
+    }
+
+    /// KEDA scales it (a ScaledObject, D89): it autoscales and one target is requests.
+    pub fn scales_on_requests(&self) -> bool {
+        self.autoscales() && self.target_requests.is_some()
     }
 
     /// Checks the spec against the registries and the team's plan; the admission policies and the
@@ -241,8 +256,11 @@ impl Spec {
         if self.target_memory.is_some_and(|t| !(10..=95).contains(&t)) {
             return Err("targetMemory: 10 to 95 percent".into());
         }
-        if self.autoscales() && self.target_cpu.is_none() && self.target_memory.is_none() {
-            return Err("targetCpu: an app that scales needs a CPU or a memory target".into());
+        if self.target_requests.is_some_and(|t| !(1..=MAX_TARGET_REQUESTS).contains(&t)) {
+            return Err(format!("targetRequests: 1 to {MAX_TARGET_REQUESTS} requests a second per replica"));
+        }
+        if self.autoscales() && self.target_cpu.is_none() && self.target_memory.is_none() && self.target_requests.is_none() {
+            return Err("targetCpu: an app that scales needs a CPU, memory or requests target".into());
         }
         if self.scale_down_seconds > MAX_SCALE_DOWN {
             return Err(format!("scaleDownSeconds: 0 to {MAX_SCALE_DOWN}"));
@@ -415,6 +433,15 @@ mod tests {
         assert!(ok(serde_json::json!({ "minReplicas": 1, "maxReplicas": 4, "targetCpu": null, "targetMemory": 80 })).is_ok());
         assert!(ok(serde_json::json!({ "minReplicas": 1, "maxReplicas": 4, "targetCpu": null })).is_err(), "scales on nothing");
         assert!(ok(serde_json::json!({ "minReplicas": 2, "maxReplicas": 2, "targetCpu": null })).is_ok(), "fixed: no target needed");
+        // Requests alone are a target (D89); the range is per replica, per second.
+        let r: Spec = serde_json::from_value(serde_json::json!({ "image": format!("{REG}a:v1"), "minReplicas": 1, "maxReplicas": 4, "targetCpu": null, "targetRequests": 50 })).unwrap();
+        assert!(r.validate(&regs, &plan).is_ok() && r.scales_on_requests());
+        assert!(!old.scales_on_requests(), "a spec without it reads as before");
+        assert!(serde_json::to_value(&old).unwrap().get("targetRequests").is_none(), "older revisions keep their shape");
+        assert!(ok(serde_json::json!({ "minReplicas": 1, "maxReplicas": 4, "targetRequests": 0 })).is_err());
+        assert!(ok(serde_json::json!({ "minReplicas": 1, "maxReplicas": 4, "targetRequests": 10001 })).is_err());
+        let fixed: Spec = serde_json::from_value(serde_json::json!({ "image": "x", "minReplicas": 2, "maxReplicas": 2, "targetRequests": 50 })).unwrap();
+        assert!(!fixed.scales_on_requests(), "a fixed count has no autoscaler");
         assert!(ok(serde_json::json!({ "scaleDownSeconds": 3601 })).is_err());
         assert!(ok(serde_json::json!({ "requestsPerMinute": 0 })).is_err());
         assert!(ok(serde_json::json!({ "requestsPerMinute": 100001 })).is_err());
@@ -514,7 +541,7 @@ mod tests {
         assert!(parse_registries("quay.io/catalyx").is_err());
         assert!(parse_registries(" ").is_err());
         assert!(parse_registries("{namespace}/").is_err());
-        let c = HostingConfig { registries: parse_registries("r.svc:5000/{namespace}/,quay.io/x/").unwrap() };
+        let c = HostingConfig { registries: parse_registries("r.svc:5000/{namespace}/,quay.io/x/").unwrap(), keda: false };
         assert_eq!(c.registries_for("ai-apps-data"), ["r.svc:5000/ai-apps-data/", "quay.io/x/"]);
     }
 }

@@ -31,6 +31,7 @@ Latest stable on 2026-12-14. Image tags are in each chart's `values.yaml`.
 | Alertmanager | v0.35.1 (`quay.io/prometheus/alertmanager`) | `addons/observability/chart` `alertmanager.image` (D63) |
 | kube-state-metrics | v2.21.0 (`registry.k8s.io/kube-state-metrics/kube-state-metrics`) | `addons/observability/chart` `kubeStateMetrics.image` |
 | node-exporter | v1.13.1 (`quay.io/prometheus/node-exporter`) | `addons/observability/chart` `nodeExporter.image` |
+| KEDA: Red Hat's Custom Metrics Autoscaler | the `stable` channel's current version on the day of `install.sh apply` (`startingCSV`, shown by `plan`); upgrades only by approving an install plan | `addons/keda/install.sh` (D89) |
 | oauth2-proxy (Kubeflow sign-in) | v7.7.1 (`quay.io/oauth2-proxy/oauth2-proxy`) | Kubeflow's manifests |
 | SeaweedFS (Pipelines' artifact store) | 3.85 (`chrislusf/seaweedfs`) | Kubeflow's `experimental/seaweedfs` (D55) |
 | KServe | 0.15.0 (`kserve/kserve-controller`), models page v0.14.0 (`ghcr.io/kserve/models-web-app`) | Kubeflow's manifests (D56) |

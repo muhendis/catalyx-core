@@ -201,6 +201,7 @@ pub mod paths {
             "Service" => "services",
             "Secret" => "secrets",
             "HorizontalPodAutoscaler" => "horizontalpodautoscalers",
+            "ScaledObject" => "scaledobjects",
             _ => return None,
         };
         let prefix = if api.contains('/') { format!("/apis/{api}") } else { format!("/api/{api}") };

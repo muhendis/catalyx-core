@@ -57,6 +57,16 @@ spec:
   scope: Namespaced
   versions: [{name: v1, served: true, storage: true, schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}]
 ---
+# KEDA's ScaledObject (addons/keda, D89), schemaless here.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: scaledobjects.keda.sh}
+spec:
+  group: keda.sh
+  names: {kind: ScaledObject, plural: scaledobjects}
+  scope: Namespaced
+  versions: [{name: v1alpha1, served: true, storage: true, schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}]
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: {name: kubeflow-admin}
@@ -230,6 +240,22 @@ expect deny  "no resource limits" "requests and limits" -- kubectl "${API[@]}" a
 expect allow "a ClusterIP Service" "" -- kubectl "${API[@]}" -n $APPS create service clusterip hello --tcp=80:8080
 expect deny  "a NodePort Service (the gateway is the one way in)" "only ClusterIP Services" -- kubectl "${API[@]}" -n $APPS create service nodeport np --tcp=80:8080
 expect allow "a Secret and an autoscaler" "" -- kubectl "${API[@]}" -n $APPS apply -f - <<<"{apiVersion: v1, kind: List, items: [{apiVersion: v1, kind: Secret, metadata: {name: hello-env}, stringData: {TOKEN: x}}, {apiVersion: autoscaling/v2, kind: HorizontalPodAutoscaler, metadata: {name: hello}, spec: {scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: hello}, minReplicas: 1, maxReplicas: 3, metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}}]}}]}"
+so() { # so <name> <triggers> [min] [max] [extra spec]
+  echo "{apiVersion: keda.sh/v1alpha1, kind: ScaledObject, metadata: {name: $1, namespace: $APPS}, spec: {scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: hello}, minReplicaCount: ${3:-1}, maxReplicaCount: ${4:-5}, ${5:-}triggers: $2}}"
+}
+PROM=http://catalyx-prometheus.ai-platform-poc-observability.svc:9090
+REQ="{type: prometheus, metricType: AverageValue, metadata: {serverAddress: '$PROM', query: 'sum(rate(envoy_cluster_upstream_rq_total[2m]))', threshold: '50'}}"
+CPU="{type: cpu, metricType: Utilization, metadata: {value: '70'}}"
+expect allow "an app scaling on CPU and requests (KEDA)" "" -- kubectl "${API[@]}" apply -f - <<<"$(so hello "[$CPU, $REQ]")"
+expect deny  "requests from another Prometheus" "only from the platform's Prometheus" -- kubectl "${API[@]}" apply -f - <<<"$(so other "[{type: prometheus, metadata: {serverAddress: 'http://evil:9090', query: up, threshold: '1'}}]")"
+expect deny  "a trigger with credentials" "names no credentials" -- kubectl "${API[@]}" apply -f - <<<"$(so creds "[{type: prometheus, authenticationRef: {name: x, kind: ClusterTriggerAuthentication}, metadata: {serverAddress: '$PROM', query: up, threshold: '1'}}]")"
+expect deny  "another kind of trigger (a queue)" "only on CPU, memory or its requests" -- kubectl "${API[@]}" apply -f - <<<"$(so kafka "[{type: kafka, metadata: {topic: x}}]")"
+expect deny  "scaling to zero" "1 to 20 replicas" -- kubectl "${API[@]}" apply -f - <<<"$(so zero "[$REQ]" 0)"
+expect deny  "an idle count (to zero when quiet)" "1 to 20 replicas" -- kubectl "${API[@]}" apply -f - <<<"$(so idle "[$REQ]" 1 5 'idleReplicaCount: 0, ')"
+expect deny  "more than 20 replicas" "1 to 20 replicas" -- kubectl "${API[@]}" apply -f - <<<"$(so big "[$REQ]" 1 50)"
+expect deny  "a ScaledObject for something other than a Deployment" "scales its Deployment" -- kubectl "${API[@]}" apply -f - <<<"{apiVersion: keda.sh/v1alpha1, kind: ScaledObject, metadata: {name: sts, namespace: $APPS}, spec: {scaleTargetRef: {apiVersion: apps/v1, kind: StatefulSet, name: db}, minReplicaCount: 1, maxReplicaCount: 3, triggers: [$CPU]}}"
+expect deny  "a ScaledObject in another namespace (RBAC)" "forbidden" -- kubectl "${API[@]}" apply -f - <<<"$(so hello "[$CPU]" | sed "s/namespace: $APPS/namespace: $WS/")"
+expect allow "removing an app's ScaledObject" "" -- kubectl "${API[@]}" -n $APPS delete scaledobject hello
 np() { # np <name> <policyTypes> <egress rules> [ingress]
   echo "{apiVersion: networking.k8s.io/v1, kind: NetworkPolicy, metadata: {name: $1, namespace: $APPS}, spec: {podSelector: {matchLabels: {catalyx.io/app: hello}}, policyTypes: $2, egress: $3${4:+, ingress: $4}}}"
 }

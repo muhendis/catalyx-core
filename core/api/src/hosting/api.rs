@@ -114,6 +114,9 @@ async fn apps_ns(w: &Workspaces, ws: &Workspace) -> Res<String> {
 }
 
 fn check_spec(h: &HostingConfig, ns: &str, spec: &Spec, plan: &crate::workspaces::Limits) -> Res<()> {
+    if spec.scales_on_requests() && !h.keda {
+        return Err(ApiError::BadRequest("targetRequests: scaling on requests needs KEDA on the cluster; an admin installs it (addons/keda)".into()));
+    }
     spec.validate(&h.registries_for(ns), plan).map_err(ApiError::BadRequest)
 }
 
@@ -128,6 +131,22 @@ fn service(ns: &str, name: &str) -> String {
 }
 fn hpa(ns: &str, name: &str) -> String {
     format!("/apis/autoscaling/v2/namespaces/{ns}/horizontalpodautoscalers/{name}")
+}
+fn scaled_object(ns: &str, name: &str) -> String {
+    format!("/apis/keda.sh/v1alpha1/namespaces/{ns}/scaledobjects/{name}")
+}
+/// KEDA is on the cluster (chart value `hosting.keda`, D89): only then are ScaledObjects read or
+/// removed, since without it their API does not exist.
+fn keda(w: &Workspaces) -> bool {
+    w.hosting.as_ref().is_some_and(|h| h.keda)
+}
+/// The autoscalers an app may have: ours, and KEDA's when it is there.
+fn scalers(w: &Workspaces, ns: &str, name: &str) -> Vec<String> {
+    let mut out = vec![hpa(ns, name)];
+    if keda(w) {
+        out.push(scaled_object(ns, name));
+    }
+    out
 }
 fn egress(ns: &str, name: &str) -> String {
     format!("/apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies/{}", objects::egress_name(name))
@@ -157,19 +176,24 @@ async fn apply(w: &Workspaces, app: &str, ns: &str, protocol: Protocol, revision
     // Outgoing connections before the pods that use them (D84).
     let eg = objects::egress_policy(&w.cfg, ns, app);
     w.kube.apply(&egress(ns, app), &eg, MANAGER).await?;
-    for o in objects::app_objects(ns, app, protocol, revision, spec) {
+    let objs = objects::app_objects(&w.cfg, ns, app, protocol, revision, spec);
+    // The autoscaler this revision does not use goes first: two on one Deployment would fight.
+    let keep: Vec<String> = objs.iter().filter_map(paths::of).collect();
+    for p in scalers(w, ns, app) {
+        if !keep.contains(&p) {
+            w.kube.delete(&p).await?;
+        }
+    }
+    for o in objs {
         let path = paths::of(&o).ok_or_else(|| anyhow::anyhow!("no path for {}", o["kind"]))?;
         w.kube.apply(&path, &o, MANAGER).await?;
-    }
-    if !objects::autoscaled(spec) {
-        w.kube.delete(&hpa(ns, app)).await?;
     }
     Ok(())
 }
 
 /// Takes every object of an app away; what is gone already is fine.
 async fn delete_objects(w: &Workspaces, app: &str, ns: &str) -> anyhow::Result<()> {
-    for p in [hpa(ns, app), deployment(ns, app), service(ns, app), secret(ns, app), egress(ns, app)] {
+    for p in scalers(w, ns, app).into_iter().chain([deployment(ns, app), service(ns, app), secret(ns, app), egress(ns, app)]) {
         w.kube.delete(&p).await?;
     }
     Ok(())
@@ -290,7 +314,8 @@ async fn list(State(state): State<AppState>, user: AuthUser) -> Res<Json<Value>>
             app_json(a, &status, gw.get(&a.name))
         })
         .collect();
-    Ok(Json(json!({ "apps": list, "teams": teams })))
+    // scaleOnRequests: KEDA is on the cluster, so the form offers requests as a target (D89).
+    Ok(Json(json!({ "apps": list, "teams": teams, "scaleOnRequests": h.keda })))
 }
 
 /// One app: its spec, revisions, state, pods and recent events.
@@ -589,7 +614,9 @@ async fn unset_secret(State(state): State<AppState>, user: AuthUser, Path((name,
 /// stay, so a restore brings them back (`start_team`).
 pub async fn stop_team(w: &Workspaces, ws: &Workspace) -> anyhow::Result<()> {
     for a in w.db.apps(Some(&[ws.id])).await? {
-        w.kube.delete(&hpa(&a.namespace, &a.name)).await?;
+        for p in scalers(w, &a.namespace, &a.name) {
+            w.kube.delete(&p).await?;
+        }
         if w.kube.get(&deployment(&a.namespace, &a.name)).await?.is_some() {
             w.kube.merge_patch(&deployment(&a.namespace, &a.name), &json!({ "spec": { "replicas": 0 } })).await?;
         }

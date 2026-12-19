@@ -145,7 +145,8 @@
         "retentionSize",
         "scrapeInterval",
         "resources",
-        "storage"
+        "storage",
+        "kedaNamespace"
       ],
       "properties": {
         "image": {
@@ -192,6 +193,11 @@
               "type": "string"
             }
           }
+        },
+        "kedaNamespace": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"
         }
       }
     },

@@ -14,7 +14,7 @@ The cluster part of step 1 waits for the output of `core/scripts/hosting-preflig
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Existing platform analysis | Done; the cluster's answers wait for `core/scripts/hosting-preflight.sh` |
-| 2 | Serving infrastructure | KServe 0.15 for apps and models (D86), Standard mode, no Knative; the apps' rights and policies: `catalyx-hosting.yaml`. Next: apps as `InferenceService`s. From the platform team: Custom Metrics Autoscaler (requests), OpenShift Serverless (scale to zero), model storage, GPU nodes |
+| 2 | Serving infrastructure | KServe 0.15 for apps and models (D86), Standard mode, no Knative; the apps' rights and policies: `catalyx-hosting.yaml`. Next: apps as `InferenceService`s. Scaling on requests: KEDA (Red Hat's Custom Metrics Autoscaler) by `addons/keda/install.sh` (D89). From the platform team: OpenShift Serverless (scale to zero), model storage, GPU nodes |
 | 3 | Deployment management core (API) | Built and unit-tested (`core/api/src/hosting/`, chart value `hosting`); waits for its first run on the cluster ([turn it on](#turn-it-on)) |
 | 4 | App hosting: REST, gRPC, MCP, A2A | 4.1 the **Deployments** screen built ([below](#step-41-the-deployments-screen)), with models and LLMs as a preview form; safe defaults (D84) in progress: version tags, read-only file system, secret names and outgoing connections done; the form in sections with scaling modes, memory targets, a scale-down wait, health and metrics paths and a request limit (D85) done; who may call and digests next; the move to `InferenceService` (D86); Knative as a second runtime (D83) once the platform installs it; 4.2 gRPC, 4.3 MCP and 4.4 A2A after that |
 | 5 | App hosting lifecycle | After step 4 |
@@ -63,7 +63,7 @@ cluster admin installs. *New Kubernetes*: waits for the cluster's upgrade.
 | Logs on the screen | The pods' logs | To build |
 | Team archived, restored, deleted | Apps stop, come back, are removed | Partly built (step 5) |
 | Health and metrics paths | Readiness and liveness on the health path; metrics on a port of their own, read by Prometheus (never public) | Built |
-| Scale on requests | KEDA on the gateway's request counts | Platform: Custom Metrics Autoscaler |
+| Scale on requests | KEDA on the gateway's request counts: a `ScaledObject` instead of the HPA (D89) | Built; on the cluster after `addons/keda/install.sh` and `hosting.keda` |
 | Scale to zero when idle | Knative (KServe's Serverless mode) | Platform: OpenShift Serverless |
 | Build the image | CI builds and pushes to the team's registry project | To build ([todo](todo.md)) |
 
@@ -85,14 +85,15 @@ cluster admin installs. *New Kubernetes*: waits for the cluster's upgrade.
 | GPU quota | From the team's plan | To build (the plan has a GPU field) |
 | Canary | The gateway (classical) or LiteLLM's weights (LLMs) | To build |
 | Model metrics | GPU use, vLLM's queue, tokens per second, in Grafana | To build |
-| Scale an LLM on its queue | KEDA on `vllm:num_requests_waiting` | Platform: Custom Metrics Autoscaler |
+| Scale an LLM on its queue | KEDA on `vllm:num_requests_waiting` (D89) | In the form; with the LLM backend (step 8) |
 | A model that scales to zero | Knative (KServe's Serverless mode) | Platform: OpenShift Serverless |
 | Where model files live | SeaweedFS or the company's S3 | A decision with the platform team |
 | LLMs across nodes, llm-d, KV cache offload (LMCache), Envoy AI Gateway | Newer KServe releases | New Kubernetes |
 
 App hosting has most of its core; what is left is security, scaling and protocols. Model hosting has its
-infrastructure but nothing usable from Catalyx yet, so most of the work is there. Two capabilities wait for
-the platform: scaling on requests (Custom Metrics Autoscaler) and scaling to zero (OpenShift Serverless).
+infrastructure but nothing usable from Catalyx yet, so most of the work is there. Scaling on requests comes
+with KEDA, which `addons/keda/install.sh` installs (D89); scaling to zero waits for the platform (OpenShift
+Serverless).
 
 ## Step 1: what exists, verified in the code
 
@@ -214,6 +215,40 @@ Chosen: HPA now; Knative as the second runtime (D83). Revised by D86: KServe mak
 `external.metrics.k8s.io`, so only one of them could ever be installed. Upstream KEDA by Helm is out: the newest
 release for Kubernetes 1.31 is 2.18 (1.31 to 1.33), which upstream no longer supports. If models need KEDA
 later (vLLM queue length), it is Red Hat's operator.
+
+**Scaling on requests, as built (D89).** `addons/keda/install.sh plan|apply` installs Red Hat's Custom
+Metrics Autoscaler from OperatorHub into `openshift-keda`, pinned to the catalog's version with manual
+approval, and a `KedaController`; `uninstall.sh` removes it and stops while any `ScaledObject` exists. With
+`hosting.keda: true` an app's spec may carry `targetRequests` (requests a second per replica). The API then
+writes, instead of the HPA:
+
+```yaml
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: { name: <app>, namespace: <ns>-apps-<team> }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: <app> }
+  minReplicaCount: 2            # never 0
+  maxReplicaCount: 8
+  pollingInterval: 15
+  advanced: { horizontalPodAutoscalerConfig: { behavior: { scaleDown: { stabilizationWindowSeconds: 300 } } } }
+  triggers:
+    - { type: cpu, metricType: Utilization, metadata: { value: "70" } }       # when chosen
+    - type: prometheus
+      name: requests
+      metricType: AverageValue                                               # per replica
+      metadata:
+        serverAddress: http://catalyx-prometheus.<ns>-observability.svc:9090
+        query: sum(rate(envoy_cluster_upstream_rq_total{namespace="<ns>",envoy_cluster_name="service-<app>"}[2m])) or vector(0)
+        threshold: "50"
+```
+
+KEDA makes the HPA (`keda-hpa-<app>`); switching an app between the two removes the old autoscaler first.
+The requests are the gateway's, so they are what callers sent through it after the rate limit. Policy
+`catalyx-apps-scaling` (`catalyx-hosting.yaml`) refuses any other trigger type, another Prometheus,
+`authenticationRef`, a target other than a Deployment, and anything outside 1 to 20 replicas;
+NetworkPolicy `catalyx-prometheus-keda` (observability chart, `prometheus.kedaNamespace`) lets only KEDA's
+operator pods reach Prometheus.
 
 **KServe stays 0.15** (D56, D81). Its Standard mode already scales models on CPU and memory and can hand
 scaling to KEDA. The current KServe (0.21) needs Kubernetes 1.32+. Its new parts, `LLMInferenceService`
@@ -345,7 +380,9 @@ address, replicas, the most it uses against the team's plan, callers, what needs
 what every deployment needs; the rest has a safe default and waits under **Advanced**, whose closed line says
 what is set: an app's requests a minute, health and metrics paths, variables and secret names; a model's API,
 batching and requests a minute; an LLM's vLLM settings. Automatic scaling shows the range, and its rules (CPU
-and memory targets, the wait before scaling down) wait under *Scaling rules*. An error in a closed part
+and memory targets, with KEDA requests a second per replica, the wait before scaling down) wait under *Scaling
+rules*. With KEDA an LLM scales automatically too, on vLLM's queue (requests waiting per replica); without it
+requests are shown off with the reason, and an LLM offers Fixed and Stopped only (D89). An error in a closed part
 opens it.
 
 - **The list** (`GET /api/v1/apps`, which also gives the caller's teams with their role, apps namespace,

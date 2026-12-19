@@ -342,6 +342,8 @@ export interface AppSpec {
   /** Percent of the request; null: not on CPU. */
   targetCpu: number | null;
   targetMemory?: number;
+  /** Requests a second per replica through the gateway; needs KEDA (D89). */
+  targetRequests?: number;
   /** Seconds the autoscaler waits before it removes replicas. */
   scaleDownSeconds: number;
   /** Answers 200 once ready; without it, ready is the port accepting connections. */

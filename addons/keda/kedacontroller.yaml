@@ -1,0 +1,24 @@
+# KEDA itself, as Red Hat's Custom Metrics Autoscaler runs it (D89): the operator, the metrics server
+# (external.metrics.k8s.io) and the admission webhook, in openshift-keda. Applied by addons/keda/install.sh.
+# The name and namespace are fixed by the operator: it acts only on a KedaController named keda in
+# openshift-keda.
+apiVersion: keda.sh/v1alpha1
+kind: KedaController
+metadata:
+  name: keda
+  namespace: openshift-keda
+  labels: { app.kubernetes.io/part-of: catalyx-keda }
+spec:
+  # Every namespace: the apps namespaces come and go with teams. What a ScaledObject there may do is held
+  # by policy catalyx-apps-scaling (addons/kubeflow/overlay/catalyx-hosting.yaml).
+  watchNamespace: ""
+  # JSON lines on stdout, like every other component (D58); Fluent Bit collects them (D59).
+  operator:
+    logLevel: info
+    logEncoder: json
+  metricsServer:
+    logLevel: "0"
+  admissionWebhooks:
+    logLevel: info
+    logEncoder: json
+  serviceAccount: {}

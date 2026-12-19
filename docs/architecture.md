@@ -93,6 +93,7 @@ its namespace. Fewer namespaces never come from merging an add-on into the core.
 | Model serving | `ai-platform-poc-models` | KServe models (`InferenceService`s) and nothing else: a quota refuses notebooks and pipeline runs, and only LiteLLM may connect to a model | the same script (the Profile and `addons/kubeflow/models-namespace.yaml`); the profile's contributors add models | the same; then contributor of the profile |
 | Workspaces | `ai-platform-poc-u-<person>`, `ai-platform-poc-ws-<team>` | Notebooks (JupyterLab, VS Code), pipeline runs, a team's own models; volumes `home-<user>` and `team-shared` | The Catalyx reconciler, from its database and Keycloak (D57, `workspaces.enabled`) | Its cluster role, held to these names by `catalyx-workspaces-scope` |
 | Apps | `ai-platform-poc-apps-<team>`, one per team workspace | A team's hosted apps (REST, MCP, A2A): Deployment, Service, autoscaler and Secret per app; no volumes; reached only through the gateway (D75 to D77, [hosting.md](hosting.md)) | The namespace: the reconciler (`hosting.enabled`); the apps: the API, as people ask | The reconciler's and the API's rights in `catalyx-hosting.yaml`, held to apps namespaces by its admission policies (D78) |
+| Platform operator | `openshift-keda` | KEDA as Red Hat's Custom Metrics Autoscaler: its operator, metrics server (`external.metrics.k8s.io`) and admission webhook; it scales the apps that scale on requests (D89) | `addons/keda/install.sh` (OperatorHub, pinned version, manual approval) | Cluster admin |
 | The cluster's own | `istio-system`, `cert-manager`, `openshift-*` | Istio 1.19, cert-manager, the router | Already there; nothing of ours is added or changed (D54) | — |
 
 Two choices that look like they could save a namespace, and why they do not:
@@ -131,6 +132,7 @@ LiteLLM and Keycloak are open.
 | The API, the reconciler (`ai-platform-poc`) | The Kubernetes API | 443 | Notebooks, profiles, volumes, bindings in workspaces (D57) | RBAC and the admission policies in `catalyx-workspaces.yaml` |
 | The gateway (`catalyx-gateway`) | Apps in `ai-platform-poc-apps-<team>` | 80 (the app's Service) | Calls to an approved app, `/gateway/<app>/` (D76) | NetworkPolicy `catalyx-from-gateway`, written by the reconciler; `catalyx-default-deny` refuses the rest |
 | Prometheus (`catalyx-prometheus`) | Apps in `ai-platform-poc-apps-<team>` | any | The apps' own metrics | NetworkPolicy `catalyx-metrics-from-prometheus`, written by the reconciler |
+| KEDA's operator (`openshift-keda`, `app=keda-operator`) | `catalyx-prometheus` (`ai-platform-poc-observability`) | 9090 | Apps' requests a second, for their `ScaledObject`s (D89) | NetworkPolicy `catalyx-prometheus-keda` (observability chart, `prometheus.kedaNamespace`) |
 | Apps in `ai-platform-poc-apps-<team>` | The cluster's DNS (any namespace) | 53, 5353 | Names | NetworkPolicy `catalyx-dns` (reconciler); `catalyx-default-deny` closes every other outgoing connection |
 | Apps | `catalyx-litellm` (`ai-platform-poc-litellm`) | 4000 | Model calls, with a LiteLLM key (D84) | Out: the app's `<app>-egress` (the API); in: `catalyx-litellm`, its public port |
 | Apps | `catalyx-keycloak` (`ai-platform-poc`) | 8080 | Keys to check callers' tokens (D84) | Out: the app's `<app>-egress` (the API); in: `catalyx-keycloak` |
@@ -141,7 +143,8 @@ LiteLLM and Keycloak are open.
 Inside a namespace the charts are just as strict: only Keycloak, the backup job and (with workspaces) the
 API and the reconciler reach `catalyx-postgres`; only the gateway reaches the API's 8082 (xDS) and hello's
 8080; only Keycloak pods reach each other on 7800 (cluster); only LiteLLM reaches its PostgreSQL; only pods
-of the observability namespace reach Prometheus, Alertmanager, Loki, kube-state-metrics and Fluent Bit.
+of the observability namespace reach Prometheus, Alertmanager, Loki, kube-state-metrics and Fluent Bit
+(Prometheus also KEDA's operator, on 9090).
 
 ### Every name follows the Catalyx namespace (D69)
 

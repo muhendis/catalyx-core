@@ -178,6 +178,12 @@ hosting:
   # OpenShift's internal registry. Another cluster names its own registry here (e.g. registry.example.com/apps/).
   registries:
     - image-registry.openshift-image-registry.svc:5000/{namespace}/
+  # Scaling on requests (D89): apps that scale automatically may also grow on their requests a second
+  # per replica, counted by the gateway. Needs KEDA (OpenShift: Red Hat's Custom Metrics Autoscaler,
+  # installed by addons/keda/install.sh) and the observability add-on, whose Prometheus counts the
+  # requests; then the API writes a KEDA ScaledObject instead of a HorizontalPodAutoscaler for those
+  # apps. Turn it on only once both are installed (and catalyx-hosting.yaml re-applied).
+  keda: false
 
 # Keycloak metrics on its management port (9000, /metrics), Service catalyx-keycloak-management.
 metrics:

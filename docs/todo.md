@@ -100,9 +100,11 @@ Run by the cluster admin, in this order ([openshift.md](openshift.md), [observab
   OADP/Velero for the PVCs `catalyx-postgres-backup` and `catalyx-litellm-postgres-backup` (and the
   workspaces' volumes labelled `catalyx.io/backup=true`), or a copy to object storage.
 - How long must audit records be kept? Loki keeps 30 days; the SIEM is the place for longer.
-- Hosting (D86): can a cluster admin install Red Hat's **Custom Metrics Autoscaler** (KEDA: apps and models
-  scale on requests and vLLM's queue) and **OpenShift Serverless** (scale to zero)? Does anything already
-  serve `external.metrics.k8s.io` (a Prometheus Adapter would clash with KEDA)?
+- Hosting (D89): run `addons/keda/install.sh plan` on the cluster (it shows the operator version and whether
+  anything already serves `external.metrics.k8s.io`), then `apply`, `hosting.keda: true`, the core upgrade,
+  `addons/kubeflow/install.sh apply` (rights for ScaledObjects) and the observability upgrade
+  (`catalyx-prometheus-keda`). Check after: the KEDA operator's pods carry `app=keda-operator`.
+- Hosting (D86): can a cluster admin install **OpenShift Serverless** (scale to zero)?
 - Model hosting: where do model files live (SeaweedFS in Kubeflow, or the company's S3), and which GPU nodes
   are there (how many, which model, is NVIDIA's GPU operator installed)?
 

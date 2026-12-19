@@ -22,7 +22,8 @@ for _ in $(seq 1 60); do k -n kube-system get sa default >/dev/null 2>&1 && brea
 k get --raw /readyz >/dev/null 2>&1 || { echo "K3s did not start"; exit 2; }
 
 CORE=ai-platform-poc; LLM=ai-platform-poc-litellm; OBS=ai-platform-poc-observability; MOD=ai-platform-poc-models; KF=kubeflow
-for ns in $CORE $LLM $OBS $MOD $KF elsewhere; do k create namespace $ns >/dev/null; done
+KEDA=openshift-keda   # Red Hat's Custom Metrics Autoscaler (addons/keda, D89)
+for ns in $CORE $LLM $OBS $MOD $KF $KEDA elsewhere; do k create namespace $ns >/dev/null; done
 
 # The policies, as the charts render them (workspaces on: the most rules) and as addons/kubeflow/install.sh applies them.
 only_netpol() { python3 -I -c '
@@ -95,6 +96,8 @@ pod $KF   kfapp      app=centraldashboard 8082 15020
 pod $CORE gitlab     app=gitlab 8080
 pod $CORE gitlab2    app=gitlab
 pod elsewhere outsider app=outsider
+pod $KEDA keda       app=keda-operator
+pod $KEDA kedametrics app=keda-metrics-apiserver 6443
 pod $APPS chat       catalyx.io/app=chat    8080
 pod $APPS plain      catalyx.io/app=plain   8080
 k wait --for=condition=Ready pod --all -A --timeout=180s >/dev/null || { k get pods -A; exit 2; }
@@ -170,6 +173,11 @@ expect deny  $OUT $OBS/loki 3100
 expect deny  $CORE/api $OBS/loki 3100
 expect deny  $OUT $OBS/ksm 8080
 expect deny  $LLM/litellm $OBS/fluentbit 2020
+echo "== KEDA's operator reads Prometheus (apps' requests, D89), nothing else there"
+expect allow $KEDA/keda $OBS/prometheus 9090
+expect deny  $KEDA/kedametrics $OBS/prometheus 9090
+expect deny  $KEDA/keda $OBS/loki 3100
+expect deny  $KEDA/keda $OBS/ksm 8080
 echo "== models: LiteLLM only"
 expect allow $LLM/litellm $MOD/model 8080
 expect deny  $OUT $MOD/model 8080

@@ -150,9 +150,27 @@ pub fn autoscaled(spec: &Spec) -> bool {
     spec.autoscales()
 }
 
-/// The objects of one revision of an app: Deployment, Service and, when it scales, its
-/// HorizontalPodAutoscaler. The Secret is made once, apart (`secret`), and never overwritten.
-pub fn app_objects(namespace: &str, app: &str, protocol: Protocol, revision: i32, spec: &Spec) -> Vec<Value> {
+/// The Prometheus of the observability add-on (D59): it scrapes the gateway, so it knows every app's
+/// requests. KEDA's operator reads it there (D89; NetworkPolicy catalyx-prometheus-keda).
+pub fn prometheus_url(cfg: &WsConfig) -> String {
+    format!("http://catalyx-prometheus.{}.svc:9090", cfg.observability_namespace)
+}
+
+/// Requests a second to an app through the gateway, all gateway pods together (Envoy names an app's
+/// upstream `service-<app>`, gateway.rs). `or vector(0)`: an app nobody called yet has no series, and
+/// KEDA reads that as 0, not as an error.
+pub fn requests_query(cfg: &WsConfig, app: &str) -> String {
+    format!(
+        "sum(rate(envoy_cluster_upstream_rq_total{{namespace=\"{}\",envoy_cluster_name=\"service-{app}\"}}[2m])) or vector(0)",
+        cfg.release_namespace
+    )
+}
+
+/// The objects of one revision of an app: Deployment, Service and, when it scales, its autoscaler:
+/// a HorizontalPodAutoscaler on CPU and memory, or, when one target is requests, a KEDA ScaledObject
+/// (D89), which makes and owns an HPA of its own (`keda-hpa-<app>`). The Secret is made once, apart
+/// (`secret`), and never overwritten.
+pub fn app_objects(cfg: &WsConfig, namespace: &str, app: &str, protocol: Protocol, revision: i32, spec: &Spec) -> Vec<Value> {
     let meta = || json!({ "name": app, "namespace": namespace, "labels": app_labels(app) });
     let mut env: Vec<Value> = spec.env.iter().map(|(k, v)| json!({ "name": k, "value": v })).collect();
     for k in &spec.secret_env {
@@ -250,7 +268,39 @@ pub fn app_objects(namespace: &str, app: &str, protocol: Protocol, revision: i32
         "spec": { "type": "ClusterIP", "selector": { APP_LABEL: app }, "ports": [port] },
     });
     let mut out = vec![deployment, service];
-    if autoscaled(spec) {
+    if spec.scales_on_requests() {
+        // KEDA's own triggers for CPU and memory are the HPA's resource metrics, so one autoscaler holds
+        // all three targets and the HPA takes the highest count any of them asks for.
+        let mut triggers: Vec<Value> = [("cpu", spec.target_cpu), ("memory", spec.target_memory)]
+            .into_iter()
+            .filter_map(|(n, t)| t.map(|t| json!({ "type": n, "metricType": "Utilization", "metadata": { "value": t.to_string() } })))
+            .collect();
+        triggers.push(json!({
+            "type": "prometheus",
+            "name": "requests",
+            "metricType": "AverageValue",
+            "metadata": {
+                "serverAddress": prometheus_url(cfg),
+                "query": requests_query(cfg, app),
+                "threshold": spec.target_requests.unwrap_or(1).to_string(),
+            },
+        }));
+        out.push(json!({
+            "apiVersion": "keda.sh/v1alpha1",
+            "kind": "ScaledObject",
+            "metadata": meta(),
+            "spec": {
+                "scaleTargetRef": { "apiVersion": "apps/v1", "kind": "Deployment", "name": app },
+                "minReplicaCount": spec.min_replicas,
+                "maxReplicaCount": spec.max_replicas,
+                "pollingInterval": 15,
+                // Up at once; down only after the load stayed low for the chosen wait (D85). No fallback:
+                // when Prometheus cannot answer, the HPA keeps the replicas it has.
+                "advanced": { "horizontalPodAutoscalerConfig": { "behavior": { "scaleDown": { "stabilizationWindowSeconds": spec.scale_down_seconds } } } },
+                "triggers": triggers,
+            },
+        }));
+    } else if autoscaled(spec) {
         let utilization = |name: &str, target: u32| {
             json!({ "type": "Resource", "resource": { "name": name, "target": { "type": "Utilization", "averageUtilization": target } } })
         };
@@ -511,7 +561,7 @@ mod tests {
     #[test]
     fn an_app_meets_the_admission_policies() {
         let s = spec(json!({ "env": { "MODE": "prod" }, "secretEnv": ["TOKEN"] }));
-        let o = app_objects("ai-apps-data", "hello", Protocol::Http, 3, &s);
+        let o = app_objects(&cfg(), "ai-apps-data", "hello", Protocol::Http, 3, &s);
         assert_eq!(o.len(), 2, "no autoscaler for one replica");
         let d = &o[0];
         assert_eq!(d["spec"]["replicas"], 1);
@@ -542,7 +592,7 @@ mod tests {
     #[test]
     fn health_and_metrics_stay_inside() {
         let s = spec(json!({ "healthPath": "/healthz", "metricsPath": "/metrics", "metricsPort": 9090 }));
-        let o = app_objects("n", "a", Protocol::Http, 1, &s);
+        let o = app_objects(&cfg(), "n", "a", Protocol::Http, 1, &s);
         let c = &o[0]["spec"]["template"]["spec"]["containers"][0];
         assert_eq!(c["readinessProbe"]["httpGet"], json!({ "path": "/healthz", "port": "http" }));
         assert_eq!(c["livenessProbe"]["httpGet"]["path"], "/healthz");
@@ -556,7 +606,7 @@ mod tests {
     #[test]
     fn scaling_gpus_and_grpc() {
         let s = spec(json!({ "minReplicas": 2, "maxReplicas": 5, "gpu": 1 }));
-        let o = app_objects("n", "a", Protocol::Grpc, 1, &s);
+        let o = app_objects(&cfg(), "n", "a", Protocol::Grpc, 1, &s);
         assert!(o[0]["spec"].get("replicas").is_none(), "the autoscaler owns replicas");
         assert_eq!(o[2]["kind"], "HorizontalPodAutoscaler");
         assert_eq!(o[2]["spec"]["minReplicas"], 2);
@@ -566,15 +616,49 @@ mod tests {
         let h = &o[2]["spec"];
         assert_eq!(h["metrics"], json!([{ "type": "Resource", "resource": { "name": "cpu", "target": { "type": "Utilization", "averageUtilization": 70 } } }]));
         assert_eq!(h["behavior"]["scaleDown"]["stabilizationWindowSeconds"], 300);
-        let mem = app_objects("n", "a", Protocol::Http, 1, &spec(json!({ "minReplicas": 1, "maxReplicas": 3, "targetCpu": null, "targetMemory": 80, "scaleDownSeconds": 60 })));
+        let mem = app_objects(&cfg(), "n", "a", Protocol::Http, 1, &spec(json!({ "minReplicas": 1, "maxReplicas": 3, "targetCpu": null, "targetMemory": 80, "scaleDownSeconds": 60 })));
         let h = &mem[2]["spec"];
         assert_eq!(h["metrics"].as_array().unwrap().len(), 1);
         assert_eq!(h["metrics"][0]["resource"]["name"], "memory");
         assert_eq!(h["metrics"][0]["resource"]["target"]["averageUtilization"], 80);
         assert_eq!(h["behavior"]["scaleDown"]["stabilizationWindowSeconds"], 60);
-        let stopped = app_objects("n", "a", Protocol::Http, 1, &spec(json!({ "minReplicas": 0, "maxReplicas": 3 })));
+        let stopped = app_objects(&cfg(), "n", "a", Protocol::Http, 1, &spec(json!({ "minReplicas": 0, "maxReplicas": 3 })));
         assert_eq!(stopped.len(), 2);
         assert_eq!(stopped[0]["spec"]["replicas"], 0);
+    }
+
+    #[test]
+    fn requests_scale_through_keda() {
+        let s = spec(json!({ "minReplicas": 2, "maxReplicas": 8, "targetMemory": 80, "targetRequests": 50, "scaleDownSeconds": 120 }));
+        let o = app_objects(&cfg(), "ai-apps-data", "hello", Protocol::Http, 1, &s);
+        assert_eq!(o.len(), 3, "one autoscaler: the ScaledObject, no HPA of ours");
+        assert!(o[0]["spec"].get("replicas").is_none(), "KEDA's HPA owns replicas");
+        let so = &o[2];
+        assert_eq!((so["apiVersion"].as_str(), so["kind"].as_str()), (Some("keda.sh/v1alpha1"), Some("ScaledObject")));
+        assert_eq!(crate::kube::paths::of(so).unwrap(), "/apis/keda.sh/v1alpha1/namespaces/ai-apps-data/scaledobjects/hello");
+        let sp = &so["spec"];
+        assert_eq!(sp["scaleTargetRef"]["name"], "hello");
+        assert_eq!((sp["minReplicaCount"].as_u64(), sp["maxReplicaCount"].as_u64()), (Some(2), Some(8)));
+        assert_eq!(sp["advanced"]["horizontalPodAutoscalerConfig"]["behavior"]["scaleDown"]["stabilizationWindowSeconds"], 120);
+        assert!(sp.get("fallback").is_none() && sp.get("idleReplicaCount").is_none(), "never to zero, never a fixed fallback");
+        let t = sp["triggers"].as_array().unwrap();
+        assert_eq!(t.len(), 3, "CPU (70 by default), memory and requests");
+        assert_eq!(t[0], json!({ "type": "cpu", "metricType": "Utilization", "metadata": { "value": "70" } }));
+        assert_eq!(t[1]["metadata"]["value"], "80");
+        let r = &t[2];
+        assert_eq!((r["type"].as_str(), r["metricType"].as_str()), (Some("prometheus"), Some("AverageValue")));
+        assert_eq!(r["metadata"]["serverAddress"], "http://catalyx-prometheus.ai-observability.svc:9090");
+        assert_eq!(r["metadata"]["threshold"], "50");
+        assert_eq!(
+            r["metadata"]["query"],
+            "sum(rate(envoy_cluster_upstream_rq_total{namespace=\"ai\",envoy_cluster_name=\"service-hello\"}[2m])) or vector(0)"
+        );
+        assert!(r.get("authenticationRef").is_none(), "no credentials: the policy refuses them");
+        // Without the requests target, or with a fixed count, it is the HPA as before.
+        let cpu = app_objects(&cfg(), "n", "a", Protocol::Http, 1, &spec(json!({ "minReplicas": 1, "maxReplicas": 3 })));
+        assert_eq!(cpu[2]["kind"], "HorizontalPodAutoscaler");
+        let fixed = app_objects(&cfg(), "n", "a", Protocol::Http, 1, &spec(json!({ "minReplicas": 2, "maxReplicas": 2, "targetRequests": 50 })));
+        assert_eq!(fixed.len(), 2);
     }
 
     fn dep(replicas: u64, status: Value) -> Value {

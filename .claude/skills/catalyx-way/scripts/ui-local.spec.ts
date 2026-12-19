@@ -504,10 +504,26 @@ for (const role of ROLES) {
           await expect(page.getByTestId("app-advanced-state")).toContainText("600 requests a minute, no health path, no variables");
           await page.getByTestId("app-scale-rules").locator("summary").click({ timeout: 4000 });
           await page.getByTestId("app-scale-cpu").uncheck({ timeout: 4000 });
-          await expect(page.getByTestId("app-replicas-error")).toHaveText("Scale on CPU, memory or both.");
-          await page.getByTestId("app-scale-memory").check({ timeout: 4000 });
-          await expect(page.getByTestId("app-replicas-error")).toHaveCount(0);
-          await expect(page.getByTestId("app-summary")).toContainText("1 to 3, on memory 80%");
+          if (SCENARIO === "few") {
+            // KEDA is on the cluster here: requests are a third target (D89).
+            await expect(page.getByTestId("app-replicas-error")).toHaveText("Scale on CPU, memory, requests or a mix.");
+            await page.getByTestId("app-scale-requests").check({ timeout: 4000 });
+            await page.getByTestId("app-target-requests").fill("0");
+            await expect(page.getByTestId("app-replicas-error")).toHaveText("Requests target: 1 to 10000 a second per replica.");
+            await page.getByTestId("app-target-requests").fill("40");
+            await expect(page.getByTestId("app-replicas-error")).toHaveCount(0);
+            await expect(page.getByTestId("app-summary")).toContainText("1 to 3, on 40 requests/s");
+            await page.getByTestId("app-scale-memory").check({ timeout: 4000 });
+            await expect(page.getByTestId("app-summary")).toContainText("1 to 3, on memory 80%, 40 requests/s");
+          } else {
+            // No KEDA: requests are shown, off, with the reason.
+            await expect(page.getByTestId("app-replicas-error")).toHaveText("Scale on CPU, memory or both.");
+            await expect(page.getByTestId("app-scale-requests")).toBeDisabled();
+            await expect(page.getByTestId("app-requests-note")).toBeVisible();
+            await page.getByTestId("app-scale-memory").check({ timeout: 4000 });
+            await expect(page.getByTestId("app-replicas-error")).toHaveCount(0);
+            await expect(page.getByTestId("app-summary")).toContainText("1 to 3, on memory 80%");
+          }
           await page.getByTestId("app-advanced").locator("summary").click({ timeout: 4000 });
           await page.getByTestId("app-metrics-path").fill("/metrics");
           await page.getByTestId("app-metrics-port").fill("8080");
@@ -518,7 +534,16 @@ for (const role of ROLES) {
           // Models and LLMs: the same form, their own sections, a preview that deploys nothing.
           await page.getByTestId("app-kind-llm").check({ timeout: 4000 });
           await expect(page.getByTestId("app-image")).toHaveCount(0);
-          await expect(page.getByTestId("app-mode-auto")).toHaveCount(0);
+          if (SCENARIO === "few") {
+            // With KEDA an LLM scales automatically, on vLLM's queue only.
+            await expect(page.getByTestId("app-mode-auto")).toHaveAttribute("aria-pressed", "true");
+            await expect(page.getByTestId("app-target-queue")).toHaveValue("5");
+            await expect(page.getByTestId("app-scale-cpu")).toHaveCount(0);
+            await expect(page.getByTestId("app-summary")).toContainText("on its queue (5 waiting per replica)");
+          } else {
+            await expect(page.getByTestId("app-mode-auto")).toHaveCount(0);
+            await expect(page.getByTestId("app-llm-scaling-note")).toBeVisible();
+          }
           await page.getByTestId("app-llm").fill("meta-llama/Llama-3.1-8B-Instruct");
           await page.getByTestId("app-gpu").selectOption("1").catch(() => {});
           await expect(page.getByTestId("app-summary")).toContainText("in LiteLLM");

@@ -674,7 +674,8 @@
       "additionalProperties": false,
       "required": [
         "enabled",
-        "registries"
+        "registries",
+        "keda"
       ],
       "properties": {
         "enabled": {
@@ -689,6 +690,9 @@
             "maxLength": 200,
             "pattern": "^[a-z0-9][a-z0-9.:-]*(/[a-z0-9._{}-]+)+/$"
           }
+        },
+        "keda": {
+          "type": "boolean"
         }
       }
     }

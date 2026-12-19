@@ -843,7 +843,7 @@ function appDetail(a: Hosted, admin: boolean) {
     minReplicas: a.status.state === "stopped" && n === a.revision ? 0 : Math.max(1, a.status.wanted),
     maxReplicas: a.name === "churn-scoring" ? 4 : Math.max(1, a.status.wanted),
     targetCpu: 70,
-    ...(a.name === "churn-scoring" ? { targetMemory: 85, scaleDownSeconds: 600, healthPath: "/healthz", metricsPath: "/metrics", metricsPort: 9090 } : { scaleDownSeconds: 300 }),
+    ...(a.name === "churn-scoring" ? { targetMemory: 85, targetRequests: 40, scaleDownSeconds: 600, healthPath: "/healthz", metricsPath: "/metrics", metricsPort: 9090 } : { scaleDownSeconds: 300 }),
     requestsPerMinute: a.protocol === "http" ? 1200 : 600,
     env: { LOG_LEVEL: "info", MODEL_URL: `http://models.${NAMESPACE}-models.svc/v1/${a.name.split("-")[0]}` },
     secretEnv: a.protocol === "http" ? ["DB_PASSWORD", "PARTNER_API_KEY"] : ["OPENAI_API_KEY"],
@@ -953,7 +953,8 @@ export function apiMock(method: string, path: string, query: URLSearchParams, ro
       case "/api/v1/admin/notebooks":
         return { status: 200, body: { notebooks: D.adminNotebooks } };
       case "/api/v1/apps":
-        return { status: 200, body: { apps: APPS.filter((a) => admin || appTeams(false).some((t) => t.name === a.team)), teams: appTeams(admin) } };
+        // KEDA installed in the few scenario (requests and an LLM's queue offered), not in many (D89).
+        return { status: 200, body: { apps: APPS.filter((a) => admin || appTeams(false).some((t) => t.name === a.team)), teams: appTeams(admin), scaleOnRequests: SCENARIO === "few" } };
       case "/api/v1/admin/deletions":
         return { status: 200, body: { deletions: query.get("all") === "true" ? [...D.deletionsOpen, ...D.deletionsDone] : D.deletionsOpen, fourEyes: SETTINGS.fourEyes } };
       case "/api/v1/admin/audit":

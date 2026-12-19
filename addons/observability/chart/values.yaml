@@ -62,6 +62,10 @@ prometheus:
   retention: 15d             # how long samples are kept
   retentionSize: 45GB        # and at most this much (below storage.size, so the disk never fills)
   scrapeInterval: 30s
+  # KEDA's operator reads apps' request counts here (D89; addons/keda): its pods (label app=keda-operator)
+  # in this namespace may reach port 9090, nothing else there. openshift-keda is where Red Hat's Custom
+  # Metrics Autoscaler runs; "" closes it.
+  kedaNamespace: openshift-keda
   resources:
     requests: { cpu: 200m, memory: 1Gi }
     limits: { memory: 4Gi }

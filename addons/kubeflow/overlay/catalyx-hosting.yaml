@@ -5,8 +5,9 @@
 #     __CATALYX_NAMESPACE__-apps-<team> with its quota, default requests, NetworkPolicies and the API's
 #     RoleBinding. Policy catalyx-workspaces-scope (catalyx-workspaces.yaml) keeps it inside the workspace and
 #     apps namespaces.
-#   catalyx-api: manages apps (Deployment, Service, HorizontalPodAutoscaler, Secret) only in an apps
-#     namespace, through the RoleBinding catalyx-api-apps the reconciler makes there (ClusterRole catalyx-apps).
+#   catalyx-api: manages apps (Deployment, Service, HorizontalPodAutoscaler or KEDA ScaledObject, Secret) only
+#     in an apps namespace, through the RoleBinding catalyx-api-apps the reconciler makes there (ClusterRole
+#     catalyx-apps).
 #   catalyx-apps (policy): in an apps namespace, pods only from the allowed registries the reconciler writes on
 #     the namespace (annotation catalyx.io/registries), non-root, never privileged, no host network, PID, IPC or
 #     host paths, always CPU and memory requests and limits; Services only of type ClusterIP, so the gateway
@@ -118,6 +119,11 @@ rules:
     verbs: [get, list, create, patch, update, delete]
   - apiGroups: [autoscaling]
     resources: [horizontalpodautoscalers]
+    verbs: [get, list, create, patch, update, delete]
+  # Apps that scale on requests (D89): KEDA's ScaledObject, bounded by catalyx-apps-scaling below. Unused
+  # until KEDA is installed (addons/keda); a rule for an API the cluster does not serve grants nothing.
+  - apiGroups: [keda.sh]
+    resources: [scaledobjects]
     verbs: [get, list, create, patch, update, delete]
   # An app's outgoing connections (<app>-egress), bounded by catalyx-apps-egress below (D84).
   - apiGroups: [networking.k8s.io]
@@ -302,4 +308,56 @@ metadata:
   name: catalyx-apps-egress
 spec:
   policyName: catalyx-apps-egress
+  validationActions: [Deny]
+---
+# What a KEDA ScaledObject in an apps namespace may do (D89), whoever writes it. KEDA's operator runs with
+# cluster-wide rights (it reads Secrets for its TriggerAuthentications), so a ScaledObject never names
+# credentials; it reads only the observability add-on's Prometheus, which counts the gateway's requests;
+# it scales a Deployment of its own namespace between 1 and 20 replicas, never to zero (an app's first
+# request would fail while its pod starts). Unused until KEDA is installed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalyx-apps-scaling
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: catalyx.io/apps, operator: Exists }
+    resourceRules:
+      - apiGroups: [keda.sh]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [scaledobjects]
+  validations:
+    - expression: >-
+        has(object.spec.triggers) && object.spec.triggers.all(t, t.type in ['cpu', 'memory', 'prometheus'])
+      message: an app scales only on CPU, memory or its requests (Prometheus)
+      reason: Forbidden
+    - expression: object.spec.triggers.all(t, !has(t.authenticationRef))
+      message: an app's autoscaler names no credentials (no authenticationRef)
+      reason: Forbidden
+    - expression: >-
+        object.spec.triggers.all(t, t.type != 'prometheus' || (has(t.metadata) && has(t.metadata.serverAddress) &&
+          t.metadata.serverAddress == 'http://catalyx-prometheus.__CATALYX_NAMESPACE__-observability.svc:9090'))
+      message: an app's requests come only from the platform's Prometheus (catalyx-prometheus in the observability namespace)
+      reason: Forbidden
+    - expression: >-
+        (!has(object.spec.scaleTargetRef.kind) || object.spec.scaleTargetRef.kind == 'Deployment') &&
+        (!has(object.spec.scaleTargetRef.apiVersion) || object.spec.scaleTargetRef.apiVersion == 'apps/v1')
+      message: an app's autoscaler scales its Deployment
+      reason: Forbidden
+    - expression: >-
+        has(object.spec.minReplicaCount) && object.spec.minReplicaCount >= 1 && !has(object.spec.idleReplicaCount) &&
+        has(object.spec.maxReplicaCount) && object.spec.maxReplicaCount <= 20
+      message: an app's autoscaler keeps 1 to 20 replicas (never zero)
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalyx-apps-scaling
+spec:
+  policyName: catalyx-apps-scaling
   validationActions: [Deny]

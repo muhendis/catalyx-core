@@ -13,6 +13,7 @@ this order; each needs only the ones above it. What runs where, and which namesp
 | 3 | Observability | `ai-platform-poc-observability` | `helm upgrade --install observability` ([observability.md](observability.md)) | Cluster admin |
 | 4 | Kubeflow, and the model-serving namespace | `kubeflow`, `oauth2-proxy`, `ai-platform-poc-models` | `addons/kubeflow/install.sh plan`, then `apply` ([kubeflow.md](kubeflow.md)) | Cluster admin |
 | 5 | Workspaces | `ai-platform-poc-u-*`, `ai-platform-poc-ws-*` (made by Catalyx) | Step 1 again with `--set workspaces.enabled=true` ([below](#4-install), [workspaces.md](workspaces.md)) | Namespace admin (the cluster rights came with step 4) |
+| 5b | KEDA (apps scale on requests, D89) | `openshift-keda` | `addons/keda/install.sh plan`, then `apply`; then `hosting.keda: true` in `values.yaml` and step 1 again ([hosting.md](hosting.md#runtimes-autoscalers-and-versions-the-options-weighed)) | Cluster admin |
 | 6 | Models | `ai-platform-poc-models` | An `InferenceService`, then registered in LiteLLM ([kubeflow.md](kubeflow.md#12-serve-a-first-model-and-give-it-to-litellm)) | Contributor of the profile |
 
 2, 3 and 4 can go in any order after 1. Each of our namespaces refuses incoming connections that are not
